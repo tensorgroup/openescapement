@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // goreleaserVersion is the one exact GoReleaser version every file must name.
@@ -173,5 +175,51 @@ func TestVulnJobPresent(t *testing.T) {
 	}
 	if _, ok := readRoot(t, "govulncheck.allow"); !ok {
 		t.Error("govulncheck.allow missing")
+	}
+}
+
+// TestReleaseNeedsReproduce guards the release gate: the job that publishes
+// must wait for both rebuilds and for the job that compares them.
+func TestReleaseNeedsReproduce(t *testing.T) {
+	body, ok := readRoot(t, ".github/workflows/release.yml")
+	if !ok {
+		t.Fatal("release.yml missing")
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Needs yaml.Node `yaml:"needs"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(body), &wf); err != nil {
+		t.Fatal(err)
+	}
+	job, ok := wf.Jobs["goreleaser"]
+	if !ok {
+		t.Fatal("release.yml has no goreleaser job")
+	}
+	var needs []string
+	switch job.Needs.Kind {
+	case yaml.ScalarNode:
+		needs = []string{job.Needs.Value}
+	case yaml.SequenceNode:
+		if err := job.Needs.Decode(&needs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []string{"reproduce", "reproduce-compare"} {
+		found := false
+		for _, n := range needs {
+			if n == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("goreleaser job needs %v, want it to include %q", needs, want)
+		}
+	}
+	for _, want := range []string{"reproduce", "reproduce-compare"} {
+		if _, ok := wf.Jobs[want]; !ok {
+			t.Errorf("release.yml has no %s job", want)
+		}
 	}
 }

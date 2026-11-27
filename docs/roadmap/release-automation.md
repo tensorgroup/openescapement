@@ -68,13 +68,17 @@
      cask pushed over SSH (`repository.git` in `.goreleaser.yaml`). Scoped to
      one repo, tied to no person. Rotate by adding a new deploy key, updating
      the secret, then deleting the old key. Until the secret exists, releases
-     succeed but skip the cask upload.
+     succeed but skip the cask upload. Since 2026-11-27 the release workflow's
+     `homebrew` job pushes the cask with plain git, after the release is public
+     and verified. GoReleaser only writes it (`skip_upload: true`), because
+     v2.20.2 pushes a cask even for a draft release.
   3. `git tag v0.1.0 && git push origin v0.1.0`.
 - Known at 2026-09-16: goreleaser <= 2.18 renders the cask's post-install hook as
   Homebrew's deprecated `postflight` stanza, so `brew` warns on every command that
   touches the cask; the quarantine clear still runs. goreleaser/goreleaser#6870
   (milestone v2.19) replaces it with `postflight_steps`. Re-check the hook syntax
-  when `~> v2` resolves to 2.19.
+  when `~> v2` resolves to 2.19. Resolved 2026-11-27: the hook uses
+  `install_steps`, which v2.20.2 renders as `postflight_steps`.
 - Acceptance items that can only be checked against a published release
   (cosign verify-blob, slsa-verifier, brew/install.sh end-to-end) are exercised
   by the release workflow's `verify` job and must be confirmed on v0.1.0.

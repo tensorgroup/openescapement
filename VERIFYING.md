@@ -62,3 +62,39 @@ Expected output ends with `PASSED: SLSA verification passed`.
 
 Each archive has a CycloneDX SBOM (`<archive>.cyclonedx.sbom.json`) generated
 by syft at build time, listed in `checksums.txt` like every other artifact.
+
+## 5. Rebuild and compare the binaries
+
+The release workflow publishes a release only after two clean rebuilds, on
+two different runners, produce the same binaries as the release build. It
+publishes that list as `binaries.txt`, one line per binary:
+`<sha256>  <goos>_<goarch>/<name>`. You can rebuild the binaries yourself and
+compare.
+
+You need git, Go, and jq. The script uses the exact Go and GoReleaser
+versions of the release (it sets `GOTOOLCHAIN`, and runs GoReleaser with
+`go run` when no matching `goreleaser` is on your `PATH`).
+
+```sh
+TAG=v0.1.0
+BASE=https://github.com/tensorgroup/openescapement/releases/download/$TAG
+curl -sSfLO "$BASE/binaries.txt"
+curl -sSfLO "$BASE/binaries.txt.sigstore.json"
+
+cosign verify-blob \
+  --bundle binaries.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/tensorgroup/openescapement/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  binaries.txt
+
+# In a clone of the repository, with the tag fetched:
+tools/reproduce.sh $TAG local.txt
+diff binaries.txt local.txt
+```
+
+Expected output: `Verified OK` from cosign, and no output from `diff`.
+
+The binaries are the files inside the archives. The archives themselves can
+differ between machines (file owner names in the tar headers), so compare the
+binaries, not the archives. Releases before the first one that ships
+`binaries.txt` have no list to compare against.
