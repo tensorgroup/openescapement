@@ -27,6 +27,12 @@ const (
 	// FenceUnterminated: the content opens with "---" but has no closing
 	// fence with the opening line's ending.
 	FenceUnterminated
+	// FenceMalformed: the content opens with a line that a reader could take
+	// for a fence but that is not exactly "---": "---" with spaces, tabs, or
+	// a lone CR around it, a second BOM, or blank lines before it. Another
+	// tool may read frontmatter there, so esc refuses it rather than read the
+	// file as all body (which would mean every built-in target).
+	FenceMalformed
 )
 
 // Fence locates frontmatter in raw bytes. For FenceClosed, content[FMStart:FMEnd]
@@ -61,6 +67,9 @@ func SplitFrontmatter(b []byte) Fence {
 	case string(rest) == "---":
 		return Fence{State: FenceUnterminated}
 	default:
+		if fenceLike(rest) {
+			return Fence{State: FenceMalformed}
+		}
 		return Fence{State: FenceNone}
 	}
 	start := off + 3 + len(nl)
@@ -82,6 +91,22 @@ func SplitFrontmatter(b []byte) Fence {
 		p += i + len(nl)
 	}
 	return Fence{State: FenceUnterminated}
+}
+
+// fenceLike reports a first line that is "---" once spaces, tabs, and BOMs
+// are trimmed, or a first non-blank line that is, after blank lines. A lone
+// CR counts as a line break here, as it does in YAML.
+func fenceLike(b []byte) bool {
+	const cut = " \t\uFEFF"
+	lines := strings.FieldsFunc(string(b), func(r rune) bool { return r == '\n' || r == '\r' })
+	for _, line := range lines {
+		t := strings.Trim(line, cut)
+		if t == "" {
+			continue
+		}
+		return t == "---"
+	}
+	return false
 }
 
 // RuleMeta is what esc reads from rule frontmatter. HasTargets and HasPaths
@@ -112,6 +137,8 @@ func ReadRuleMeta(content []byte) (meta RuleMeta, body string, err error) {
 		return RuleMeta{}, crlfToLF(string(content)), nil
 	case FenceUnterminated:
 		return RuleMeta{}, "", errors.New("frontmatter opens with --- but has no closing --- line with the same line ending")
+	case FenceMalformed:
+		return RuleMeta{}, "", errors.New("the file opens with a line that looks like a frontmatter fence but is not exactly --- at byte 0 (after at most one BOM); fix the fence, or start the file with other text")
 	}
 	meta, err = readMeta(crlfToLF(string(content[f.FMStart:f.FMEnd])))
 	if err != nil {
@@ -194,6 +221,9 @@ func readMeta(fm string) (RuleMeta, error) {
 			if strings.TrimRight(rest, " \t") == "" {
 				var next int
 				paths, next, err = parsePathsBlock(lines, i+1)
+				if err != nil && next < len(lines) {
+					n = next + 1 // name the list line that fails
+				}
 				i = next - 1
 			} else {
 				paths, err = parsePathsFlow(rest)
@@ -459,6 +489,9 @@ func checkOtherLine(line string) error {
 	if t[0] == '?' {
 		return errors.New("explicit keys (`?`) are not supported in rule frontmatter")
 	}
+	if t[0] == ':' && (len(t) == 1 || t[1] == ' ' || t[1] == '\t') {
+		return errors.New("a line that opens with the value indicator `:` is not supported in rule frontmatter")
+	}
 	if line == "---" || line == "..." || strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "... ") || strings.HasPrefix(line, "---\t") || strings.HasPrefix(line, "...\t") {
 		return errors.New("a YAML document marker inside frontmatter")
 	}
@@ -479,9 +512,10 @@ func checkOtherLine(line string) error {
 	return nil
 }
 
-// checkKeyAt checks one key position.
+// checkKeyAt checks one key position. A key here is the word targets or
+// paths (any case, quoted or plain) that ends where a YAML key can end.
 func checkKeyAt(line string, p int) error {
-	q := skipIndicatorsAndProps(line, p)
+	q, explicit, tagged := skipIndicatorsAndProps(line, p)
 	s := line[q:]
 	switch {
 	case strings.HasPrefix(s, "*"):
@@ -498,7 +532,7 @@ func checkKeyAt(line string, p int) error {
 		inner, isKey := s[1:], true
 		if closeAt >= 0 {
 			inner = s[1:closeAt]
-			isKey = strings.HasPrefix(strings.TrimLeft(s[closeAt+1:], " \t"), ":")
+			isKey = endsKey(s[closeAt+1:])
 		}
 		if isKey && strings.Contains(inner, `\`) {
 			return errors.New(`a double-quoted key with a \ escape is not supported in rule frontmatter`)
@@ -515,7 +549,7 @@ func checkKeyAt(line string, p int) error {
 		if quoted && (strings.HasPrefix(rest, `"`) || strings.HasPrefix(rest, "'")) {
 			rest = rest[1:]
 		}
-		if strings.HasPrefix(strings.TrimLeft(rest, " \t"), ":") {
+		if endsKey(rest) {
 			form := targetsForm
 			if word == "paths" {
 				form = pathsForm
@@ -523,7 +557,25 @@ func checkKeyAt(line string, p int) error {
 			return fmt.Errorf("a %s key in a form other than the accepted one; %s", word, form)
 		}
 	}
+	// A `?` can put the key on a later line, and a tag can turn any text
+	// into the key (`!!binary dGFyZ2V0cw==` decodes to "targets"), so
+	// neither is allowed at a key position, whatever follows it.
+	if explicit {
+		return errors.New("explicit keys (`?`) are not supported in rule frontmatter")
+	}
+	if tagged {
+		return errors.New("a tag (`!`) at a key position is not supported in rule frontmatter, because a tagged key cannot be validated")
+	}
 	return nil
+}
+
+// endsKey reports text that can follow a YAML key: optional spaces, then `:`,
+// `,`, `}`, `]`, `#`, or the end of the line. In a flow mapping a key needs
+// no `:` (`{targets}` is `{targets: null}`), and a multi-line flow mapping
+// can put such a key alone on its line.
+func endsKey(rest string) bool {
+	r := strings.TrimLeft(rest, " \t")
+	return r == "" || strings.ContainsRune(":,}]#", rune(r[0]))
 }
 
 // closingDouble returns the index of the quote that closes the double-quoted
@@ -542,31 +594,35 @@ func closingDouble(s string) int {
 
 // skipIndicatorsAndProps skips spaces, tabs, block indicators (`- `, `? `,
 // `: `), and node properties (`&anchor`, `!tag`, `!!tag`, `!<uri>`), in any
-// order and any number, from p.
-func skipIndicatorsAndProps(line string, p int) int {
+// order and any number, from p. It reports whether it passed a `?` indicator
+// or a tag, which the caller refuses.
+func skipIndicatorsAndProps(line string, p int) (q int, explicit, tagged bool) {
 	for p < len(line) {
 		c := line[p]
 		switch {
 		case c == ' ' || c == '\t':
 			p++
 		case (c == '-' || c == '?' || c == ':') && (p+1 == len(line) || line[p+1] == ' ' || line[p+1] == '\t'):
+			explicit = explicit || c == '?'
 			p++
 		case c == '!' && strings.HasPrefix(line[p:], "!<"):
+			tagged = true
 			end := strings.IndexByte(line[p:], '>')
 			if end < 0 {
-				return len(line)
+				return len(line), explicit, tagged
 			}
 			p += end + 1
 		case c == '&' || c == '!':
+			tagged = tagged || c == '!'
 			p++
 			for p < len(line) && !strings.ContainsRune(" \t,[]{}", rune(line[p])) {
 				p++
 			}
 		default:
-			return p
+			return p, explicit, tagged
 		}
 	}
-	return p
+	return p, explicit, tagged
 }
 
 // tokensQuoted reports whether every targets or paths word on the line (ASCII

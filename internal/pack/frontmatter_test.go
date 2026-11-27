@@ -133,6 +133,32 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "paths aliased list", in: fm("defaults: &d\n  - \"src/api/**\"\ntargets: [rules]\npaths: *d\n"), errHas: hintPaths},
 	{name: "merged paths", in: fm("targets: [rules]\ndefaults: &d\n  paths: [\"src/api/**\"]\n<<: *d\n")},
 
+	// Refused: review round 1 bypasses. yaml.v3 reads a key from each.
+	{name: "flow explicit double-quoted key", in: fm("{? \"targets\"\n  : [c]}\n")},
+	{name: "flow explicit single-quoted key", in: fm("{? 'targets'\n  : [c]}\n")},
+	{name: "flow explicit escaped key", in: fm("{? \"t\\x61rgets\"\n  : [c]}\n")},
+	{name: "flow explicit indicator alone", in: fm("{?\n  \"targets\"\n  : [c]}\n")},
+	{name: "flow explicit after a pair", in: fm("{a: 1, ? \"targets\"\n  : [c]}\n")},
+	{name: "flow explicit paths key", in: fm("{? \"paths\"\n  : [\"src/**\"]}\n")},
+	{name: "binary targets key", in: fm("!!binary dGFyZ2V0cw==: [c]\n")},
+	{name: "binary paths key", in: fm("!!binary cGF0aHM=: [\"src/**\"]\n")},
+	{name: "verbatim binary key", in: fm("!<tag:yaml.org,2002:binary> dGFyZ2V0cw==: [c]\n")},
+	{name: "binary key in flow mapping", in: fm("{!!binary dGFyZ2V0cw==: [c]}\n")},
+	{name: "anchor then binary key", in: fm("&a !!binary dGFyZ2V0cw==: [c]\n")},
+	{name: "value indicator line", in: fm("? x\n: [c]\n")},
+	{name: "value indicator line alone", in: fm("a: 1\n:\n")},
+	{name: "flow key with no value", in: fm("{\"targets\"}\n")},
+	{name: "plain flow key with no value", in: fm("{targets}\n")},
+	{name: "flow paths key with no value", in: fm("{a: 1, 'paths'}\n")},
+	{name: "multi-line flow key with no value", in: fm("{\n\"targets\"\n}\n")},
+	{name: "flow sequence pair key", in: fm("[\"paths\" , x]\n")},
+	{name: "escaped flow key with no value", in: fm("{\"t\\x61rgets\"}\n")},
+	{name: "fence with trailing space", in: "--- \ntargets: [c]\n---\nb\n"},
+	{name: "fence with trailing tab", in: "---\t\ntargets: [c]\n---\nb\n"},
+	{name: "blank line before fence", in: "\n---\ntargets: [c]\n---\nb\n"},
+	{name: "double bom", in: "\xEF\xBB\xBF\xEF\xBB\xBF---\ntargets: [c]\n---\nb\n"},
+	{name: "indented fence", in: "  ---\ntargets: [c]\n---\nb\n"},
+
 	// Refused: splitter and characters.
 	{name: "unterminated", in: "---\ntargets: [claude]"},
 	{name: "dashes alone", in: "---"},
@@ -194,6 +220,11 @@ func TestSplitFrontmatter(t *testing.T) {
 		{"dashes alone", "---", FenceUnterminated, 0},
 		{"mixed", "---\r\na\n---\nb", FenceUnterminated, 0},
 		{"not fence", "---x\n", FenceNone, 0},
+		{"trailing space", "--- \na\n---\n", FenceMalformed, 0},
+		{"blank line first", "\n\n---\na\n---\n", FenceMalformed, 0},
+		{"double bom", "\xEF\xBB\xBF\xEF\xBB\xBF---\na\n---\n", FenceMalformed, 0},
+		{"lone cr after fence", "---\ra\n", FenceMalformed, 0},
+		{"blank lines then text", "\n\n# x\n", FenceNone, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -228,5 +259,13 @@ func TestPathsFrontmatterForm(t *testing.T) {
 	want := "---\npaths:\n  - \"src/api/**\"\n  - \"a\\\"b\\\\c\"\n---\n"
 	if got := PathsFrontmatter([]string{"src/api/**", `a"b\c`}); got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A paths-list error names the line that fails, not the paths: line.
+func TestPathsListErrorNamesFailingLine(t *testing.T) {
+	_, _, err := ReadRuleMeta([]byte(fm("title: x\npaths:\n  - a\n  b: c\n")))
+	if err == nil || !strings.Contains(err.Error(), "frontmatter line 4:") {
+		t.Fatalf("err = %v, want it to name frontmatter line 4", err)
 	}
 }

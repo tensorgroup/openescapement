@@ -110,8 +110,11 @@ func FuzzReadRuleMeta(f *testing.F) {
 // guardFailOpen is ruling R5's property, run on every accepted input: a
 // frontmatter line that holds a targets or paths word outside a quoted scalar
 // must be a line the reader consumed (the targets line, the paths line, or
-// an item of its list). It deliberately shares no code with the reader: its
-// own split, its own quote scan, and its own word test.
+// an item of its list). It finds words, not keys: it cannot see a key that
+// YAML spells without the word (an escape, a !!binary tag), so the table rows
+// and the reader's key-position checks cover those. It deliberately shares no
+// code with the reader: its own split, its own quote scan, and its own word
+// test.
 func guardFailOpen(t *testing.T, content string) {
 	t.Helper()
 	s := strings.ReplaceAll(strings.TrimPrefix(content, "\xEF\xBB\xBF"), "\r\n", "\n")
