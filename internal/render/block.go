@@ -126,9 +126,17 @@ func renderBlock(body string, meta BlockMeta) string {
 	return begin + "\n" + body + endMarker + "\n"
 }
 
-// Splice returns existing with the managed block set to body. The block is
-// replaced in place if present, substituted for the placeholder comment if
-// present, and appended otherwise. Bytes outside the block are never modified.
+// Splice returns existing with the managed block set to body. An existing
+// block is replaced in place. Otherwise a usable placeholder line is replaced
+// whole by the block: the placeholder must start in column 0, be alone on its
+// line, and sit outside YAML frontmatter. Otherwise the block goes at the top,
+// after frontmatter and a leading H1 (see insertAt). Bytes outside the block
+// are never modified, except the consumed placeholder line and one separator.
+//
+// Splice returns esc.ErrManifest (exit 4) when body contains a block marker:
+// that is a pack defect. It returns esc.ErrConfig (exit 2) when the file holds
+// the placeholder text but no usable placeholder line: the user fixes the file
+// and retries.
 func Splice(existing []byte, body string, meta BlockMeta) ([]byte, error) {
 	for _, m := range []string{beginPrefix, endMarker} {
 		if strings.Contains(body, m) {
@@ -147,7 +155,7 @@ func Splice(existing []byte, body string, meta BlockMeta) ([]byte, error) {
 	if strings.Contains(s, Placeholder) {
 		start, end, ok := placeholderLine(s)
 		if !ok {
-			return nil, fmt.Errorf("%w: the placeholder %s must be on its own line, outside YAML frontmatter", esc.ErrConfig, Placeholder)
+			return nil, fmt.Errorf("%w: the placeholder %s must be alone on its own line, start in column 0, and sit outside YAML frontmatter", esc.ErrConfig, Placeholder)
 		}
 		return []byte(s[:start] + block + s[end:]), nil
 	}
@@ -168,7 +176,10 @@ func Splice(existing []byte, body string, meta BlockMeta) ([]byte, error) {
 // placeholderLine finds the first placeholder that is alone on its line and
 // outside leading frontmatter. It returns the byte range of that whole line,
 // from the previous newline (or file start) through its own line ending (or
-// file end). Alone means only spaces, tabs, or one trailing \r share the line.
+// file end). Alone means the placeholder starts in column 0 and only spaces,
+// tabs, or one trailing \r follow it. An indented placeholder is not usable:
+// it sits under a list item or in an indented code block, and an unindented
+// block in its place would change what the list or code block means.
 func placeholderLine(s string) (start, end int, ok bool) {
 	fe := frontmatterEnd(s)
 	for from := fe; from <= len(s); {
@@ -179,7 +190,7 @@ func placeholderLine(s string) (start, end int, ok bool) {
 		i += from
 		from = i + len(Placeholder)
 		start = strings.LastIndexByte(s[:i], '\n') + 1
-		if start < fe || strings.Trim(s[start:i], " \t") != "" {
+		if start < fe || start != i {
 			continue
 		}
 		end = len(s)

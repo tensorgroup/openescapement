@@ -353,7 +353,6 @@ func TestSplicePlaceholderMidLine(t *testing.T) {
 func TestSplicePlaceholderOwnLineVariants(t *testing.T) {
 	blk := renderBlock("b\n", meta())
 	cases := []struct{ name, in, want string }{
-		{"leading spaces", "a\n  " + Placeholder + "\nz\n", "a\n" + blk + "z\n"},
 		{"trailing blanks", "a\n" + Placeholder + "  \nz\n", "a\n" + blk + "z\n"},
 		{"crlf", "a\r\n" + Placeholder + "\r\nz\r\n", "a\r\n" + blk + "z\r\n"},
 		{"eof no newline", "a\n" + Placeholder, "a\n" + blk},
@@ -373,6 +372,23 @@ func TestSplicePlaceholderOwnLineVariants(t *testing.T) {
 				t.Fatalf("second Splice changed bytes: err=%v %q", err, again)
 			}
 		})
+	}
+}
+
+// A placeholder line must start in column 0. An indented placeholder sits
+// under a list item or inside an indented code block, and an unindented
+// block put there would change what the list or code block means.
+func TestSplicePlaceholderIndentedIsConfigError(t *testing.T) {
+	for _, in := range []string{
+		"a\n  " + Placeholder + "\nz\n",
+		"a\n\t" + Placeholder + "\nz\n",
+		"- item\n  " + Placeholder + "\n- next\n",
+		" " + Placeholder,
+	} {
+		out, err := Splice([]byte(in), "b\n", meta())
+		if !errors.Is(err, esc.ErrConfig) || out != nil {
+			t.Fatalf("in %q: out=%q err=%v, want ErrConfig", in, out, err)
+		}
 	}
 }
 

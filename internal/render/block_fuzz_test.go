@@ -129,42 +129,12 @@ func checkPlacement(t *testing.T, existing, out, block string) {
 	}
 }
 
-// The tests below hold the cases Tasks 4 and 5 fix. Each is skipped until its
-// fix lands; the fixing task removes the skip.
-
 func TestSpliceRefusesMarkerInBody(t *testing.T) {
 	for _, body := range []string{"x\n" + fuzzEnd + "\n", fuzzBegin + "packs=p hash=h -->\n"} {
 		_, err := Splice([]byte("x\n"), body, fuzzMeta)
 		if !errors.Is(err, esc.ErrManifest) {
 			t.Fatalf("body %q: err = %v, want ErrManifest", body, err)
 		}
-	}
-}
-
-func TestSplicePlaceholderShapes(t *testing.T) {
-	cases := map[string]string{
-		"mid-line":        "see " + Placeholder + " here\n",
-		"trailing blanks": Placeholder + "  \n",
-		"crlf":            "a\r\n" + Placeholder + "\r\nb\r\n",
-		"eof no newline":  "a\n" + Placeholder,
-		"in frontmatter":  "---\nt: " + Placeholder + "\n---\n# H\n",
-	}
-	for name, existing := range cases {
-		t.Run(name, func(t *testing.T) {
-			out, err := Splice([]byte(existing), "rule\n", fuzzMeta)
-			if err != nil {
-				if !errors.Is(err, esc.ErrConfig) {
-					t.Fatalf("err = %v, want ErrConfig or success", err)
-				}
-				return
-			}
-			if i := strings.Index(string(out), fuzzBegin); i != 0 && out[i-1] != '\n' {
-				t.Fatalf("begin marker does not start a line: %q", out)
-			}
-			if fe := FrontmatterEnd([]byte(existing)); fe > 0 && FrontmatterEnd(out) != fe {
-				t.Fatalf("frontmatter changed: %q", out)
-			}
-		})
 	}
 }
 

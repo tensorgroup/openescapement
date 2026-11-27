@@ -139,8 +139,8 @@ func TestSplicePlaceholderEOFShapeMatrix(t *testing.T) {
 }
 
 // TestSplicePlaceholderRefusedShapeMatrix: a placeholder that is not alone on
-// its line, or sits inside frontmatter, is a config error for every shape
-// without a block, and nothing is returned.
+// its line, does not start in column 0, or sits inside frontmatter, is a
+// config error for every shape without a block, and nothing is returned.
 func TestSplicePlaceholderRefusedShapeMatrix(t *testing.T) {
 	for _, sh := range shapetest.Shapes() {
 		if sh.HasBlock {
@@ -151,9 +151,15 @@ func TestSplicePlaceholderRefusedShapeMatrix(t *testing.T) {
 			if len(content) > 0 && content[len(content)-1] != '\n' {
 				content = append(content, '\n')
 			}
-			mid := append(content, ("see " + render.Placeholder + " here\n")...)
-			if out, err := render.Splice(mid, body, meta); !errors.Is(err, esc.ErrConfig) || out != nil {
-				t.Fatalf("mid-line: out=%q err=%v, want ErrConfig", out, err)
+			for name, line := range map[string]string{
+				"mid-line": "see " + render.Placeholder + " here\n",
+				"spaces":   "  " + render.Placeholder + "\n",
+				"tab":      "\t" + render.Placeholder + "\n",
+			} {
+				in := append(append([]byte(nil), content...), line...)
+				if out, err := render.Splice(in, body, meta); !errors.Is(err, esc.ErrConfig) || out != nil {
+					t.Fatalf("%s: out=%q err=%v, want ErrConfig", name, out, err)
+				}
 			}
 		})
 	}
