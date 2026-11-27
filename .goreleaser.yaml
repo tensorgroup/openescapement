@@ -44,6 +44,9 @@ archives:
       - src: NOTICE
         info:
           mtime: "{{ .CommitDate }}"
+      - src: CHANGELOG.md
+        info:
+          mtime: "{{ .CommitDate }}"
 
 checksum:
   name_template: checksums.txt

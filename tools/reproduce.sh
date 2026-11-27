@@ -7,6 +7,8 @@
 set -euo pipefail
 
 # The release workflow uses exactly these versions. internal/releasecheck guards them.
+# A rebuild uses the pins of the commit it rebuilds; these are the fallback
+# for commits from before this script existed.
 GO_VERSION=1.27.4
 GORELEASER_VERSION=v2.20.2
 
@@ -14,7 +16,7 @@ if [ "$#" -ne 2 ]; then
   echo "usage: tools/reproduce.sh <ref> <out-file>" >&2
   exit 2
 fi
-ref="$1"
+ref="${1#refs/tags/}"
 out="$2"
 case "$out" in
   /*) ;;
@@ -32,31 +34,49 @@ if git -C "$src" show-ref --verify --quiet "refs/tags/$ref"; then
   is_tag=true
 fi
 
-export GOTOOLCHAIN="go${GO_VERSION}"
-# Settings from the caller's environment must not change the build.
-unset GOFLAGS GOEXPERIMENT
-have="$(go env GOVERSION)"
-if [ "$have" != "go${GO_VERSION}" ]; then
-  echo "reproduce.sh: go reports $have, want go${GO_VERSION}" >&2
-  exit 1
-fi
-
-goreleaser=(go run "github.com/goreleaser/goreleaser/v2@${GORELEASER_VERSION}")
-if command -v goreleaser >/dev/null 2>&1; then
-  found="$(goreleaser --version 2>/dev/null | awk '/^GitVersion:/ {print $2}')"
-  if [ "$found" = "$GORELEASER_VERSION" ]; then
-    goreleaser=(goreleaser)
-  else
-    echo "reproduce.sh: goreleaser on PATH is ${found:-unknown}, not $GORELEASER_VERSION; using go run" >&2
-  fi
-fi
-
 tmpbase="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 work="$(mktemp -d "${tmpbase%/}/esc-reproduce.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 git clone --quiet --no-local --no-checkout "$src" "$work/src"
 git -C "$work/src" checkout --quiet --detach "$commit"
+
+# Rebuild with the pins of the commit being rebuilt, not of this script:
+# Go from the clone's go.mod, GoReleaser from the clone's tools/reproduce.sh.
+go_version="$(awk '$1 == "go" {print $2; exit}' "$work/src/go.mod")"
+if ! [[ "$go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "reproduce.sh: warning: $ref go.mod has go ${go_version:-(none)}, not an exact release; using go $GO_VERSION, so the rebuild may not match" >&2
+  go_version="$GO_VERSION"
+fi
+if [ -f "$work/src/tools/reproduce.sh" ]; then
+  goreleaser_version="$(sed -n 's/^GORELEASER_VERSION=//p' "$work/src/tools/reproduce.sh")"
+  if ! [[ "$goreleaser_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "reproduce.sh: $ref tools/reproduce.sh has no exact GORELEASER_VERSION" >&2
+    exit 1
+  fi
+else
+  echo "reproduce.sh: warning: $ref has no tools/reproduce.sh; using goreleaser $GORELEASER_VERSION, so the rebuild may not match" >&2
+  goreleaser_version="$GORELEASER_VERSION"
+fi
+
+export GOTOOLCHAIN="go${go_version}"
+# Settings from the caller's environment must not change the build.
+unset GOFLAGS GOEXPERIMENT GOFIPS140
+have="$(cd "$work/src" && go env GOVERSION)"
+if [ "$have" != "go${go_version}" ]; then
+  echo "reproduce.sh: go reports $have, want go${go_version}" >&2
+  exit 1
+fi
+
+goreleaser=(go run "github.com/goreleaser/goreleaser/v2@${goreleaser_version}")
+if command -v goreleaser >/dev/null 2>&1; then
+  found="$(goreleaser --version 2>/dev/null | awk '/^GitVersion:/ {print $2}')"
+  if [ "$found" = "$goreleaser_version" ]; then
+    goreleaser=(goreleaser)
+  else
+    echo "reproduce.sh: goreleaser on PATH is ${found:-unknown}, not $goreleaser_version; using go run" >&2
+  fi
+fi
 
 args=(build --clean)
 if [ "$is_tag" = true ]; then

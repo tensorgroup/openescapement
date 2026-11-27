@@ -71,9 +71,12 @@ publishes that list as `binaries.txt`, one line per binary:
 `<sha256>  <goos>_<goarch>/<name>`. You can rebuild the binaries yourself and
 compare.
 
-You need git, Go, and jq. The script uses the exact Go and GoReleaser
-versions of the release (it sets `GOTOOLCHAIN`, and runs GoReleaser with
-`go run` when no matching `goreleaser` is on your `PATH`).
+You need git, Go, and jq. The script rebuilds with the pins of the tag it
+rebuilds: Go from that tag's `go.mod`, and GoReleaser from that tag's
+`tools/reproduce.sh`. It sets `GOTOOLCHAIN`, and runs GoReleaser with
+`go run` when no matching `goreleaser` is on your `PATH`. A tag from before
+`tools/reproduce.sh` existed gets this script's pins and a warning that the
+rebuild may not match.
 
 ```sh
 TAG=v0.1.0

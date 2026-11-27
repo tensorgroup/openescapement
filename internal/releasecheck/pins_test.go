@@ -223,3 +223,37 @@ func TestReleaseNeedsReproduce(t *testing.T) {
 		}
 	}
 }
+
+// TestReleaseStaysDraftUntilChecked guards the two settings that keep
+// GoReleaser from publishing anything before the workflow's binary diff:
+// the release starts as a draft, and the cask is never pushed by GoReleaser
+// (v2.20.2 pushes a cask even for a draft release).
+func TestReleaseStaysDraftUntilChecked(t *testing.T) {
+	body, ok := readRoot(t, ".goreleaser.yaml")
+	if !ok {
+		t.Fatal(".goreleaser.yaml missing")
+	}
+	var cfg struct {
+		Release struct {
+			Draft *bool `yaml:"draft"`
+		} `yaml:"release"`
+		Casks []struct {
+			Name       string  `yaml:"name"`
+			SkipUpload *string `yaml:"skip_upload"`
+		} `yaml:"homebrew_casks"`
+	}
+	if err := yaml.Unmarshal([]byte(body), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Release.Draft == nil || !*cfg.Release.Draft {
+		t.Error(".goreleaser.yaml: release.draft must be true")
+	}
+	if len(cfg.Casks) == 0 {
+		t.Error(".goreleaser.yaml: no homebrew_casks entry to check")
+	}
+	for _, c := range cfg.Casks {
+		if c.SkipUpload == nil || *c.SkipUpload != "true" {
+			t.Errorf(".goreleaser.yaml: cask %q skip_upload must be true", c.Name)
+		}
+	}
+}
