@@ -122,7 +122,7 @@ func TestGoVersionAgrees(t *testing.T) {
 }
 
 func TestUsesPinnedBySHA(t *testing.T) {
-	sha := regexp.MustCompile(`@[0-9a-f]{40}(\s|$)`)
+	sha := regexp.MustCompile(`@[0-9a-f]{40}$`)
 	uses := regexp.MustCompile(`^\s*(?:-\s+)?uses:\s*(\S+)`)
 	files := workflowFiles(t)
 	action, ok := readRoot(t, "action.yml")
@@ -136,7 +136,7 @@ func TestUsesPinnedBySHA(t *testing.T) {
 			if m == nil {
 				continue
 			}
-			if m[1] == slsaGenerator || sha.MatchString(line) {
+			if m[1] == slsaGenerator || sha.MatchString(m[1]) {
 				continue
 			}
 			t.Errorf("%s: not pinned by SHA: %s", name, strings.TrimSpace(line))

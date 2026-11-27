@@ -28,7 +28,9 @@ runs:
         if [ -z "$v" ]; then
           case "$ACTION_REF" in
             v*) v="$ACTION_REF" ;;
-            *) v=latest ;;
+            *)
+              echo "::warning::escapement-check installs the latest release because the action ref ($ACTION_REF) is not a version tag. Set 'with: version: vX.Y.Z' for a repeatable install."
+              v=latest ;;
           esac
         fi
         # install.sh treats an empty ESC_VERSION as "resolve the latest tag".

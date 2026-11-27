@@ -189,7 +189,11 @@ There's also a GitHub Action:
 ```yaml
 - uses: tensorgroup/openescapement@main
   # runs `esc status --check` — policy drift fails the build
+  with:
+    version: v0.1.0   # pin a release for a repeatable install
 ```
+
+The action installs a cosign-verified release of `esc`.
 
 
 

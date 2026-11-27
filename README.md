@@ -245,7 +245,11 @@ and point the config at it first. Then add the GitHub Action, so drift fails the
 ```yaml
 - uses: tensorgroup/openescapement@main
   # runs `esc status --check` — policy drift fails the build
+  with:
+    version: v0.1.0   # pin a release for a repeatable install
 ```
+
+The action installs a cosign-verified release of `esc`.
 
 Do not delete `.escapement/escapement.lock` to "reset" a repo. It is how sync recognizes a
 hand edit.
