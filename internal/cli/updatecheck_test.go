@@ -30,7 +30,7 @@ func overrideMaybe(t *testing.T, interactive bool, input string) {
 func publishV2(t *testing.T, repo string) {
 	t.Helper()
 	writeFiles(t, repo, map[string]string{
-		"org/pack.yaml":  "schema: 1\nname: acme-org\nversion: 2.0.0\ndescription: d\nrules: [rules/a.md]\nupdate_check:\n  every: 7d\n",
+		"org/pack.json":  `{"schema":2,"name":"acme-org","version":"2.0.0","description":"d","rules":["rules/a.md"],"update_check":{"every":"7d"}}`,
 		"org/rules/a.md": "## A\nv2.0.0\n",
 	})
 	gitIn(t, repo, "add", "-A")
@@ -43,8 +43,8 @@ func packRepoWithCheck(t *testing.T, version, every string) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"org/pack.yaml": "schema: 1\nname: acme-org\nversion: " + version +
-			"\ndescription: d\nrules: [rules/a.md]\nupdate_check:\n  every: " + every + "\n",
+		"org/pack.json": `{"schema":2,"name":"acme-org","version":` + jstr(version) +
+			`,"description":"d","rules":["rules/a.md"],"update_check":{"every":` + jstr(every) + `}}`,
 		"org/rules/a.md": "## A\nv" + version + "\n",
 	})
 	gitIn(t, dir, "init", "-q", "-b", "main")

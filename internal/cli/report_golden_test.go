@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tensorgroup/openescapement/internal/pack"
 	"github.com/tensorgroup/openescapement/internal/updatecheck"
 )
 
@@ -183,8 +184,8 @@ func TestJSONReportMixed(t *testing.T) {
 // engine.NewReport in isolation.
 func TestJSONReportPackStale(t *testing.T) {
 	packRepo := newPackRepo(t, "1.0.0")
-	manifest := withManifestLines(t, packRepo, "update_check:\n  every: 7d\n")
-	writeFiles(t, packRepo, map[string]string{"org/pack.yaml": manifest})
+	manifest := withManifestEdit(t, packRepo, func(m *pack.Manifest) { m.UpdateCheck = &pack.UpdateCheck{Every: "7d"} })
+	writeFiles(t, packRepo, map[string]string{"org/pack.json": manifest})
 	gitIn(t, packRepo, "add", "-A")
 	gitIn(t, packRepo, "commit", "-m", "declare update_check")
 	gitIn(t, packRepo, "tag", "-f", "v1.0.0")

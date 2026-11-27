@@ -11,7 +11,7 @@ func setupOccupied(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	src := writeLocalPack(t, root, "policy", "acme",
-		"skills:\n  - path: skills/brainstorming\n    name: brainstorming\n")
+		`{"path":"skills/brainstorming","name":"brainstorming"}`)
 	writeFiles(t, root, map[string]string{
 		".escapement/config.json":               localConfig(src),
 		".claude/skills/brainstorming/SKILL.md": "the user's own hand-installed copy\n",
@@ -70,7 +70,7 @@ func TestStatusReportsOccupiedAndCheckGates(t *testing.T) {
 func TestSyncAdoptsIdenticalDirAtTarget(t *testing.T) {
 	root := t.TempDir()
 	src := writeLocalPack(t, root, "policy", "acme",
-		"skills:\n  - path: skills/brainstorming\n    name: brainstorming\n")
+		`{"path":"skills/brainstorming","name":"brainstorming"}`)
 	writeFiles(t, root, map[string]string{
 		".escapement/config.json": localConfig(src),
 		// Byte-identical to writeLocalPack's own skill fixture content.

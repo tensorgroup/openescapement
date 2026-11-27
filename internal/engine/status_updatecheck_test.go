@@ -17,17 +17,16 @@ import (
 // declares update_check, returning the governed root and the pack repo path.
 func govWithUpdateCheck(t *testing.T) (root, packRepo string) {
 	t.Helper()
-	return govRepo(t, "schema: 1\nname: acme\nversion: 1.0.0\nrules: [rules/a.md]\n"+
-		"update_check:\n  every: 7d\n")
+	return govRepo(t, `{"schema":2,"name":"acme","version":"1.0.0","rules":["rules/a.md"],"update_check":{"every":"7d"}}`)
 }
 
-// govRepo builds a governed repo synced against a pack repo whose pack.yaml
+// govRepo builds a governed repo synced against a pack repo whose pack.json
 // is the given content, returning the governed root and the pack repo path.
-func govRepo(t *testing.T, packYAML string) (root, packRepo string) {
+func govRepo(t *testing.T, packJSON string) (root, packRepo string) {
 	t.Helper()
 	packRepo = t.TempDir()
 	files := map[string]string{
-		"org/pack.yaml":  packYAML,
+		"org/pack.json":  packJSON,
 		"org/rules/a.md": "## A\none\n",
 	}
 	for rel, c := range files {
@@ -172,7 +171,7 @@ func TestStatusNewerSuccessSupersedesStale(t *testing.T) {
 // When no pack currently declares update_check (cadence 0), the freshness
 // logic is inert even if a populated update log exists on disk.
 func TestStatusNoCadenceInertDespiteLog(t *testing.T) {
-	root, _ := govRepo(t, "schema: 1\nname: acme\nversion: 1.0.0\nrules: [rules/a.md]\n")
+	root, _ := govRepo(t, `{"schema":2,"name":"acme","version":"1.0.0","rules":["rules/a.md"]}`)
 	appendTestLog(t, root, updatecheck.Entry{
 		Time:    time.Now().Add(-100 * 24 * time.Hour).UTC(),
 		Outcome: updatecheck.OutcomeOKUpdates,

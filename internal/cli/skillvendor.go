@@ -138,7 +138,7 @@ func vendorCopy(srcDir, dstDir string) (files []string, hash string, err error) 
 			return nil, "", err
 		}
 	}
-	// Hash the DESTINATION: what sources.yaml records must be the hash of
+	// Hash the DESTINATION: what sources.json records must be the hash of
 	// what is actually in the pack repo, not an assumption about the copy.
 	hash, err = pack.DirHashOf(dstDir, files)
 	if err != nil {
@@ -185,8 +185,8 @@ func diffstat(old, new map[string]string) (added, removed, changed int) {
 }
 
 // containedSkillDir resolves name to root/skills/name — the fallback
-// convention vendoredDir uses when no pack.yaml entry names an explicit
-// path. name is expected to already be pack.ValidName-valid (sources.yaml
+// convention vendoredDir uses when no pack.json entry names an explicit
+// path. name is expected to already be pack.ValidName-valid (sources.json
 // entries are rejected at pack.LoadSources time, and discovered skill names
 // are validated before any write in cmdPackAddSkill), but this checks again
 // and resolves through containment regardless — the same belt-and-braces

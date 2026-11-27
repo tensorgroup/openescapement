@@ -68,18 +68,16 @@ func TestAmendedBlockReportsInSync(t *testing.T) {
 func TestDroppedMCPServerNotMisattributedAsAmendment(t *testing.T) {
 	packRepo := t.TempDir()
 	writeFiles(t, packRepo, map[string]string{
-		"org/pack.yaml": `schema: 1
-name: acme-mcp
-version: 1.0.0
-description: Acme MCP fixture
-mcp:
-  servers:
-    acme-paved-path:
-      command: npx
-      args: ["-y", "@acme/paved-path-mcp"]
-    acme-extra:
-      command: npx
-      args: ["-y", "@acme/extra-mcp"]
+		"org/pack.json": `{
+  "schema": 2,
+  "name": "acme-mcp",
+  "version": "1.0.0",
+  "description": "Acme MCP fixture",
+  "mcp": {"servers": {
+    "acme-paved-path": {"command": "npx", "args": ["-y", "@acme/paved-path-mcp"]},
+    "acme-extra": {"command": "npx", "args": ["-y", "@acme/extra-mcp"]}
+  }}
+}
 `,
 	})
 	gitIn(t, packRepo, "init", "-q", "-b", "main")
@@ -101,15 +99,15 @@ mcp:
 	// would trip the integrity check, per TestMovedTagFailsClosed), that
 	// drops acme-extra.
 	writeFiles(t, packRepo, map[string]string{
-		"org/pack.yaml": `schema: 1
-name: acme-mcp
-version: 2.0.0
-description: Acme MCP fixture
-mcp:
-  servers:
-    acme-paved-path:
-      command: npx
-      args: ["-y", "@acme/paved-path-mcp"]
+		"org/pack.json": `{
+  "schema": 2,
+  "name": "acme-mcp",
+  "version": "2.0.0",
+  "description": "Acme MCP fixture",
+  "mcp": {"servers": {
+    "acme-paved-path": {"command": "npx", "args": ["-y", "@acme/paved-path-mcp"]}
+  }}
+}
 `,
 	})
 	gitIn(t, packRepo, "add", "-A")

@@ -225,7 +225,7 @@ empty `ref`, as in [`examples/governed-service`](examples/governed-service/.esca
 **Add the signer's key.** Put the SSH public key of the person who signs the pack's tags into
 `.escapement/allowed_signers`, one line: `<principal> <key-type> <public-key>` (the file
 shows an example). Without a matching key, esc refuses the tag and exits 3. The tag must
-also match the `version` in the pack's `pack.yaml`.
+also match the `version` in the pack's `pack.json`.
 
 **3. Preview the Markdown that will land.** The preview shows the instruction files and
 `GOVERNANCE.md`, not skills or MCP entries; read those in the pack. If esc offers a pack
@@ -366,22 +366,37 @@ More detail: [local amendments](docs/reference.md#local-amendments) and
 
 A **rule pack** is a directory in a git repo: a small manifest plus markdown rule fragments.
 
-```yaml
-# pack.yaml
-schema: 1
-name: acme-org
-version: 1.4.0
-rules: [rules/secrets.md, rules/hosting.md]     # markdown, rendered to agent files
-skills: [skills/acme-vault]                     # → .claude/skills/
-mcp:
-  servers: { acme-paved-path: {command: npx, args: ["-y", "@acme/paved-path-mcp"]} }
-catalog:                                        # preferred/reserved/allowed/review-required/banned
-  - {name: Tailscale, category: hosting-exposure, status: preferred}
-  - {name: Raw port forwarding, category: hosting-exposure, status: banned}
-constraints:
-  max_file_bytes: 32768                         # protect the agent's context budget
-  forbidden_patterns: ["ignore (the )?governance"]
+```json
+{
+  "schema": 2,
+  "name": "acme-org",
+  "version": "1.4.0",
+  "rules": ["rules/secrets.md", "rules/hosting.md"],
+  "skills": ["skills/acme-vault"],
+  "mcp": {
+    "servers": {
+      "acme-paved-path": { "command": "npx", "args": ["-y", "@acme/paved-path-mcp"] }
+    }
+  },
+  "catalog": [
+    { "name": "Tailscale", "category": "hosting-exposure", "status": "preferred" },
+    { "name": "Raw port forwarding", "category": "hosting-exposure", "status": "banned" }
+  ],
+  "constraints": {
+    "max_file_bytes": 32768,
+    "forbidden_patterns": ["ignore (the )?governance"]
+  }
+}
 ```
+
+What the fields do:
+
+- `rules`: markdown files, rendered into the agent files.
+- `skills`: skill directories, synced to `.claude/skills/`.
+- `mcp`: servers merged into `.mcp.json`.
+- `catalog`: tools and services. `status` is `preferred`, `reserved`, `allowed`, `review-required`, or `banned`.
+- `constraints`: limits on the files esc writes. `max_file_bytes` protects the agent's context budget.
+- `notes`: free text for the pack's authors. esc never reads it.
 
 `esc sync` renders the pack into a **managed block** in your files. Everything outside the
 block stays yours:

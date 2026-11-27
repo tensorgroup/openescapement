@@ -21,7 +21,7 @@ func setupGovernedRepoWithEndpoint(t *testing.T, endpoint string) string {
 	t.Helper()
 	packRepo := newPackRepo(t, "1.0.0")
 	writeFiles(t, packRepo, map[string]string{
-		"org/pack.yaml": withManifestLines(t, packRepo, "reporting:\n  amendments: metrics\n  endpoint: "+endpoint+"\n"),
+		"org/pack.json": withReporting(t, packRepo, "metrics", endpoint),
 	})
 	gitIn(t, packRepo, "add", ".")
 	gitIn(t, packRepo, "commit", "-m", "declare reporting endpoint")

@@ -205,17 +205,22 @@ A rule fragment can opt into `targets: [rules]` to render as its own file under 
 
 ## Custom targets
 
-A pack may define extra managed-block markdown targets in `pack.yaml` under
+A pack may define extra managed-block markdown targets in `pack.json` under
 `custom_targets`, so an org can govern files like
 `.github/copilot-instructions.md` or `QWEN.md` without waiting for an esc
 release:
 
-```yaml
-custom_targets:
-  - name: copilot
-    file: .github/copilot-instructions.md
-    doc: https://docs.github.com/en/copilot/customizing-copilot
-    description: Repository custom instructions for GitHub Copilot.
+```json
+{
+  "custom_targets": [
+    {
+      "name": "copilot",
+      "file": ".github/copilot-instructions.md",
+      "doc": "https://docs.github.com/en/copilot/customizing-copilot",
+      "description": "Repository custom instructions for GitHub Copilot."
+    }
+  ]
+}
 ```
 
 `name` matches `^[a-z][a-z0-9-]{0,31}$` and is used in fragment `targets:`;

@@ -1,13 +1,13 @@
 package pack
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 
-	"gopkg.in/yaml.v3"
+	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/strictjson"
 )
 
 // SourcesFile is authoring metadata at the pack root: per vendored skill, the
@@ -17,24 +17,25 @@ import (
 // It deliberately lives OUTSIDE the skill directories so the vendored copy
 // stays byte-identical to upstream and no directory walk ever has to filter
 // it.
-const SourcesFile = "sources.yaml"
+const SourcesFile = "sources.json"
 
 type SourceSkill struct {
-	Name   string `yaml:"name"`
-	Source string `yaml:"source"`
-	Subdir string `yaml:"subdir,omitempty"`
-	Ref    string `yaml:"ref"`
-	Commit string `yaml:"commit"`
-	Hash   string `yaml:"hash"`
+	Name   string `json:"name"`
+	Source string `json:"source"`
+	Subdir string `json:"subdir,omitempty"`
+	Ref    string `json:"ref"`
+	Commit string `json:"commit"`
+	Hash   string `json:"hash"`
 }
 
 type Sources struct {
-	Schema int           `yaml:"schema"`
-	Skills []SourceSkill `yaml:"skills"`
+	Schema int           `json:"schema"`
+	Skills []SourceSkill `json:"skills"`
 }
 
-// LoadSources reads dir/sources.yaml. Returns (nil, nil) when absent: a pack
-// with no vendored skills simply has no provenance to record.
+// LoadSources reads dir/sources.json. Returns (nil, nil) when absent: a pack
+// with no vendored skills simply has no provenance to record. A file that
+// does not decode strictly wraps esc.ErrManifest.
 func LoadSources(dir string) (*Sources, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, SourcesFile))
 	if os.IsNotExist(err) {
@@ -44,15 +45,13 @@ func LoadSources(dir string) (*Sources, error) {
 		return nil, err
 	}
 	var s Sources
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	dec.KnownFields(true)
-	if err := dec.Decode(&s); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", SourcesFile, err)
+	if err := strictjson.Decode(raw, &s, strictjson.Options{}); err != nil {
+		return nil, fmt.Errorf("%w: parsing %s: %v", esc.ErrManifest, SourcesFile, err)
 	}
 	if s.Schema != 1 {
-		return nil, fmt.Errorf("%s: unsupported schema %d (want 1)", SourcesFile, s.Schema)
+		return nil, fmt.Errorf("%w: %s: unsupported schema %d (want 1)", esc.ErrManifest, SourcesFile, s.Schema)
 	}
-	// sources.yaml is committed and travels inside the pack repo — untrusted
+	// sources.json is committed and travels inside the pack repo — untrusted
 	// input exactly like a lockfile's Files entries, and Name becomes a
 	// filesystem path component in every consumer (vendoredDir's fallback,
 	// update-skill's rename/delete). Reject an invalid name HERE, at load
@@ -68,43 +67,21 @@ func LoadSources(dir string) (*Sources, error) {
 	return &s, nil
 }
 
-// Save writes sources.yaml deterministically (skills sorted by name) so
-// repeated vendoring operations produce stable, reviewable diffs.
+// Save writes sources.json deterministically (skills sorted by name) so
+// repeated vendoring operations produce stable, reviewable diffs. The write
+// is atomic, so a process killed mid-write never leaves a truncated file
+// behind to poison the pack's signed hash.
 func (s *Sources) Save(dir string) error {
 	sort.Slice(s.Skills, func(i, j int) bool { return s.Skills[i].Name < s.Skills[j].Name })
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(s); err != nil {
-		return err
+	cp := *s
+	if cp.Skills == nil {
+		cp.Skills = []SourceSkill{}
 	}
-	if err := enc.Close(); err != nil {
-		return err
-	}
-	return atomicWrite(filepath.Join(dir, SourcesFile), buf.Bytes())
-}
-
-// atomicWrite writes via a temp file + rename in the destination directory,
-// so a process killed mid-write never leaves a truncated sources.yaml behind
-// to poison the pack's signed hash.
-func atomicWrite(path string, content []byte) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".sources-*")
+	out, err := strictjson.Encode(&cp)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(content); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return esc.WriteFileAtomic(filepath.Join(dir, SourcesFile), out, 0o644)
 }
 
 // Skill returns the entry named name, or nil.

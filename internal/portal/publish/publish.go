@@ -16,14 +16,12 @@ import (
 	"strings"
 	"sync"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 // Manager works on working git clones under Dir: Dir/<name>/ is a git repo
-// whose root is an esc pack (pack.yaml at top level).
+// whose root is an esc pack (pack.json at top level).
 type Manager struct {
 	Dir string
 
@@ -89,7 +87,7 @@ func (m *Manager) lockFor(name string) *sync.Mutex {
 }
 
 // List returns every pack clone under Dir, sorted by name. Subdirectories
-// that are not both an esc pack (pack.yaml present) and a git repo (.git
+// that are not both an esc pack (pack.json present) and a git repo (.git
 // present) are skipped.
 func (m *Manager) List(ctx context.Context) ([]PackInfo, error) {
 	entries, err := os.ReadDir(m.Dir)
@@ -102,7 +100,7 @@ func (m *Manager) List(ctx context.Context) ([]PackInfo, error) {
 			continue
 		}
 		dir := filepath.Join(m.Dir, e.Name())
-		if _, err := os.Stat(filepath.Join(dir, "pack.yaml")); err != nil {
+		if _, err := os.Stat(filepath.Join(dir, pack.ManifestFile)); err != nil {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
@@ -332,41 +330,16 @@ func restoreAndErr(ctx context.Context, dir, ref string, cause error) error {
 	return cause
 }
 
-// rewriteVersion rewrites the top-level "version" key in the pack.yaml at
-// path to newVersion, preserving comments and key order by round-tripping
-// through yaml.Node instead of the typed Manifest struct.
+// rewriteVersion sets the manifest's version at path to newVersion. Every
+// other field is kept, notes and catalog owners included.
 func rewriteVersion(path, newVersion string) error {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return err
-	}
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return fmt.Errorf("pack.yaml: expected a top-level mapping")
-	}
-	mapping := doc.Content[0]
-	found := false
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == "version" {
-			mapping.Content[i+1].Value = newVersion
-			found = true
-			break
-		}
-	}
-	if !found {
-		return fmt.Errorf("pack.yaml: version key not found")
-	}
-	out, err := yaml.Marshal(&doc)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, out, 0o644)
+	return pack.UpdateManifestFile(path, func(m *pack.Manifest) error {
+		m.Version = newVersion
+		return nil
+	})
 }
 
-// Publish writes content to frag, bumps pack.yaml's version to newVersion,
+// Publish writes content to frag, bumps pack.json's version to newVersion,
 // validates the result, and commits + tags it as v<newVersion>. Nothing is
 // half-published: any failure restores the clone to its pre-Publish state
 // before returning, including unwinding a commit whose tag step failed.
@@ -414,7 +387,7 @@ func (m *Manager) Publish(ctx context.Context, name, frag string, content []byte
 	if err := os.WriteFile(fragPath, content, 0o644); err != nil {
 		return restoreAndErr(ctx, dir, "HEAD", err)
 	}
-	if err := rewriteVersion(filepath.Join(dir, "pack.yaml"), newVersion); err != nil {
+	if err := rewriteVersion(filepath.Join(dir, pack.ManifestFile), newVersion); err != nil {
 		return restoreAndErr(ctx, dir, "HEAD", err)
 	}
 
@@ -473,50 +446,17 @@ func commitAndTag(ctx context.Context, dir, name, newVersion string) error {
 	return nil
 }
 
-// addRuleToManifest appends rel to the top-level "rules" sequence of the
-// pack.yaml at path, creating the key if absent. It round-trips through
-// yaml.Node so comments and key order survive, mirroring rewriteVersion.
+// addRuleToManifest appends rel to the manifest's rules list at path. Every
+// other field is kept.
 func addRuleToManifest(path, rel string) error {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return err
-	}
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return fmt.Errorf("pack.yaml: expected a top-level mapping")
-	}
-	mapping := doc.Content[0]
-	var rules *yaml.Node
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == "rules" {
-			rules = mapping.Content[i+1]
-			break
-		}
-	}
-	if rules == nil {
-		mapping.Content = append(mapping.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "rules"},
-			&yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"})
-		rules = mapping.Content[len(mapping.Content)-1]
-	}
-	if rules.Kind != yaml.SequenceNode {
-		rules.Kind = yaml.SequenceNode
-		rules.Tag = "!!seq"
-		rules.Value = ""
-	}
-	rules.Content = append(rules.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: rel})
-	out, err := yaml.Marshal(&doc)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, out, 0o644)
+	return pack.UpdateManifestFile(path, func(m *pack.Manifest) error {
+		m.Rules = append(m.Rules, rel)
+		return nil
+	})
 }
 
 // AddFragment adopts a brand-new fragment into the named pack: it writes
-// content to frag, adds frag to pack.yaml's rules list, bumps the version to
+// content to frag, adds frag to pack.json's rules list, bumps the version to
 // newVersion, validates, and commits + tags v<newVersion>. It refuses to
 // overwrite: if frag already exists on disk it returns ErrFragmentExists and
 // touches nothing. Like Publish, any failure after the working tree is
@@ -558,7 +498,7 @@ func (m *Manager) AddFragment(ctx context.Context, name, frag string, content []
 	if err := os.WriteFile(fragPath, content, 0o644); err != nil {
 		return restoreAndErr(ctx, dir, "HEAD", err)
 	}
-	manifestPath := filepath.Join(dir, "pack.yaml")
+	manifestPath := filepath.Join(dir, pack.ManifestFile)
 	if err := addRuleToManifest(manifestPath, frag); err != nil {
 		return restoreAndErr(ctx, dir, "HEAD", err)
 	}

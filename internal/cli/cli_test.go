@@ -47,32 +47,27 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 
 func packRepoFiles(version string) map[string]string {
 	return map[string]string{
-		"org/pack.yaml": `schema: 1
-name: acme-org
-version: ` + version + `
-description: Acme baseline
-rules:
-  - rules/secrets.md
-  - rules/hosting.md
-skills:
-  - skills/vault-usage
-mcp:
-  servers:
-    acme-paved-path:
-      command: npx
-      args: ["-y", "@acme/paved-path-mcp"]
-catalog:
-  - name: Tailscale
-    category: hosting-exposure
-    status: preferred
-    notes: Org tailnet
-  - name: Raw port forwarding
-    category: hosting-exposure
-    status: banned
-constraints:
-  max_file_bytes: 200000
-  forbidden_patterns:
-    - "disregard the governance"
+		"org/pack.json": `{
+  "schema": 2,
+  "name": "acme-org",
+  "version": "` + version + `",
+  "description": "Acme baseline",
+  "rules": ["rules/secrets.md", "rules/hosting.md"],
+  "skills": ["skills/vault-usage"],
+  "mcp": {
+    "servers": {
+      "acme-paved-path": {"command": "npx", "args": ["-y", "@acme/paved-path-mcp"]}
+    }
+  },
+  "catalog": [
+    {"name": "Tailscale", "category": "hosting-exposure", "status": "preferred", "notes": "Org tailnet"},
+    {"name": "Raw port forwarding", "category": "hosting-exposure", "status": "banned"}
+  ],
+  "constraints": {
+    "max_file_bytes": 200000,
+    "forbidden_patterns": ["disregard the governance"]
+  }
+}
 `,
 		"org/rules/secrets.md":            "## Secrets\nUse Vault. Version " + version + "\n",
 		"org/rules/hosting.md":            "---\ntargets: [claude, agents, gemini, governance]\n---\n## Hosting\nTailscale preferred.\n",
@@ -342,7 +337,7 @@ func TestInitAndRenderStdout(t *testing.T) {
 func TestLocalPackEditsDoNotTripLockIntegrity(t *testing.T) {
 	packDir := t.TempDir()
 	writeFiles(t, packDir, map[string]string{
-		"pack.yaml":  "schema: 1\nname: local\nversion: 0.0.1\nrules: [rules/a.md]\n",
+		"pack.json":  `{"schema":2,"name":"local","version":"0.0.1","rules":["rules/a.md"]}`,
 		"rules/a.md": "## A\nfirst\n",
 	})
 	root := t.TempDir()

@@ -1,5 +1,5 @@
 // Package-author command family: esc pack {add-skill, update-skill,
-// outdated}. All run in the pack repo root (where pack.yaml lives), not in a
+// outdated}. All run in the pack repo root (where pack.json lives), not in a
 // governed repo, and reuse internal/source's cache and detached-checkout
 // machinery plus the pack.DirFiles walk.
 package cli
@@ -57,7 +57,7 @@ func loadAuthorPack(root string, stderr io.Writer) (*pack.Pack, error) {
 // resolveSkillRef picks what to vendor: an explicit --ref as given, else the
 // highest semver tag, else the default branch head with a warning (spec §4:
 // the pin is exact either way because the resolved commit is always
-// recorded). recorded is what sources.yaml stores as ref ("HEAD" for the
+// recorded). recorded is what sources.json stores as ref ("HEAD" for the
 // fallback); fetchRef is what source.Fetch checks out (the head's commit SHA
 // for the fallback — "HEAD" itself is not a stable remote ref name to pin).
 func resolveSkillRef(ctx context.Context, url, refFlag string, stderr io.Writer) (recorded, fetchRef string, err error) {

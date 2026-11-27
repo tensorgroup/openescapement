@@ -61,7 +61,7 @@ func setupGovernedRepoWithReportingEndpoint(t *testing.T, level, endpoint string
 	t.Helper()
 	packRepo := newPackRepo(t, "1.0.0")
 	writeFiles(t, packRepo, map[string]string{
-		"org/pack.yaml": withManifestLines(t, packRepo, "reporting:\n  amendments: "+level+"\n  endpoint: "+endpoint+"\n"),
+		"org/pack.json": withReporting(t, packRepo, level, endpoint),
 	})
 	gitIn(t, packRepo, "add", ".")
 	gitIn(t, packRepo, "commit", "-m", "declare reporting endpoint")
@@ -215,7 +215,7 @@ func TestTelemetryE2EContentThenClamp(t *testing.T) {
 
 // newReportingPackRepo builds a minimal git pack repo (one rule file, no
 // frontmatter so it targets every recognized target file, matching
-// packRepoFiles' rules/secrets.md) declaring reporting.amendments: metrics
+// packRepoFiles' rules/secrets.md) declaring reporting.amendments "metrics"
 // and endpoint. name must be distinct across packs used together in one
 // governed repo's config.json, since two packs sharing a name is untested
 // territory this suite has no reason to exercise.
@@ -223,16 +223,8 @@ func newReportingPackRepo(t *testing.T, name, endpoint string) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"org/pack.yaml": `schema: 1
-name: ` + name + `
-version: 1.0.0
-description: fixture
-rules:
-  - rules/notes.md
-reporting:
-  amendments: metrics
-  endpoint: ` + endpoint + `
-`,
+		"org/pack.json": `{"schema":2,"name":` + jstr(name) + `,"version":"1.0.0","description":"fixture",
+  "rules":["rules/notes.md"],"reporting":{"amendments":"metrics","endpoint":` + jstr(endpoint) + `}}`,
 		"org/rules/notes.md": "## Notes\nHello from " + name + ".\n",
 	})
 	gitIn(t, dir, "init", "-q", "-b", "main")

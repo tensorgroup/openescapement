@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/tensorgroup/openescapement/internal/config"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 // Repos materializes, if absent, two on-disk git repos for `esc serve
@@ -78,15 +79,16 @@ Do this for every instruction file that has a managed block:
 Report findings as a list: duplicates, contradictions, and the human-authored edit you propose for each. Do not modify the managed block yourself.
 `
 
-func packYAML(version string) string {
-	return "schema: 1\n" +
-		"name: org-baseline\n" +
-		"version: " + version + "\n" +
-		"description: Demo org baseline\n" +
-		"rules:\n" +
-		"  - rules/security.md\n" +
-		"skills:\n" +
-		"  - skills/esc-reconcile\n"
+// packManifest renders the demo pack's pack.json at the given version.
+func packManifest(version string) ([]byte, error) {
+	return pack.EncodeManifest(&pack.Manifest{
+		Schema:      pack.Schema,
+		Name:        "org-baseline",
+		Version:     version,
+		Description: "Demo org baseline",
+		Rules:       []string{"rules/security.md"},
+		Skills:      []pack.SkillEntry{{Path: "skills/esc-reconcile"}},
+	})
 }
 
 // buildPackRepo writes the org-baseline pack fixture at dir and commits it
@@ -125,7 +127,11 @@ func buildPackRepo(dir string) error {
 }
 
 func writePackVersion(dir, version, fragBody string) error {
-	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte(packYAML(version)), 0o644); err != nil {
+	manifest, err := packManifest(version)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, pack.ManifestFile), manifest, 0o644); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "rules", "security.md"), []byte(fragBody), 0o644)

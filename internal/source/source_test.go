@@ -71,7 +71,7 @@ func initGitRepo(t *testing.T, files map[string]string, tag string) string {
 
 func packFiles() map[string]string {
 	return map[string]string{
-		"org/pack.yaml":  "schema: 1\nname: acme-org\nversion: 1.0.0\nrules: [rules/a.md]\n",
+		"org/pack.json":  `{"schema":2,"name":"acme-org","version":"1.0.0","rules":["rules/a.md"]}`,
 		"org/rules/a.md": "## A\nrule a\n",
 	}
 }
@@ -88,8 +88,8 @@ func TestFetchLocalGitRepo(t *testing.T) {
 	if res.Commit == "" || len(res.Commit) != 40 {
 		t.Errorf("commit SHA: %q", res.Commit)
 	}
-	if _, err := os.Stat(filepath.Join(res.Dir, "pack.yaml")); err != nil {
-		t.Errorf("pack.yaml not at res.Dir: %v", err)
+	if _, err := os.Stat(filepath.Join(res.Dir, "pack.json")); err != nil {
+		t.Errorf("pack.json not at res.Dir: %v", err)
 	}
 	// Second fetch (cache warm) works and agrees.
 	res2, err := Fetch(context.Background(), config.PackRef{
@@ -116,7 +116,7 @@ func TestFetchRefMismatch(t *testing.T) {
 func TestFetchLocalPlainDir(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "team"), 0o755)
-	os.WriteFile(filepath.Join(dir, "team", "pack.yaml"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(dir, "team", "pack.json"), []byte("x"), 0o644)
 	res, err := Fetch(context.Background(), config.PackRef{Source: "./packs/team"}, t.TempDir(), dir)
 	// relative to repoRoot: dir/packs/team doesn't exist -> error
 	if err == nil {

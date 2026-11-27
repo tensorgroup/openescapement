@@ -15,8 +15,8 @@ import (
 func governRulePack(t *testing.T, fragBody, targetsLine string) string {
 	t.Helper()
 	pd := t.TempDir()
-	man := "schema: 1\nname: acme\nversion: 1.0.0\nrules:\n  - rules/api.md\n"
-	if err := os.WriteFile(filepath.Join(pd, "pack.yaml"), []byte(man), 0o644); err != nil {
+	man := `{"schema":2,"name":"acme","version":"1.0.0","rules":["rules/api.md"]}`
+	if err := os.WriteFile(filepath.Join(pd, "pack.json"), []byte(man), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(pd, "rules"), 0o755); err != nil {

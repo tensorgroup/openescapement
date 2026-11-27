@@ -710,30 +710,30 @@ func modelGuidance(root string) (treemap, int, error) {
 	return treemap{Groups: groups}, len(reg.Vendors), nil
 }
 
-// ── example packs: examples/packs/*/pack.yaml ───────────────────────────────
+// ── example packs: examples/packs/*/pack.json ───────────────────────────────
 
 type manifest struct {
-	Name        string `yaml:"name"`
-	Version     string `yaml:"version"`
-	Description string `yaml:"description"`
-	Rules       []string
-	Skills      []any `yaml:"skills"`
+	Name        string   `json:"name"`
+	Version     string   `json:"version"`
+	Description string   `json:"description"`
+	Rules       []string `json:"rules"`
+	Skills      []any    `json:"skills"`
 	MCP         struct {
-		Servers map[string]any `yaml:"servers"`
-	} `yaml:"mcp"`
+		Servers map[string]any `json:"servers"`
+	} `json:"mcp"`
 	Catalog []struct {
-		Name     string `yaml:"name"`
-		Category string `yaml:"category"`
-		Status   string `yaml:"status"`
-		Notes    string `yaml:"notes"`
-	} `yaml:"catalog"`
+		Name     string `json:"name"`
+		Category string `json:"category"`
+		Status   string `json:"status"`
+		Notes    string `json:"notes"`
+	} `json:"catalog"`
 	Reporting *struct {
-		Amendments string `yaml:"amendments"`
-	} `yaml:"reporting"`
+		Amendments string `json:"amendments"`
+	} `json:"reporting"`
 }
 
 func examplePacks(root string) (treemap, error) {
-	paths, err := filepath.Glob(filepath.Join(root, "examples", "packs", "*", "pack.yaml"))
+	paths, err := filepath.Glob(filepath.Join(root, "examples", "packs", "*", "pack.json"))
 	if err != nil {
 		return treemap{}, err
 	}
@@ -745,7 +745,7 @@ func examplePacks(root string) (treemap, error) {
 			return treemap{}, err
 		}
 		var m manifest
-		if err := yaml.Unmarshal(b, &m); err != nil {
+		if err := json.Unmarshal(b, &m); err != nil {
 			return treemap{}, fmt.Errorf("%s: %w", p, err)
 		}
 		dirRel, _ := filepath.Rel(root, filepath.Dir(p))
@@ -774,13 +774,13 @@ func examplePacks(root string) (treemap, error) {
 		}
 		sort.Strings(servers)
 		for _, s := range servers {
-			g.Items = append(g.Items, item{ID: "pack:" + m.Name + ":mcp:" + s, Name: s, Title: "MCP server " + s, Tone: "mcp", KindLabel: "MCP server", Desc: "Merged into .mcp.json.", File: dirRel + "/pack.yaml"})
+			g.Items = append(g.Items, item{ID: "pack:" + m.Name + ":mcp:" + s, Name: s, Title: "MCP server " + s, Tone: "mcp", KindLabel: "MCP server", Desc: "Merged into .mcp.json.", File: dirRel + "/pack.json"})
 		}
 		for i, c := range m.Catalog {
 			g.Items = append(g.Items, item{
 				ID: fmt.Sprintf("pack:%s:catalog:%d", m.Name, i), Name: shortName(c.Name), Title: c.Name, Tone: "status-" + c.Status,
 				KindLabel: "Catalog entry · " + c.Status, Detail: c.Status, Desc: strings.Join(strings.Fields(c.Notes), " "),
-				Chips: []string{"category: " + c.Category, "status: " + c.Status}, File: dirRel + "/pack.yaml",
+				Chips: []string{"category: " + c.Category, "status: " + c.Status}, File: dirRel + "/pack.json",
 			})
 		}
 		if len(g.Items) > 0 {

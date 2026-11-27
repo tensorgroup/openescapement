@@ -34,7 +34,7 @@ func cmdPackOutdated(ctx context.Context, root string, args []string, stdout, st
 		return err
 	}
 	if srcs == nil || len(srcs.Skills) == 0 {
-		fmt.Fprintln(stdout, "no vendored skills recorded in sources.yaml")
+		fmt.Fprintln(stdout, "no vendored skills recorded in sources.json")
 		return nil
 	}
 	// One ls-remote per distinct source URL, not per skill.

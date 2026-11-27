@@ -34,7 +34,7 @@ func newAuthorPack(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
-		"pack.yaml": "schema: 1\nname: acme\nversion: 1.0.0\n",
+		"pack.json": `{"schema":2,"name":"acme","version":"1.0.0"}`,
 	})
 	return root
 }
@@ -56,7 +56,7 @@ func TestPackAddSkillVendorsSuiteWithProvenance(t *testing.T) {
 			t.Errorf("vendored file missing: %s (%v)", rel, err)
 		}
 	}
-	// pack.yaml gained object entries and still loads.
+	// pack.json gained object entries and still loads.
 	p, err := pack.Load(root)
 	if err != nil {
 		t.Fatal(err)
@@ -66,13 +66,13 @@ func TestPackAddSkillVendorsSuiteWithProvenance(t *testing.T) {
 		names[e.Name] = true
 	}
 	if !names["brainstorming"] || !names["writing-plans"] {
-		t.Fatalf("pack.yaml entries wrong: %+v", p.Manifest.Skills)
+		t.Fatalf("pack.json entries wrong: %+v", p.Manifest.Skills)
 	}
-	// sources.yaml records provenance with an exact resolved commit and the
+	// sources.json records provenance with an exact resolved commit and the
 	// dir hash of each vendored copy.
 	srcs, err := pack.LoadSources(root)
 	if err != nil || srcs == nil || len(srcs.Skills) != 2 {
-		t.Fatalf("sources.yaml: %+v, %v", srcs, err)
+		t.Fatalf("sources.json: %+v, %v", srcs, err)
 	}
 	hex40 := regexp.MustCompile(`^[0-9a-f]{40}$`)
 	for _, s := range srcs.Skills {
@@ -121,7 +121,7 @@ func newUpstreamSkillRepoWithBrokenSkill(t *testing.T) string {
 // TestPackAddSkillFailureLeavesPackRepoUntouched asserts the all-or-nothing
 // property cmdPackAddSkill's doc comment claims: a failure partway through a
 // multi-skill batch must not leave an already-vendored skill directory
-// behind, must not modify pack.yaml or sources.yaml, and must not have
+// behind, must not modify pack.json or sources.json, and must not have
 // printed a "vendored" success line for a skill whose provenance never made
 // it to disk.
 func TestPackAddSkillFailureLeavesPackRepoUntouched(t *testing.T) {
@@ -140,10 +140,10 @@ func TestPackAddSkillFailureLeavesPackRepoUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(p.Manifest.Skills) != 0 {
-		t.Fatalf("pack.yaml gained entries despite the failure: %+v", p.Manifest.Skills)
+		t.Fatalf("pack.json gained entries despite the failure: %+v", p.Manifest.Skills)
 	}
 	if srcs, err := pack.LoadSources(root); err != nil || srcs != nil {
-		t.Fatalf("sources.yaml written despite the failure: %+v, %v", srcs, err)
+		t.Fatalf("sources.json written despite the failure: %+v, %v", srcs, err)
 	}
 	if strings.Contains(out, "vendored") {
 		t.Fatalf("success line printed before the writes that make it true:\n%s", out)
@@ -199,10 +199,30 @@ func TestPackCommandsPrintMCPFloatWarning(t *testing.T) {
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 	root := newAuthorPack(t)
 	writeFiles(t, root, map[string]string{
-		"pack.yaml": "schema: 1\nname: acme\nversion: 1.0.0\nmcp:\n  servers:\n    floaty:\n      command: npx\n      args: [\"-y\", \"@scope/server@latest\"]\n",
+		"pack.json": `{"schema":2,"name":"acme","version":"1.0.0","mcp":{"servers":{"floaty":{"command":"npx","args":["-y","@scope/server@latest"]}}}}`,
 	})
 	out, _ := runEscOut(t, root, "pack", "outdated")
 	if !strings.Contains(out, "warning:") || !strings.Contains(out, "floaty") {
 		t.Fatalf("pack command did not surface the float warning:\n%s", out)
+	}
+}
+
+// A malformed sources.json must stop add-skill before any network fetch: the
+// skill URL below is unreachable, so a fetch would fail with a different
+// error, and the cache dir must stay empty.
+func TestAddSkillLoadsSourcesBeforeFetch(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("ESC_CACHE_DIR", cache)
+	root := newAuthorPack(t)
+	writeFiles(t, root, map[string]string{"sources.json": `{"schema":1,"skills":[],"skills":[]}`})
+	out, code := runEscOut(t, root, "pack", "add-skill", "file://"+filepath.Join(t.TempDir(), "no-such-repo"))
+	if code != 4 {
+		t.Fatalf("exit %d, want 4:\n%s", code, out)
+	}
+	if !strings.Contains(out, "sources.json") || !strings.Contains(out, "duplicate key") {
+		t.Fatalf("error should be the sources.json one:\n%s", out)
+	}
+	if entries, _ := os.ReadDir(cache); len(entries) != 0 {
+		t.Fatalf("a fetch was attempted: cache has %d entries", len(entries))
 	}
 }

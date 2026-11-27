@@ -1,9 +1,8 @@
-// Package pack loads and validates rule-pack sources: pack.yaml manifest,
+// Package pack loads and validates rule-pack sources: pack.json manifest,
 // markdown rule fragments, skills, catalog, and constraints.
 package pack
 
 import (
-	"bytes"
 	"fmt"
 	"math"
 	"os"
@@ -13,65 +12,69 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/targets"
 )
 
-// Manifest is the parsed pack.yaml.
+// Manifest is the parsed pack.json.
 type Manifest struct {
-	Schema      int            `yaml:"schema"`
-	Name        string         `yaml:"name"`
-	Version     string         `yaml:"version"`
-	Description string         `yaml:"description"`
-	Rules       []string       `yaml:"rules"`
-	Skills      []SkillEntry   `yaml:"skills"`
-	MCP         MCPSpec        `yaml:"mcp"`
-	Catalog     []CatalogEntry `yaml:"catalog"`
-	Constraints Constraints    `yaml:"constraints"`
-	UpdateCheck *UpdateCheck   `yaml:"update_check,omitempty"`
-	Reporting   *Reporting     `yaml:"reporting,omitempty"`
+	Schema      int            `json:"schema"`
+	Name        string         `json:"name"`
+	Version     string         `json:"version"`
+	Description string         `json:"description,omitempty"`
+	Notes       string         `json:"notes,omitempty"` // free text; esc never interprets it
+	Rules       []string       `json:"rules,omitempty"`
+	Skills      []SkillEntry   `json:"skills,omitempty"`
+	MCP         MCPSpec        `json:"mcp,omitzero"`
+	Catalog     []CatalogEntry `json:"catalog,omitempty"`
+	Constraints Constraints    `json:"constraints,omitzero"`
+	UpdateCheck *UpdateCheck   `json:"update_check,omitempty"`
+	Reporting   *Reporting     `json:"reporting,omitempty"`
 
-	CustomTargets []CustomTarget `yaml:"custom_targets,omitempty"`
+	CustomTargets []CustomTarget `json:"custom_targets,omitempty"`
 }
 
 // Reporting declares what a repo consuming this pack may send upstream.
 // Absent means nothing is sent, ever: the unconnected path stays silent by
 // construction, the same stance UpdateCheck takes.
 type Reporting struct {
-	Amendments string `yaml:"amendments"` // "metrics" | "content"
-	Endpoint   string `yaml:"endpoint,omitempty"`
+	Amendments string `json:"amendments"` // "metrics" | "content"
+	Endpoint   string `json:"endpoint,omitempty"`
 }
 
-// MCPSpec declares MCP server entries a pack injects into .mcp.json.
+// MCPSpec declares MCP server entries a pack injects into .mcp.json. The
+// entries decode with json.Number, so an integer above 2^53 keeps its exact
+// digits through a round trip.
 type MCPSpec struct {
-	Servers map[string]map[string]any `yaml:"servers"`
+	Servers map[string]map[string]any `json:"servers"`
 }
 
-// CatalogEntry is one tool/service in the allow-deny catalog.
+// CatalogEntry is one tool/service in the allow-deny catalog. Owner marks
+// which tool wrote the entry; esc keeps it on every write and never renders
+// it.
 type CatalogEntry struct {
-	Name     string `yaml:"name"`
-	Category string `yaml:"category"`
-	Status   string `yaml:"status"`
-	Notes    string `yaml:"notes"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
+	Status   string `json:"status"`
+	Notes    string `json:"notes,omitempty"`
+	Owner    string `json:"owner,omitempty"`
 }
 
 // Constraints bound what may land on disk after merging (validated against
 // final file contents, including team-owned portions).
 type Constraints struct {
-	MaxFileBytes      int      `yaml:"max_file_bytes"`
-	ForbiddenPatterns []string `yaml:"forbidden_patterns"`
+	MaxFileBytes      int      `json:"max_file_bytes,omitempty"`
+	ForbiddenPatterns []string `json:"forbidden_patterns,omitempty"`
 }
 
 // CustomTarget is a pack-defined managed-block markdown target (§1.2). Full
 // name/file validation lives in internal/targets.ValidateCustom and runs in
 // the engine after verifyTrust; the manifest only checks presence here.
 type CustomTarget struct {
-	Name        string `yaml:"name"`
-	File        string `yaml:"file"`
-	Doc         string `yaml:"doc,omitempty"`
-	Description string `yaml:"description,omitempty"`
+	Name        string `json:"name"`
+	File        string `json:"file"`
+	Doc         string `json:"doc,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // UpdateCheck declares how often clients should probe this pack's source for
@@ -79,8 +82,8 @@ type CustomTarget struct {
 // control-plane check surface) but is NEVER contacted in v0.1 — the client
 // always uses `git ls-remote` against the pack's git source.
 type UpdateCheck struct {
-	Every    string `yaml:"every"`
-	Endpoint string `yaml:"endpoint,omitempty"`
+	Every    string `json:"every"`
+	Endpoint string `json:"endpoint,omitempty"`
 }
 
 // Pack is a fully loaded, validated rule pack.
@@ -99,8 +102,8 @@ var validCatalogStatus = map[string]bool{
 // components: it forbids "/" and any leading "." (so a value like
 // "../../victim" is rejected outright, never merely by luck of what
 // downstream code later does with it). Exported so every consumer that
-// turns an untrusted name into a path — pack.yaml skill entries here,
-// sources.yaml provenance entries (LoadSources), and the CLI commands that
+// turns an untrusted name into a path — pack.json skill entries here,
+// sources.json provenance entries (LoadSources), and the CLI commands that
 // author both — validates against the exact same pattern.
 var ValidName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 
@@ -119,20 +122,18 @@ func safeRel(entry string) error {
 
 // Load reads and validates the pack rooted at dir.
 func Load(dir string) (*Pack, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, "pack.yaml"))
+	raw, err := os.ReadFile(filepath.Join(dir, ManifestFile))
 	if err != nil {
-		return nil, fmt.Errorf("%w: reading pack.yaml in %s: %v", esc.ErrManifest, dir, err)
+		return nil, fmt.Errorf("%w: reading %s in %s: %v", esc.ErrManifest, ManifestFile, dir, err)
 	}
-	var m Manifest
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	dec.KnownFields(true)
-	if err := dec.Decode(&m); err != nil {
-		return nil, fmt.Errorf("%w: parsing pack.yaml: %v", esc.ErrManifest, err)
+	m, err := DecodeManifest(raw)
+	if err != nil {
+		return nil, err
 	}
 	if err := m.validate(dir); err != nil {
 		return nil, err
 	}
-	p := &Pack{Dir: dir, Manifest: m}
+	p := &Pack{Dir: dir, Manifest: *m}
 	p.Warnings = LintMCP(m.MCP)
 	customNames := map[string]bool{}
 	for _, ct := range m.CustomTargets {
@@ -175,8 +176,8 @@ func (m *Manifest) validate(dir string) error {
 	fail := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", esc.ErrManifest, fmt.Sprintf(format, a...))
 	}
-	if m.Schema != 1 {
-		return fail("unsupported schema %d (want 1)", m.Schema)
+	if m.Schema != Schema {
+		return fail("unsupported schema %d (want %d)", m.Schema, Schema)
 	}
 	if m.Name == "" {
 		return fail("name is required")
@@ -223,6 +224,9 @@ func (m *Manifest) validate(dir string) error {
 	for _, c := range m.Catalog {
 		if c.Name == "" {
 			return fail("catalog entry missing name")
+		}
+		if c.Owner != "" && !ValidName.MatchString(c.Owner) {
+			return fail("catalog entry %q: owner %q must match %s", c.Name, c.Owner, ValidName)
 		}
 		if !validCatalogStatus[c.Status] {
 			return fail("catalog entry %q: invalid status %q (want preferred|reserved|allowed|review-required|banned)", c.Name, c.Status)

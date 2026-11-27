@@ -181,8 +181,8 @@ func TestClosingFenceAtEOFMalformedPathsIsValidated(t *testing.T) {
 
 func TestInPackRuleStemCollisionIsError(t *testing.T) {
 	dir := t.TempDir()
-	man := "schema: 1\nname: acme\nversion: 1.0.0\nrules:\n  - rules/api.md\n  - sub/api.md\n"
-	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte(man), 0o644); err != nil {
+	man := `{"schema":2,"name":"acme","version":"1.0.0","rules":["rules/api.md","sub/api.md"]}`
+	if err := os.WriteFile(filepath.Join(dir, "pack.json"), []byte(man), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"rules/api.md", "sub/api.md"} {
@@ -201,8 +201,8 @@ func TestInPackRuleStemCollisionIsError(t *testing.T) {
 
 func TestNonRulesStemCollisionIsAccepted(t *testing.T) {
 	dir := t.TempDir()
-	man := "schema: 1\nname: acme\nversion: 1.0.0\nrules:\n  - rules/api.md\n  - sub/api.md\n"
-	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte(man), 0o644); err != nil {
+	man := `{"schema":2,"name":"acme","version":"1.0.0","rules":["rules/api.md","sub/api.md"]}`
+	if err := os.WriteFile(filepath.Join(dir, "pack.json"), []byte(man), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"rules/api.md", "sub/api.md"} {

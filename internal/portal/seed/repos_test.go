@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 func TestSeededPackShipsReconcileSkill(t *testing.T) {
@@ -47,7 +49,7 @@ func TestSeededPackShipsReconcileSkill(t *testing.T) {
 		t.Errorf("no em-dashes in shipped prose:\n%s", body)
 	}
 
-	manifest, err := os.ReadFile(filepath.Join(packDir, "pack.yaml"))
+	manifest, err := os.ReadFile(filepath.Join(packDir, pack.ManifestFile))
 	if err != nil {
 		t.Fatal(err)
 	}

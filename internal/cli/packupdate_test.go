@@ -70,7 +70,7 @@ func TestPackUpdateSkillDivergenceGateMirrorsSync(t *testing.T) {
 	}
 	after, _ := pack.LoadSources(root)
 	if after.Skill("brainstorming").Commit != before.Skill("brainstorming").Commit {
-		t.Fatal("skip must leave sources.yaml unchanged so the divergence keeps reporting")
+		t.Fatal("skip must leave sources.json unchanged so the divergence keeps reporting")
 	}
 	// --force converges, exactly like sync --force on a managed region.
 	runEsc(t, root, "pack", "update-skill", "brainstorming", "--force")
@@ -99,9 +99,9 @@ func TestPackUpdateSkillAllAndUnknown(t *testing.T) {
 }
 
 // TestPackUpdateSkillSourcesHashMatchesVendoredDir pins the ordering
-// invariant: once a skill's directory is swapped in, sources.yaml's
+// invariant: once a skill's directory is swapped in, sources.json's
 // recorded hash must already agree with what's on disk. Computing the
-// diffstat from the live directory (and saving sources.yaml only
+// diffstat from the live directory (and saving sources.json only
 // afterward) leaves a window where a failure between the swap and the
 // save would strand the new content on disk under the OLD hash — this
 // assertion is what that self-contradicting state would violate.
@@ -122,12 +122,12 @@ func TestPackUpdateSkillSourcesHashMatchesVendoredDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got != e.Hash {
-		t.Fatalf("sources.yaml hash %q does not match the vendored directory's hash %q", e.Hash, got)
+		t.Fatalf("sources.json hash %q does not match the vendored directory's hash %q", e.Hash, got)
 	}
 }
 
 // TestPackUpdateSkillUnknownNameAbortsBeforeAnyWrite confirms the whole
-// requested name set is validated against sources.yaml before the first
+// requested name set is validated against sources.json before the first
 // re-vendor, so an unknown name in a multi-name invocation cannot leave an
 // earlier, valid skill already re-vendored while the command still fails.
 func TestPackUpdateSkillUnknownNameAbortsBeforeAnyWrite(t *testing.T) {

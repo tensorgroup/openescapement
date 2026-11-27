@@ -5,21 +5,28 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/tensorgroup/openescapement/internal/config"
 	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 func writeRulePack(t *testing.T, name, version string, rules map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	man := "schema: 1\nname: " + name + "\nversion: " + version + "\nrules:\n"
+	relPaths := make([]string, 0, len(rules))
 	for rel := range rules {
-		man += "  - " + rel + "\n"
+		relPaths = append(relPaths, rel)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte(man), 0o644); err != nil {
+	sort.Strings(relPaths)
+	man, err := pack.EncodeManifest(&pack.Manifest{Schema: pack.Schema, Name: name, Version: version, Rules: relPaths})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pack.json"), man, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for rel, content := range rules {

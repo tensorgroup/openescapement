@@ -14,8 +14,8 @@ import (
 func governSkillPack(t *testing.T, targetsLine string) (root, packDir string) {
 	t.Helper()
 	packDir = t.TempDir()
-	man := "schema: 1\nname: acme\nversion: 1.0.0\nskills:\n  - skills/demo\n"
-	if err := os.WriteFile(filepath.Join(packDir, "pack.yaml"), []byte(man), 0o644); err != nil {
+	man := `{"schema":2,"name":"acme","version":"1.0.0","skills":["skills/demo"]}`
+	if err := os.WriteFile(filepath.Join(packDir, "pack.json"), []byte(man), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	sk := filepath.Join(packDir, "skills", "demo")

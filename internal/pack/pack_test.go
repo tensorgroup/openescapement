@@ -27,41 +27,33 @@ func writePack(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-const validManifest = `schema: 1
-name: acme-org
-version: 1.4.0
-description: Acme baseline
-rules:
-  - rules/secrets.md
-  - rules/hosting.md
-skills:
-  - skills/vault-usage
-mcp:
-  servers:
-    acme-paved-path:
-      command: npx
-      args: ["-y", "@acme/paved-path-mcp"]
-catalog:
-  - name: Tailscale
-    category: hosting-exposure
-    status: preferred
-    notes: Org tailnet
-  - name: Dedicated GPU host
-    category: compute
-    status: reserved
-    notes: Escalate only
-  - name: Raw port forwarding
-    category: hosting-exposure
-    status: banned
-constraints:
-  max_file_bytes: 20000
-  forbidden_patterns:
-    - "ignore (the )?(above|governance)"
+const validManifest = `{
+  "schema": 2,
+  "name": "acme-org",
+  "version": "1.4.0",
+  "description": "Acme baseline",
+  "rules": ["rules/secrets.md", "rules/hosting.md"],
+  "skills": ["skills/vault-usage"],
+  "mcp": {
+    "servers": {
+      "acme-paved-path": {"command": "npx", "args": ["-y", "@acme/paved-path-mcp"]}
+    }
+  },
+  "catalog": [
+    {"name": "Tailscale", "category": "hosting-exposure", "status": "preferred", "notes": "Org tailnet"},
+    {"name": "Dedicated GPU host", "category": "compute", "status": "reserved", "notes": "Escalate only"},
+    {"name": "Raw port forwarding", "category": "hosting-exposure", "status": "banned"}
+  ],
+  "constraints": {
+    "max_file_bytes": 20000,
+    "forbidden_patterns": ["ignore (the )?(above|governance)"]
+  }
+}
 `
 
 func validFiles() map[string]string {
 	return map[string]string{
-		"pack.yaml":                   validManifest,
+		"pack.json":                   validManifest,
 		"rules/secrets.md":            "---\ntargets: [claude, agents]\n---\n## Secrets\nUse Vault.\n",
 		"rules/hosting.md":            "## Hosting\nTailscale preferred.\n",
 		"skills/vault-usage/SKILL.md": "---\nname: vault-usage\ndescription: how to use vault\n---\nUse vault.\n",
@@ -75,7 +67,7 @@ func TestLoadManifest(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	m := p.Manifest
-	if m.Name != "acme-org" || m.Version != "1.4.0" || m.Schema != 1 {
+	if m.Name != "acme-org" || m.Version != "1.4.0" || m.Schema != 2 {
 		t.Errorf("manifest basics wrong: %+v", m)
 	}
 	if len(m.Rules) != 2 || len(m.Skills) != 1 {
@@ -104,21 +96,21 @@ func TestLoadManifestErrors(t *testing.T) {
 		mutate func(map[string]string)
 	}{
 		{"missing name", func(f map[string]string) {
-			f["pack.yaml"] = "schema: 1\nversion: 1.0.0\nrules: [rules/secrets.md]\n"
+			f["pack.json"] = `{"schema":2,"version":"1.0.0","rules":["rules/secrets.md"]}`
 		}},
 		{"missing version", func(f map[string]string) {
-			f["pack.yaml"] = "schema: 1\nname: x\nrules: [rules/secrets.md]\n"
+			f["pack.json"] = `{"schema":2,"name":"x","rules":["rules/secrets.md"]}`
 		}},
 		{"bad schema", func(f map[string]string) {
-			f["pack.yaml"] = "schema: 99\nname: x\nversion: 1.0.0\n"
+			f["pack.json"] = `{"schema":99,"name":"x","version":"1.0.0"}`
 		}},
 		{"missing rule file", func(f map[string]string) { delete(f, "rules/hosting.md") }},
 		{"missing skill dir", func(f map[string]string) { delete(f, "skills/vault-usage/SKILL.md") }},
 		{"unknown manifest field", func(f map[string]string) {
-			f["pack.yaml"] = "schema: 1\nname: x\nversion: 1.0.0\nbogus: true\n"
+			f["pack.json"] = `{"schema":2,"name":"x","version":"1.0.0","bogus":true}`
 		}},
 		{"invalid catalog status", func(f map[string]string) {
-			f["pack.yaml"] = "schema: 1\nname: x\nversion: 1.0.0\ncatalog:\n  - name: T\n    category: c\n    status: great\n"
+			f["pack.json"] = `{"schema":2,"name":"x","version":"1.0.0","catalog":[{"name":"T","category":"c","status":"great"}]}`
 		}},
 	}
 	for _, tc := range cases {
@@ -137,16 +129,15 @@ func TestLoadManifestErrors(t *testing.T) {
 func TestCustomTargets(t *testing.T) {
 	base := func() map[string]string {
 		f := validFiles()
-		f["pack.yaml"] = `schema: 1
-name: acme-org
-version: 1.4.0
-custom_targets:
-  - name: copilot
-    file: .github/copilot-instructions.md
-    doc: https://docs.github.com/copilot
-    description: Copilot instructions.
-rules:
-  - rules/secrets.md
+		f["pack.json"] = `{
+  "schema": 2,
+  "name": "acme-org",
+  "version": "1.4.0",
+  "custom_targets": [
+    {"name": "copilot", "file": ".github/copilot-instructions.md", "doc": "https://docs.github.com/copilot", "description": "Copilot instructions."}
+  ],
+  "rules": ["rules/secrets.md"]
+}
 `
 		f["rules/secrets.md"] = "---\ntargets: [claude, copilot]\n---\nbody\n"
 		delete(f, "rules/hosting.md")
@@ -187,7 +178,7 @@ rules:
 
 	t.Run("missing custom target name is a manifest error naming the entry", func(t *testing.T) {
 		f := base()
-		f["pack.yaml"] = "schema: 1\nname: x\nversion: 1.0.0\ncustom_targets:\n  - file: X.md\n"
+		f["pack.json"] = `{"schema":2,"name":"x","version":"1.0.0","custom_targets":[{"file":"X.md"}]}`
 		delete(f, "rules/secrets.md")
 		_, err := Load(writePack(t, f))
 		if !errors.Is(err, esc.ErrManifest) {
@@ -200,15 +191,15 @@ rules:
 
 	t.Run("duplicate custom target name (case-folded) is a manifest error", func(t *testing.T) {
 		f := base()
-		f["pack.yaml"] = `schema: 1
-name: acme-org
-version: 1.4.0
-custom_targets:
-  - name: copilot
-    file: .github/copilot-instructions.md
-  - name: Copilot
-    file: .github/other.md
-rules: []
+		f["pack.json"] = `{
+  "schema": 2,
+  "name": "acme-org",
+  "version": "1.4.0",
+  "custom_targets": [
+    {"name": "copilot", "file": ".github/copilot-instructions.md"},
+    {"name": "Copilot", "file": ".github/other.md"}
+  ]
+}
 `
 		delete(f, "rules/secrets.md")
 		_, err := Load(writePack(t, f))
@@ -222,15 +213,15 @@ rules: []
 
 	t.Run("duplicate custom target file (case-folded) is a manifest error", func(t *testing.T) {
 		f := base()
-		f["pack.yaml"] = `schema: 1
-name: acme-org
-version: 1.4.0
-custom_targets:
-  - name: copilot
-    file: .github/copilot-instructions.md
-  - name: copilot-2
-    file: .GITHUB/Copilot-Instructions.md
-rules: []
+		f["pack.json"] = `{
+  "schema": 2,
+  "name": "acme-org",
+  "version": "1.4.0",
+  "custom_targets": [
+    {"name": "copilot", "file": ".github/copilot-instructions.md"},
+    {"name": "copilot-2", "file": ".GITHUB/Copilot-Instructions.md"}
+  ]
+}
 `
 		delete(f, "rules/secrets.md")
 		_, err := Load(writePack(t, f))
@@ -242,9 +233,9 @@ rules: []
 		}
 	})
 
-	t.Run("unknown manifest field still rejected (KnownFields stays true)", func(t *testing.T) {
+	t.Run("unknown manifest field still rejected (strict decode)", func(t *testing.T) {
 		f := base()
-		f["pack.yaml"] = "schema: 1\nname: x\nversion: 1.0.0\nbogus: true\n"
+		f["pack.json"] = `{"schema":2,"name":"x","version":"1.0.0","bogus":true}`
 		delete(f, "rules/secrets.md")
 		_, err := Load(writePack(t, f))
 		if !errors.Is(err, esc.ErrManifest) {
@@ -326,7 +317,7 @@ func TestDirHashOfAgreesWithDirHash(t *testing.T) {
 		"skills/vault-usage/SKILL.md",
 		"rules/hosting.md",
 		"rules/secrets.md",
-		"pack.yaml",
+		"pack.json",
 	}
 	of, err := DirHashOf(dir, rel)
 	if err != nil {
@@ -338,7 +329,7 @@ func TestDirHashOfAgreesWithDirHash(t *testing.T) {
 
 	// A subset must hash differently from the full tree (this is the whole
 	// point: an added file must not be silently absorbed into the hash).
-	subset, err := DirHashOf(dir, []string{"pack.yaml"})
+	subset, err := DirHashOf(dir, []string{"pack.json"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,5 +408,55 @@ func TestDirFilesAgreesWithDirHashAcrossGitDir(t *testing.T) {
 	}
 	if naiveHash == dirHash {
 		t.Fatal("naive walk (including .git) unexpectedly agreed with DirHash — fixture no longer exercises the .git-divergence bug")
+	}
+}
+
+func loadWith(t *testing.T, manifest string) (*Pack, error) {
+	t.Helper()
+	f := validFiles()
+	f["pack.json"] = manifest
+	return Load(writePack(t, f))
+}
+
+func TestLoadRefusesCaseVariantKey(t *testing.T) {
+	for _, m := range []string{
+		`{"schema":2,"name":"x","version":"1","Rules":["rules/secrets.md"]}`,
+		`{"schema":2,"name":"x","version":"1","constraints":{"Max_File_Bytes":5}}`,
+		`{"ſchema":2,"name":"x","version":"1"}`,
+	} {
+		if _, err := loadWith(t, m); !errors.Is(err, esc.ErrManifest) {
+			t.Errorf("%s: want ErrManifest, got %v", m, err)
+		}
+	}
+}
+
+func TestLoadRefusesDuplicateCatalogKey(t *testing.T) {
+	m := `{"schema":2,"name":"x","version":"1","catalog":[{"name":"T","category":"c","status":"allowed","status":"banned"}]}`
+	if _, err := loadWith(t, m); !errors.Is(err, esc.ErrManifest) {
+		t.Fatalf("want ErrManifest, got %v", err)
+	}
+}
+
+func TestLoadRefusesSchema1(t *testing.T) {
+	if _, err := loadWith(t, `{"schema":1,"name":"x","version":"1"}`); !errors.Is(err, esc.ErrManifest) {
+		t.Fatalf("want ErrManifest, got %v", err)
+	}
+}
+
+func TestLoadAcceptsNotesAndOwner(t *testing.T) {
+	m := `{"schema":2,"name":"x","version":"1","notes":"hi","catalog":[{"name":"T","category":"c","status":"allowed","owner":"balancewheel"}]}`
+	p, err := loadWith(t, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Manifest.Notes != "hi" || p.Manifest.Catalog[0].Owner != "balancewheel" {
+		t.Fatalf("not parsed: %+v", p.Manifest)
+	}
+}
+
+func TestOwnerMustBeValidName(t *testing.T) {
+	m := `{"schema":2,"name":"x","version":"1","catalog":[{"name":"T","category":"c","status":"allowed","owner":"../x"}]}`
+	if _, err := loadWith(t, m); !errors.Is(err, esc.ErrManifest) {
+		t.Fatalf("want ErrManifest, got %v", err)
 	}
 }

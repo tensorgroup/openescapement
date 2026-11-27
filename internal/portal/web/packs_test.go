@@ -37,7 +37,7 @@ func newPackClone(t *testing.T) (mgrDir string) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"pack.yaml":         "schema: 1\nname: org-baseline\nversion: 1.2.0\ndescription: Org baseline rules\nrules:\n  - rules/security.md\n",
+		"pack.json":         `{"schema":2,"name":"org-baseline","version":"1.2.0","description":"Org baseline rules","rules":["rules/security.md"]}` + "\n",
 		"rules/security.md": "---\ntargets: [claude, agents]\n---\n# Security\n\n- Never commit secrets.\n",
 	}
 	for p, c := range files {
@@ -82,8 +82,8 @@ func newPackCloneWithSkill(t *testing.T) (mgrDir string) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"pack.yaml": "schema: 1\nname: org-baseline\nversion: 1.2.0\ndescription: Org baseline rules\n" +
-			"rules:\n  - rules/security.md\nskills:\n  - skills/esc-reconcile\n",
+		"pack.json": `{"schema":2,"name":"org-baseline","version":"1.2.0","description":"Org baseline rules",` +
+			`"rules":["rules/security.md"],"skills":["skills/esc-reconcile"]}` + "\n",
 		"rules/security.md":             "---\ntargets: [claude, agents]\n---\n# Security\n\n- Never commit secrets.\n",
 		"skills/esc-reconcile/SKILL.md": "---\nname: esc-reconcile\ndescription: reconcile skill\n---\nDo the thing.\n",
 	}

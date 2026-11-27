@@ -6,9 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 // containsArg reports whether want appears as an exact element of args.
@@ -40,7 +43,8 @@ func newPackClone(t *testing.T) (mgrDir string) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"pack.yaml":         "schema: 1\nname: org-baseline\nversion: 1.2.0\n# keep this comment\nrules:\n  - rules/security.md\n",
+		"pack.json": `{"schema":2,"name":"org-baseline","version":"1.2.0","notes":"keep this note","rules":["rules/security.md"],` +
+			`"catalog":[{"name":"Tool","category":"c","status":"allowed","owner":"balancewheel"}]}` + "\n",
 		"rules/security.md": "---\ntargets: [claude, agents]\n---\n# Security\n\n- Never commit secrets.\n",
 	}
 	for p, c := range files {
@@ -78,8 +82,8 @@ func newPackCloneWithSkills(t *testing.T) (mgrDir string) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"pack.yaml": "schema: 1\nname: org-baseline\nversion: 1.2.0\nrules:\n  - rules/security.md\n" +
-			"skills:\n  - skills/esc-reconcile\n  - skills/no-skill-md\n",
+		"pack.json": `{"schema":2,"name":"org-baseline","version":"1.2.0","rules":["rules/security.md"],` +
+			`"skills":["skills/esc-reconcile","skills/no-skill-md"]}` + "\n",
 		"rules/security.md":             "---\ntargets: [claude, agents]\n---\n# Security\n\n- Never commit secrets.\n",
 		"skills/esc-reconcile/SKILL.md": "---\nname: esc-reconcile\ndescription: reconcile skill\n---\nDo the thing.\n",
 		"skills/no-skill-md/notes.txt":  "not a skill file\n",
@@ -163,9 +167,9 @@ func TestPublishHappyPath(t *testing.T) {
 	if err != nil || p.Version != "1.3.0" || p.Tags[0].Name != "v1.3.0" {
 		t.Fatalf("after publish: %+v err=%v", p, err)
 	}
-	manifest, _ := os.ReadFile(filepath.Join(m.Dir, "org-baseline", "pack.yaml"))
-	if !strings.Contains(string(manifest), "version: 1.3.0") ||
-		!strings.Contains(string(manifest), "# keep this comment") {
+	manifest, _ := os.ReadFile(filepath.Join(m.Dir, "org-baseline", pack.ManifestFile))
+	if !strings.Contains(string(manifest), `"version": "1.3.0"`) ||
+		!strings.Contains(string(manifest), `"notes": "keep this note"`) {
 		t.Fatalf("manifest rewrite lost content:\n%s", manifest)
 	}
 	// worktree clean
@@ -282,8 +286,8 @@ func TestPublishCommitSucceedsTagFailsRestores(t *testing.T) {
 	if out := git(t, dir, "status", "--porcelain"); out != "" {
 		t.Fatalf("dirty worktree after failed tag: %s", out)
 	}
-	manifest, _ := os.ReadFile(filepath.Join(dir, "pack.yaml"))
-	if !strings.Contains(string(manifest), "version: 1.2.0") {
+	manifest, _ := os.ReadFile(filepath.Join(dir, pack.ManifestFile))
+	if mf, err := pack.DecodeManifest(manifest); err != nil || mf.Version != "1.2.0" {
 		t.Fatalf("manifest version not restored:\n%s", manifest)
 	}
 	if out := strings.TrimSpace(git(t, dir, "log", "-1", "--format=%s")); out != "init" {
@@ -430,5 +434,50 @@ func TestDiff(t *testing.T) {
 	d, err := m.Diff(ctx, "org-baseline", "rules/security.md", append(cur, []byte("- New rule.\n")...))
 	if err != nil || !strings.Contains(d, "+- New rule.") {
 		t.Fatalf("diff=%q err=%v", d, err)
+	}
+}
+
+// Publish and AddFragment rewrite the manifest through the typed struct:
+// the version (and rules, for an adopt) change; nothing else may.
+func TestPublishKeepsNotesAndOwner(t *testing.T) {
+	m := NewManager(newPackClone(t))
+	ctx := context.Background()
+	path := filepath.Join(m.Dir, "org-baseline", pack.ManifestFile)
+	read := func() *pack.Manifest {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mf, err := pack.DecodeManifest(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mf
+	}
+	before := read()
+	body := []byte("---\ntargets: [claude]\n---\nok\n")
+	if err := m.Publish(ctx, "org-baseline", "rules/security.md", body, "1.3.0"); err != nil {
+		t.Fatal(err)
+	}
+	after := read()
+	if after.Version != "1.3.0" {
+		t.Fatalf("version = %s", after.Version)
+	}
+	want := *before
+	want.Version = "1.3.0"
+	if !reflect.DeepEqual(*after, want) {
+		t.Fatalf("publish changed more than the version:\nbefore %+v\nafter  %+v", want, *after)
+	}
+	if err := m.AddFragment(ctx, "org-baseline", "rules/new.md", body, "1.4.0"); err != nil {
+		t.Fatal(err)
+	}
+	after = read()
+	want.Version = "1.4.0"
+	want.Rules = append(append([]string{}, want.Rules...), "rules/new.md")
+	if !reflect.DeepEqual(*after, want) {
+		t.Fatalf("add fragment changed more than version and rules:\nwant %+v\ngot  %+v", want, *after)
+	}
+	if after.Notes != "keep this note" || after.Catalog[0].Owner != "balancewheel" {
+		t.Fatalf("notes or owner lost: %+v", after)
 	}
 }
