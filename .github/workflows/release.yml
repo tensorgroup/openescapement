@@ -90,6 +90,28 @@ jobs:
         with:
           name: binaries-ubuntu-latest
           path: ${{ runner.temp }}/reproduce
+      # GoReleaser keeps draft=false on a release that already exists, so it
+      # would upload assets to a public release before the binary check.
+      # A missing release or a draft is fine; a public one stops the job.
+      - name: Refuse a tag that already has a public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          err="$RUNNER_TEMP/release-view.err"
+          if is_draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>"$err"); then
+            if [ "$is_draft" != "true" ]; then
+              echo "::error::$GITHUB_REF_NAME already has a public release. Delete it or tag a new version; this job will not upload to a public release."
+              exit 1
+            fi
+            echo "$GITHUB_REF_NAME has a draft release; GoReleaser replaces it"
+          elif grep -q "release not found" "$err"; then
+            echo "$GITHUB_REF_NAME has no release yet"
+          else
+            cat "$err" >&2
+            echo "::error::could not check for an existing release of $GITHUB_REF_NAME"
+            exit 1
+          fi
       # release.draft is true in .goreleaser.yaml: this creates a draft release.
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a  # v6.4.0
         id: goreleaser
@@ -128,7 +150,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release upload "$GITHUB_REF_NAME" binaries.txt binaries.txt.sigstore.json --repo "$GITHUB_REPOSITORY"
+          gh release upload "$GITHUB_REF_NAME" binaries.txt binaries.txt.sigstore.json --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit "$GITHUB_REF_NAME" --draft=false --repo "$GITHUB_REPOSITORY"
 
   provenance:
@@ -172,9 +194,11 @@ jobs:
               "$f"
           done
 
-  # Push the cask only for a release that is public and verified.
+  # Push the cask only for a release that is public and verified, and never
+  # for a prerelease tag such as v1.2.0-rc.1.
   homebrew:
     needs: [goreleaser, verify]
+    if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0

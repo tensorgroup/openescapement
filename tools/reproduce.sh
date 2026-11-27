@@ -71,7 +71,8 @@ fi
 goreleaser=(go run "github.com/goreleaser/goreleaser/v2@${goreleaser_version}")
 if command -v goreleaser >/dev/null 2>&1; then
   found="$(goreleaser --version 2>/dev/null | awk '/^GitVersion:/ {print $2}')"
-  if [ "$found" = "$goreleaser_version" ]; then
+  # A released binary may print 2.20.2 where go run prints v2.20.2.
+  if [ -n "$found" ] && [ "${found#v}" = "${goreleaser_version#v}" ]; then
     goreleaser=(goreleaser)
   else
     echo "reproduce.sh: goreleaser on PATH is ${found:-unknown}, not $goreleaser_version; using go run" >&2

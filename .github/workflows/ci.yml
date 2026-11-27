@@ -100,7 +100,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      issues: write
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
@@ -109,8 +108,17 @@ jobs:
       - run: go -C tools test ./...
       - run: go -C tools vet ./...
       - run: go -C tools run ./vulngate ..
+
+  # Only this job can write issues, and it runs only after a failed weekly
+  # scan. The scan itself keeps read-only permissions on every trigger.
+  vuln-issue:
+    needs: vuln
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
       - name: open an issue when the weekly scan fails
-        if: failure() && github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -124,7 +132,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      issues: write
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
@@ -137,8 +144,15 @@ jobs:
         with:
           name: fuzz-inputs
           path: "**/testdata/fuzz/**"
+
+  fuzz-issue:
+    needs: fuzz
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
       - name: open an issue when a fuzz target fails
-        if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

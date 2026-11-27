@@ -73,6 +73,11 @@
      and verified. GoReleaser only writes it (`skip_upload: true`), because
      v2.20.2 pushes a cask even for a draft release.
   3. `git tag v0.1.0 && git push origin v0.1.0`.
+- Release failures (2026-11-27): after a failure, re-run failed jobs only.
+  The upload of `binaries.txt` and its bundle uses `--clobber`, so a re-run
+  replaces them. The `goreleaser` job stops if the tag already has a public
+  release, because GoReleaser would upload to it before the binary check. The
+  `homebrew` job skips prerelease tags (any tag with a `-`).
 - Known at 2026-09-16: goreleaser <= 2.18 renders the cask's post-install hook as
   Homebrew's deprecated `postflight` stanza, so `brew` warns on every command that
   touches the cask; the quarantine clear still runs. goreleaser/goreleaser#6870
