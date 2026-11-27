@@ -83,3 +83,5 @@ Run this over every rule file, skill, and catalog note before publishing a pack 
 - [ ] Nothing restates what the repo itself shows.
 
 Four items are checkable by machine, at least in part: one term per concept, one instruction per sentence, the line budget (as a size cap, since whether a line changes behavior is a judgment), and no emphasis. They are candidates for a future `esc pack lint` (`docs/ideas/pack-lint.md`). The rest are review.
+
+esc writes `pack.json` in canonical form, so the first `esc pack add-skill` or portal publish normalizes a hand-formatted file.

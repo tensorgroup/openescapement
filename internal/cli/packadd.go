@@ -109,7 +109,7 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 			return fmt.Errorf("skills/%s already exists in the pack repo", d.Name)
 		}
 	}
-	packManifestPath := filepath.Join(root, "pack.json")
+	packManifestPath := filepath.Join(root, pack.ManifestFile)
 	origPackManifest, err := os.ReadFile(packManifestPath)
 	if err != nil {
 		return err

@@ -92,3 +92,24 @@ func TestEncodeManifestBigIntegerExact(t *testing.T) {
 		t.Fatalf("integer not exact: %s", out)
 	}
 }
+
+func TestEncodeManifestNeverEscapesHTML(t *testing.T) {
+	m := &Manifest{Schema: Schema, Name: "a", Version: "1",
+		Rules:  []string{"r&s<t>.md"},
+		Skills: []SkillEntry{{Path: "a&b<c>"}, {Path: "x&y", Name: "n"}}}
+	out, err := EncodeManifest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), `\u00`) {
+		t.Fatalf("HTML-escaped output:\n%s", out)
+	}
+	back, err := DecodeManifest(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, _ := EncodeManifest(back)
+	if !bytes.Equal(out, again) || back.Skills[0].Path != "a&b<c>" {
+		t.Fatalf("not canonical:\n%s\n%s", out, again)
+	}
+}

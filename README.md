@@ -216,7 +216,7 @@ What each field means:
 - `packs`: the packs to sync. `source` is a git repo and a path in it. `ref` is a signed tag.
 - `allowed_signers_file`: the file that lists who may sign the tag.
 - `targets`: the targets esc manages. Leave it out to manage all of them.
-- `notes`: free text for your team. esc never reads it.
+- `notes`: free text for your team. esc never acts on it.
 
 No pack yet? Copy [`examples/packs/acme-org`](examples/packs/acme-org) into a repo of your
 own and remove its fictional rules first. A local directory needs `"trust": "unsigned"` and an
@@ -396,7 +396,7 @@ What the fields do:
 - `mcp`: servers merged into `.mcp.json`.
 - `catalog`: tools and services. `status` is `preferred`, `reserved`, `allowed`, `review-required`, or `banned`.
 - `constraints`: limits on the files esc writes. `max_file_bytes` protects the agent's context budget.
-- `notes`: free text for the pack's authors. esc never reads it.
+- `notes`: free text for the pack's authors. esc never acts on it.
 
 `esc sync` renders the pack into a **managed block** in your files. Everything outside the
 block stays yours:

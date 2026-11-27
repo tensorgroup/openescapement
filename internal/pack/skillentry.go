@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,10 +73,19 @@ func (s *SkillEntry) UnmarshalJSON(data []byte) error {
 }
 
 // MarshalJSON emits the narrowest form that round-trips: a plain string for
-// legacy entries, an object when a name override is present.
+// legacy entries, an object when a name override is present. It never
+// HTML-escapes, so a path with &, <, or > is written as it is, like every
+// other string in pack.json.
 func (s SkillEntry) MarshalJSON() ([]byte, error) {
-	if s.Name == "" {
-		return json.Marshal(s.Path)
+	var v any = s.Path
+	if s.Name != "" {
+		v = skillObject{Path: s.Path, Name: s.Name}
 	}
-	return json.Marshal(skillObject{Path: s.Path, Name: s.Name})
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }

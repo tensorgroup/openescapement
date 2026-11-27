@@ -33,7 +33,9 @@ func EncodeManifest(m *Manifest) ([]byte, error) {
 // UpdateManifestFile reads the manifest at path, applies edit, and writes it
 // back atomically in canonical form. A manifest that does not decode, or an
 // edit that fails, leaves the file unchanged. The caller owns containment of
-// path's parent directories.
+// path's parent directories. The pack root needs no symlink check here: the
+// file name is the only part a pack repo controls, and WriteFileAtomic
+// refuses a symlinked pack.json.
 func UpdateManifestFile(path string, edit func(*Manifest) error) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
