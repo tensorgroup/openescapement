@@ -259,12 +259,12 @@ func checkOldRegistry(root string, recorded map[string]string) (retire bool, err
 	case os.IsNotExist(rerr):
 		return false, nil
 	case rerr != nil:
-		return false, rerr
+		return false, fmt.Errorf("guidance: reading %s: %w", filepath.Join(root, oldRegistry), rerr)
 	}
 	if rec, ok := recorded[oldRegistry]; ok && rec == sha256Hex(disk) {
 		return true, nil
 	}
-	return false, fmt.Errorf("%w: %w: %s is the retired YAML registry and was edited; "+
+	return false, fmt.Errorf("%w: %w: %s is the retired YAML registry and was edited, or esc cannot prove it unmodified; "+
 		"convert it to models.json (same fields, as JSON) or move it aside, then run esc serve again",
 		esc.ErrConfig, esc.ErrOldFormat, filepath.Join(root, oldRegistry))
 }
@@ -331,7 +331,7 @@ func Seed(dataDir string) error {
 			return derr
 		default:
 			diskSum := sha256Hex(disk)
-			if diskSum == recorded[rel] { // unedited
+			if diskSum == recorded[rel] || diskSum == sum { // unedited, or already the embedded copy (a seed that crashed before the manifest write)
 				if diskSum != sum { // embedded changed -> refresh
 					if err := atomicWrite(dst, emb, 0o644); err != nil {
 						return err

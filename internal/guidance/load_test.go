@@ -341,3 +341,26 @@ func TestSeedRetiresModelsYAMLBesideExistingModelsJSON(t *testing.T) {
 		t.Fatalf("an existing models.json must be left alone, got %q", got)
 	}
 }
+
+// A seed that crashed after writing models.json but before the manifest left
+// a file with no record. It already equals the embedded copy, so adopt it and
+// still retire the unmodified models.yaml.
+func TestSeedAdoptsFileMatchingEmbeddedAfterCrash(t *testing.T) {
+	dir := t.TempDir()
+	gdir := filepath.Join(dir, "guidance")
+	writeOld(t, gdir, true)
+	emb, _ := embeddedModels.ReadFile("models/models.json")
+	if err := os.WriteFile(filepath.Join(gdir, "models.json"), emb, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Seed(dir); err != nil {
+		t.Fatal(err)
+	}
+	m := readManifestForTest(t, gdir)
+	if m["models.json"] != sha256Hex(emb) {
+		t.Fatalf("models.json not adopted into the manifest: %v", m)
+	}
+	if _, err := os.Stat(filepath.Join(gdir, "models.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("models.yaml must still be retired: %v", err)
+	}
+}
