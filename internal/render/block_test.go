@@ -2,8 +2,11 @@ package render
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/esc"
 )
 
 func meta() BlockMeta { return BlockMeta{Packs: []string{"acme-org@1.4.0", "eng-dept@2.1.0"}} }
@@ -314,5 +317,96 @@ func TestFrontmatterEnd(t *testing.T) {
 				t.Errorf("offset %d is mid-line in %q", at, tc.in)
 			}
 		})
+	}
+}
+
+func TestSpliceRefusesBodyWithEndMarker(t *testing.T) {
+	_, err := Splice([]byte("x\n"), "a\n<!-- escapement:end -->\nb\n", meta())
+	if !errors.Is(err, esc.ErrManifest) {
+		t.Fatalf("err = %v, want ErrManifest", err)
+	}
+	if !strings.Contains(err.Error(), "escapement:end") {
+		t.Errorf("message does not name the marker: %v", err)
+	}
+}
+
+func TestSpliceRefusesBodyWithBeginMarker(t *testing.T) {
+	_, err := Splice([]byte("x\n"), "<!-- escapement:begin packs=p hash=h -->\n", meta())
+	if !errors.Is(err, esc.ErrManifest) {
+		t.Fatalf("err = %v, want ErrManifest", err)
+	}
+	if !strings.Contains(err.Error(), "escapement:begin") {
+		t.Errorf("message does not name the marker: %v", err)
+	}
+}
+
+func TestSplicePlaceholderMidLine(t *testing.T) {
+	_, err := Splice([]byte("see <!-- escapement:block --> here\n"), "b\n", meta())
+	if !errors.Is(err, esc.ErrConfig) {
+		t.Fatalf("err = %v, want ErrConfig", err)
+	}
+	if !strings.Contains(err.Error(), "own line") {
+		t.Errorf("message must say the placeholder belongs on its own line: %v", err)
+	}
+}
+
+func TestSplicePlaceholderOwnLineVariants(t *testing.T) {
+	blk := renderBlock("b\n", meta())
+	cases := []struct{ name, in, want string }{
+		{"leading spaces", "a\n  " + Placeholder + "\nz\n", "a\n" + blk + "z\n"},
+		{"trailing blanks", "a\n" + Placeholder + "  \nz\n", "a\n" + blk + "z\n"},
+		{"crlf", "a\r\n" + Placeholder + "\r\nz\r\n", "a\r\n" + blk + "z\r\n"},
+		{"eof no newline", "a\n" + Placeholder, "a\n" + blk},
+		{"only line", Placeholder, blk},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := Splice([]byte(c.in), "b\n", meta())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(out) != c.want {
+				t.Fatalf("got %q want %q", out, c.want)
+			}
+			again, err := Splice(out, "b\n", meta())
+			if err != nil || string(again) != string(out) {
+				t.Fatalf("second Splice changed bytes: err=%v %q", err, again)
+			}
+		})
+	}
+}
+
+func TestSplicePlaceholderInFrontmatter(t *testing.T) {
+	_, err := Splice([]byte("---\n"+Placeholder+"\n---\n# H\n"), "b\n", meta())
+	if !errors.Is(err, esc.ErrConfig) {
+		t.Fatalf("err = %v, want ErrConfig", err)
+	}
+}
+
+func TestSplicePlaceholderMentionThenLine(t *testing.T) {
+	in := "note: use " + Placeholder + " to place\n" + Placeholder + "\nend\n"
+	out, err := Splice([]byte(in), "b\n", meta())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "note: use " + Placeholder + " to place\n" + renderBlock("b\n", meta()) + "end\n"
+	if string(out) != want {
+		t.Fatalf("got %q want %q", out, want)
+	}
+}
+
+func TestSpliceExistingBlockIgnoresPlaceholderMention(t *testing.T) {
+	first, err := Splice(nil, "old\n", meta())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := "see " + Placeholder + " here\n" + string(first)
+	out, err := Splice([]byte(in), "new\n", meta())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "see " + Placeholder + " here\n" + renderBlock("new\n", meta())
+	if string(out) != want {
+		t.Fatalf("got %q want %q", out, want)
 	}
 }

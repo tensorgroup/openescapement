@@ -414,6 +414,15 @@ tagged releases begin.
   hash-equal short-circuit), the same as `GOVERNANCE.md` already was.
 
 ### Fixed
+- A rule body that contains a block marker (`<!-- escapement:begin ` or
+  `<!-- escapement:end -->`) is now refused at plan time with a pack-defect error (exit 4).
+  Before, sync wrote a managed block that no later run could read back.
+- A block placeholder (`<!-- escapement:block -->`) must be alone on its line and outside
+  YAML frontmatter. The whole line is replaced by the block, so a placeholder at the end of
+  a file with no newline no longer corrupts the file. A file whose only placeholders are
+  mid-line or in frontmatter is refused with a config error (exit 2). `esc status` and
+  `esc diff` also exit 2 on such a file. A file that already holds a block ignores
+  placeholder text, as before.
 - CRLF instruction files: leading YAML frontmatter with CRLF line endings is
   now recognized, so sync's top placement and the `esc init` marker offer
   insert below the fence instead of above it (which silently demoted the

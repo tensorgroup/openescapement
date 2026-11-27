@@ -53,10 +53,6 @@ func FuzzSpliceExtract(f *testing.F) {
 		}
 	}
 	f.Fuzz(func(t *testing.T, existing, body string) {
-		// Task 4 makes a marker in a body an error; a unit test covers that.
-		if strings.Contains(body, fuzzBegin) || strings.Contains(body, fuzzEnd) {
-			return
-		}
 		out, err := Splice([]byte(existing), body, fuzzMeta)
 		if err != nil {
 			if must[existing+"\x00"+body] {
@@ -137,7 +133,6 @@ func checkPlacement(t *testing.T, existing, out, block string) {
 // fix lands; the fixing task removes the skip.
 
 func TestSpliceRefusesMarkerInBody(t *testing.T) {
-	t.Skip("fixed in task 4: a block marker inside a rule body is an esc.ErrManifest")
 	for _, body := range []string{"x\n" + fuzzEnd + "\n", fuzzBegin + "packs=p hash=h -->\n"} {
 		_, err := Splice([]byte("x\n"), body, fuzzMeta)
 		if !errors.Is(err, esc.ErrManifest) {
@@ -147,7 +142,6 @@ func TestSpliceRefusesMarkerInBody(t *testing.T) {
 }
 
 func TestSplicePlaceholderShapes(t *testing.T) {
-	t.Skip("fixed in task 4: placeholder shapes (mid-line, trailing blanks, CRLF, EOF without newline, inside frontmatter)")
 	cases := map[string]string{
 		"mid-line":        "see " + Placeholder + " here\n",
 		"trailing blanks": Placeholder + "  \n",
@@ -175,7 +169,6 @@ func TestSplicePlaceholderShapes(t *testing.T) {
 }
 
 func TestSplicePlaceholderMidLineIsConfigError(t *testing.T) {
-	t.Skip("fixed in task 4: a placeholder not on its own line is esc.ErrConfig")
 	_, err := Splice([]byte("see "+Placeholder+" here\n"), "rule\n", fuzzMeta)
 	if !errors.Is(err, esc.ErrConfig) {
 		t.Fatalf("err = %v, want ErrConfig", err)

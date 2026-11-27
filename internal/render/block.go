@@ -130,6 +130,11 @@ func renderBlock(body string, meta BlockMeta) string {
 // replaced in place if present, substituted for the placeholder comment if
 // present, and appended otherwise. Bytes outside the block are never modified.
 func Splice(existing []byte, body string, meta BlockMeta) ([]byte, error) {
+	for _, m := range []string{beginPrefix, endMarker} {
+		if strings.Contains(body, m) {
+			return nil, fmt.Errorf("%w: a rule body contains the block marker %q", esc.ErrManifest, m)
+		}
+	}
 	block := renderBlock(body, meta)
 	s := string(existing)
 	found, err := Extract(existing)
@@ -139,8 +144,12 @@ func Splice(existing []byte, body string, meta BlockMeta) ([]byte, error) {
 	if found != nil {
 		return []byte(s[:found.start] + block + s[found.end:]), nil
 	}
-	if idx := strings.Index(s, Placeholder); idx >= 0 {
-		return []byte(s[:idx] + strings.TrimSuffix(block, "\n") + s[idx+len(Placeholder):]), nil
+	if strings.Contains(s, Placeholder) {
+		start, end, ok := placeholderLine(s)
+		if !ok {
+			return nil, fmt.Errorf("%w: the placeholder %s must be on its own line, outside YAML frontmatter", esc.ErrConfig, Placeholder)
+		}
+		return []byte(s[:start] + block + s[end:]), nil
 	}
 	if len(s) == 0 {
 		return []byte(block), nil
@@ -154,6 +163,35 @@ func Splice(existing []byte, body string, meta BlockMeta) ([]byte, error) {
 		return []byte(s + sep + block), nil
 	}
 	return []byte(s[:at] + block + "\n" + s[at:]), nil
+}
+
+// placeholderLine finds the first placeholder that is alone on its line and
+// outside leading frontmatter. It returns the byte range of that whole line,
+// from the previous newline (or file start) through its own line ending (or
+// file end). Alone means only spaces, tabs, or one trailing \r share the line.
+func placeholderLine(s string) (start, end int, ok bool) {
+	fe := frontmatterEnd(s)
+	for from := fe; from <= len(s); {
+		i := strings.Index(s[from:], Placeholder)
+		if i < 0 {
+			return 0, 0, false
+		}
+		i += from
+		from = i + len(Placeholder)
+		start = strings.LastIndexByte(s[:i], '\n') + 1
+		if start < fe || strings.Trim(s[start:i], " \t") != "" {
+			continue
+		}
+		end = len(s)
+		if nl := strings.IndexByte(s[from:], '\n'); nl >= 0 {
+			end = from + nl + 1
+		}
+		if strings.Trim(strings.TrimSuffix(strings.TrimSuffix(s[from:end], "\n"), "\r"), " \t") != "" {
+			continue
+		}
+		return start, end, true
+	}
+	return 0, 0, false
 }
 
 // RemoveBlock returns file with its managed block removed, preserving every

@@ -125,3 +125,24 @@ func TestRulesFilterExcludedNotice(t *testing.T) {
 		t.Errorf("want a filter-excludes-rules notice, got %v", res.Notices)
 	}
 }
+
+// A rule body that quotes a block marker would write a corrupt managed block.
+// Plan refuses it (prospectiveContent calls Splice) before anything is
+// written, and the error is a pack defect, which exits 4.
+func TestPlanRefusesRuleBodyQuotingBlockMarker(t *testing.T) {
+	pd := writeRulePack(t, "acme", "1.0.0", map[string]string{
+		"rules/api.md": "---\ntargets: [agents]\n---\nquote: <!-- escapement:end -->\n",
+	})
+	root := t.TempDir()
+	const before = "# Team\n\nmine\n"
+	writeFile(t, root, "AGENTS.md", before)
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	_, err := planFromConfig(context.Background(), root, ruleCfg([]string{"agents"}, pd))
+	if !errors.Is(err, esc.ErrManifest) {
+		t.Fatalf("err = %v, want ErrManifest", err)
+	}
+	got, rerr := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if rerr != nil || string(got) != before {
+		t.Fatalf("target changed: %q (%v)", got, rerr)
+	}
+}
