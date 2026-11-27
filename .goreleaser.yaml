@@ -1,5 +1,5 @@
 # Release configuration — see docs/roadmap/release-automation.md.
-# Validate with: go run github.com/goreleaser/goreleaser/v2@latest check
+# Validate with: go run github.com/goreleaser/goreleaser/v2@v2.20.2 check
 version: 2
 
 project_name: esc

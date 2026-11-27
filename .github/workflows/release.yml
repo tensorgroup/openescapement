@@ -4,6 +4,9 @@ on:
   push:
     tags: ["v*"]
 
+env:
+  GOTOOLCHAIN: go1.27.4
+
 permissions: {}
 
 jobs:
@@ -42,7 +45,7 @@ jobs:
         id: goreleaser
         with:
           distribution: goreleaser
-          version: "~> v2"
+          version: v2.20.2
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

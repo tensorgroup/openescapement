@@ -1,0 +1,145 @@
+package releasecheck
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// goreleaserVersion is the one exact GoReleaser version every file must name.
+const goreleaserVersion = "v2.20.2"
+
+const slsaGenerator = "slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0"
+
+const root = "../../"
+
+func readRoot(t *testing.T, rel string) (string, bool) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, rel))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b), true
+}
+
+// goDirective returns the version in go.mod's go directive.
+func goDirective(t *testing.T) string {
+	t.Helper()
+	mod, ok := readRoot(t, "go.mod")
+	if !ok {
+		t.Fatal("go.mod missing")
+	}
+	m := regexp.MustCompile(`(?m)^go\s+(\S+)\s*$`).FindStringSubmatch(mod)
+	if m == nil {
+		t.Fatal("no go directive in go.mod")
+	}
+	return m[1]
+}
+
+// workflowFiles returns path -> content for every workflow file.
+func workflowFiles(t *testing.T) map[string]string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(root, ".github", "workflows", "*.yml"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no workflow files found (err %v)", err)
+	}
+	out := map[string]string{}
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[filepath.ToSlash(strings.TrimPrefix(p, root))] = string(b)
+	}
+	return out
+}
+
+func TestGoToolchainMatchesGoMod(t *testing.T) {
+	want := "GOTOOLCHAIN: go" + goDirective(t)
+	for name, body := range workflowFiles(t) {
+		if !strings.Contains(body, want) {
+			t.Errorf("%s lacks %q", name, want)
+		}
+	}
+}
+
+func TestGoReleaserPinnedExact(t *testing.T) {
+	versionLine := regexp.MustCompile(`(?m)^\s*version:\s*"?([^"\n]+?)"?\s*$`)
+	checked := 0
+	for name, body := range workflowFiles(t) {
+		// Only the goreleaser-action's own version input counts here.
+		for _, blk := range strings.Split(body, "- ")[1:] {
+			if !strings.Contains(blk, "goreleaser/goreleaser-action@") {
+				continue
+			}
+			m := versionLine.FindStringSubmatch(blk)
+			if m == nil || m[1] != goreleaserVersion {
+				t.Errorf("%s: goreleaser version %v, want %s", name, m, goreleaserVersion)
+			}
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Error("found no goreleaser-action step")
+	}
+	if cfg, ok := readRoot(t, ".goreleaser.yaml"); ok {
+		if strings.Contains(cfg, "goreleaser/v2@latest") || !strings.Contains(cfg, "goreleaser/v2@"+goreleaserVersion) {
+			t.Errorf(".goreleaser.yaml header comment must name goreleaser/v2@%s", goreleaserVersion)
+		}
+	} else {
+		t.Error(".goreleaser.yaml missing")
+	}
+	// tools/reproduce.sh arrives in a later task; once present it must agree.
+	if sh, ok := readRoot(t, "tools/reproduce.sh"); ok {
+		if !strings.Contains(sh, goreleaserVersion) {
+			t.Errorf("tools/reproduce.sh must name goreleaser %s", goreleaserVersion)
+		}
+	}
+}
+
+func TestGoVersionAgrees(t *testing.T) {
+	want := goDirective(t)
+	re := regexp.MustCompile(`GOTOOLCHAIN:\s*go(\S+)`)
+	for name, body := range workflowFiles(t) {
+		for _, m := range re.FindAllStringSubmatch(body, -1) {
+			if m[1] != want {
+				t.Errorf("%s: GOTOOLCHAIN go%s, go.mod %s", name, m[1], want)
+			}
+		}
+	}
+	// tools/reproduce.sh arrives in a later task; once present it must agree.
+	if sh, ok := readRoot(t, "tools/reproduce.sh"); ok {
+		if !strings.Contains(sh, "go"+want) && !strings.Contains(sh, want) {
+			t.Errorf("tools/reproduce.sh does not name Go %s", want)
+		}
+	}
+}
+
+func TestUsesPinnedBySHA(t *testing.T) {
+	sha := regexp.MustCompile(`@[0-9a-f]{40}(\s|$)`)
+	uses := regexp.MustCompile(`^\s*(?:-\s+)?uses:\s*(\S+)`)
+	files := workflowFiles(t)
+	action, ok := readRoot(t, "action.yml")
+	if !ok {
+		t.Fatal("action.yml missing")
+	}
+	files["action.yml"] = action
+	for name, body := range files {
+		for _, line := range strings.Split(body, "\n") {
+			m := uses.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			if m[1] == slsaGenerator || sha.MatchString(line) {
+				continue
+			}
+			t.Errorf("%s: not pinned by SHA: %s", name, strings.TrimSpace(line))
+		}
+	}
+}
