@@ -82,3 +82,14 @@ func TestParseAllowRejectsBadLine(t *testing.T) {
 		}
 	}
 }
+
+func TestGateFailsClosedWithoutConfig(t *testing.T) {
+	for name, in := range map[string]string{
+		"empty":              "",
+		"findings no config": `{"finding":{"osv":"GO-2099-0001","trace":[{"function":"Run"}]}}`,
+	} {
+		if _, err := gate(strings.NewReader(in), nil); err == nil {
+			t.Errorf("%s: want error for a stream with no config message", name)
+		}
+	}
+}

@@ -64,6 +64,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go -C tools test ./...
+      - run: go -C tools vet ./...
       - run: go -C tools run ./vulngate ..
       - name: open an issue when the weekly scan fails
         if: failure() && github.event_name == 'schedule'

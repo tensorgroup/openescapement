@@ -1,3 +1,4 @@
+{"config":{"protocol_version":"v1.0.0","scanner_name":"govulncheck"}}
 {"osv":{"id":"GO-2099-0002","summary":"Imported but not called"}}
 {"finding":{"osv":"GO-2099-0002","trace":[{"module":"example.com/dep","version":"v1.0.0"}]}}
 {"finding":{"osv":"GO-2099-0002","trace":[{"module":"example.com/dep","version":"v1.0.0","package":"example.com/dep"}]}}

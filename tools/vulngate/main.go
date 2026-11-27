@@ -21,7 +21,8 @@ import (
 )
 
 type message struct {
-	OSV *struct {
+	Config *json.RawMessage `json:"config"`
+	OSV    *struct {
 		ID      string `json:"id"`
 		Summary string `json:"summary"`
 	} `json:"osv"`
@@ -39,6 +40,7 @@ type message struct {
 func scan(stream io.Reader, allow map[string]bool) ([]string, map[string]string, error) {
 	dec := json.NewDecoder(stream)
 	seen := map[string]bool{}
+	sawConfig := false
 	summaries := map[string]string{}
 	for {
 		var m message
@@ -46,6 +48,9 @@ func scan(stream io.Reader, allow map[string]bool) ([]string, map[string]string,
 			break
 		} else if err != nil {
 			return nil, nil, fmt.Errorf("parse govulncheck stream: %w", err)
+		}
+		if m.Config != nil {
+			sawConfig = true
 		}
 		if m.OSV != nil {
 			summaries[m.OSV.ID] = m.OSV.Summary
@@ -57,6 +62,9 @@ func scan(stream io.Reader, allow map[string]bool) ([]string, map[string]string,
 		if !allow[f.OSV] {
 			seen[f.OSV] = true
 		}
+	}
+	if !sawConfig {
+		return nil, nil, errors.New("govulncheck stream has no config message (empty or truncated scan)")
 	}
 	blocked := make([]string, 0, len(seen))
 	for id := range seen {
