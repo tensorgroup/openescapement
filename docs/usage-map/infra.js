@@ -176,7 +176,7 @@ window.USAGE_MAP_INFRA = {
       id: 'models', title: 'Model guidance', subtitle: 'internal/guidance/models · generated', tone: 'vendor',
       x: 2360, y: 1200, w: 1200, h: 760, treemap: 'models', cellAspect: 2.2,
       desc: 'The curated, sourced model registry that esc serve seeds and the models pages show and edit. Each model has a tier, roles, a status and a verified date; starters are example rule fragments an admin can adopt into a pack.',
-      files: ['internal/guidance/models/models.yaml', 'docs/roadmap/vendor-guidance-tracking.md'],
+      files: ['internal/guidance/models/models.json', 'docs/roadmap/vendor-guidance-tracking.md'],
     },
 
     // ── Row D: examples, distribution, the plan ──────────────────────────────

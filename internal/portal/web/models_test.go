@@ -400,19 +400,19 @@ func TestAdoptMultiCollisionPreservesSelection(t *testing.T) {
 func TestModelEditRejectsForeignAndUnknownFiles(t *testing.T) {
 	s := newTestServerWithGuidance(t)
 	h := s.Handler()
-	// models.yaml is not editable; a note under the wrong vendor is rejected.
-	for _, q := range []string{"file=models.yaml", "file=openai.md", "file=../secret", "file=examples/openai/x.md"} {
+	// models.json is not editable; a note under the wrong vendor is rejected.
+	for _, q := range []string{"file=models.json", "file=openai.md", "file=../secret", "file=examples/openai/x.md"} {
 		if get(t, h, "/models/anthropic/edit?"+q, nil).Code != 404 {
 			t.Errorf("GET edit %s should 404", q)
 		}
 	}
-	form := url.Values{"file": {"models.yaml"}, "content": {"x"}}
+	form := url.Values{"file": {"models.json"}, "content": {"x"}}
 	req := httptest.NewRequest("POST", "/models/anthropic/edit", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != 404 {
-		t.Fatalf("POST models.yaml should 404, got %d", rr.Code)
+		t.Fatalf("POST models.json should 404, got %d", rr.Code)
 	}
 }
 

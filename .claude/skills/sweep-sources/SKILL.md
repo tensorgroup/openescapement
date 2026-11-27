@@ -71,7 +71,7 @@ Then assess impact against, in order:
 1. the example packs under `examples/packs/` (rule text, catalogs, prices, model IDs)
 2. `docs/pack-authoring.md` (does new vendor guidance change the style rule?)
 3. renderer targets and defaults (`internal/targets/`, `internal/render/`)
-4. the model registry (`internal/guidance/models/models.yaml` and the per-vendor notes beside it)
+4. the model registry (`internal/guidance/models/models.json` and the per-vendor notes beside it)
 
 End the entry, and the session's output, with the verdict line:
 

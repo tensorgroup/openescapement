@@ -1,11 +1,15 @@
 package guidance
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/esc"
 )
 
 func seedTemp(t *testing.T) string {
@@ -33,8 +37,8 @@ func TestSeedCreatesTreeAndIsIdempotent(t *testing.T) {
 	if string(got) != "edited" {
 		t.Fatalf("seed clobbered an existing file: %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "guidance", "models.yaml")); err != nil {
-		t.Fatalf("models.yaml not seeded: %v", err)
+	if _, err := os.Stat(filepath.Join(dir, "guidance", "models.json")); err != nil {
+		t.Fatalf("models.json not seeded: %v", err)
 	}
 }
 
@@ -47,13 +51,13 @@ func TestLoadDiskAndFallback(t *testing.T) {
 	if _, ok := s.VendorForModel("claude-sonnet-5"); !ok {
 		t.Fatal("seeded model id not found in registry")
 	}
-	// Corrupt models.yaml on disk: registry falls back, banner records it.
-	if err := os.WriteFile(filepath.Join(gdir, "models.yaml"), []byte("vendors: [oops"), 0o644); err != nil {
+	// Corrupt models.json on disk: registry falls back, banner records it.
+	if err := os.WriteFile(filepath.Join(gdir, "models.json"), []byte(`{"vendors": [oops`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s = Load(gdir)
-	if len(s.Degraded) != 1 || s.Degraded[0] != "models.yaml" {
-		t.Fatalf("expected degraded models.yaml, got %v", s.Degraded)
+	if len(s.Degraded) != 1 || s.Degraded[0] != "models.json" {
+		t.Fatalf("expected degraded models.json, got %v", s.Degraded)
 	}
 	if _, ok := s.VendorForModel("claude-sonnet-5"); !ok {
 		t.Fatal("fallback registry missing seeded model")
@@ -84,7 +88,7 @@ func TestReadFileFallbackAndWriteRoundTrip(t *testing.T) {
 
 func TestWriteFileRejectsUnknownPath(t *testing.T) {
 	s := Load(seedTemp(t))
-	for _, bad := range []string{"models.yaml", "../escape.md", "unknown.md", "examples/anthropic/../../x"} {
+	for _, bad := range []string{"models.json", "../escape.md", "unknown.md", "examples/anthropic/../../x"} {
 		if err := s.WriteFile(bad, []byte("x")); err == nil {
 			t.Errorf("WriteFile(%q) should have been rejected", bad)
 		}
@@ -107,9 +111,9 @@ func readManifestForTest(t *testing.T, gdir string) map[string]string {
 func TestSeedRecordsManifestOnCreate(t *testing.T) {
 	gdir := seedTemp(t)
 	m := readManifestForTest(t, gdir)
-	emb, _ := embeddedModels.ReadFile("models/models.yaml")
-	if m["models.yaml"] != sha256Hex(emb) {
-		t.Fatalf("manifest missing/incorrect models.yaml hash: %v", m["models.yaml"])
+	emb, _ := embeddedModels.ReadFile("models/models.json")
+	if m["models.json"] != sha256Hex(emb) {
+		t.Fatalf("manifest missing/incorrect models.json hash: %v", m["models.json"])
 	}
 	// No temp files left behind by the atomic writes.
 	entries, _ := os.ReadDir(gdir)
@@ -131,12 +135,12 @@ func TestSeedRefreshesUnmodifiedFile(t *testing.T) {
 
 	// Simulate a pre-upgrade world: disk holds OLD content and the manifest
 	// records the OLD hash (the file was seeded, never edited).
-	old := []byte("schema: 1\nvendors: []\n")
-	if err := os.WriteFile(filepath.Join(gdir, "models.yaml"), old, 0o644); err != nil {
+	old := []byte(`{"vendors":[]}` + "\n")
+	if err := os.WriteFile(filepath.Join(gdir, "models.json"), old, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	m := readManifestForTest(t, gdir)
-	m["models.yaml"] = sha256Hex(old)
+	m["models.json"] = sha256Hex(old)
 	data, _ := json.MarshalIndent(m, "", "  ")
 	if err := os.WriteFile(filepath.Join(gdir, ".seeded.json"), append(data, '\n'), 0o644); err != nil {
 		t.Fatal(err)
@@ -145,15 +149,15 @@ func TestSeedRefreshesUnmodifiedFile(t *testing.T) {
 	if err := Seed(dir); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := os.ReadFile(filepath.Join(gdir, "models.yaml"))
-	emb, _ := embeddedModels.ReadFile("models/models.yaml")
+	got, _ := os.ReadFile(filepath.Join(gdir, "models.json"))
+	emb, _ := embeddedModels.ReadFile("models/models.json")
 	if string(got) != string(emb) {
 		t.Fatalf("unmodified file not refreshed to embedded content")
 	}
 	if reg, err := ParseRegistry(got); err != nil || len(reg.Vendors) == 0 {
 		t.Fatalf("refreshed registry lost its vendors: err=%v", err)
 	}
-	if readManifestForTest(t, gdir)["models.yaml"] != sha256Hex(emb) {
+	if readManifestForTest(t, gdir)["models.json"] != sha256Hex(emb) {
 		t.Fatal("manifest not updated after refresh")
 	}
 }
@@ -189,8 +193,8 @@ func TestSeedMigratesPreManifestDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	// One file that matches embedded (provably unmodified)...
-	emb, _ := embeddedModels.ReadFile("models/models.yaml")
-	if err := os.WriteFile(filepath.Join(gdir, "models.yaml"), emb, 0o644); err != nil {
+	emb, _ := embeddedModels.ReadFile("models/models.json")
+	if err := os.WriteFile(filepath.Join(gdir, "models.json"), emb, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// ...and one that does not (old-seed or user-edit, indistinguishable).
@@ -203,7 +207,7 @@ func TestSeedMigratesPreManifestDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := readManifestForTest(t, gdir)
-	if m["models.yaml"] != sha256Hex(emb) {
+	if m["models.json"] != sha256Hex(emb) {
 		t.Fatal("matching pre-manifest file not recorded")
 	}
 	if _, ok := m["anthropic.md"]; ok {
@@ -212,5 +216,128 @@ func TestSeedMigratesPreManifestDir(t *testing.T) {
 	got, _ := os.ReadFile(filepath.Join(gdir, "anthropic.md"))
 	if string(got) != string(custom) {
 		t.Fatalf("non-matching file was overwritten: %q", got)
+	}
+}
+
+func TestSeedWritesModelsJSON(t *testing.T) {
+	dir := t.TempDir()
+	if err := Seed(dir); err != nil {
+		t.Fatal(err)
+	}
+	emb, _ := embeddedModels.ReadFile("models/models.json")
+	got, err := os.ReadFile(filepath.Join(dir, "guidance", "models.json"))
+	if err != nil || !bytes.Equal(got, emb) {
+		t.Fatalf("models.json not seeded with the embedded bytes: %v", err)
+	}
+	if readManifestForTest(t, filepath.Join(dir, "guidance"))["models.json"] != sha256Hex(emb) {
+		t.Fatal(".seeded.json does not record models.json")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "guidance", "models.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("a fresh seed must not create models.yaml: %v", err)
+	}
+}
+
+// oldYAML stands in for the YAML registry an earlier esc seeded.
+var oldYAML = []byte("vendors:\n  - {key: anthropic, name: Anthropic, models: []}\n")
+
+func writeOld(t *testing.T, gdir string, record bool) {
+	t.Helper()
+	if err := os.MkdirAll(gdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gdir, "models.yaml"), oldYAML, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !record {
+		return
+	}
+	data, _ := json.MarshalIndent(map[string]string{"models.yaml": sha256Hex(oldYAML)}, "", "  ")
+	if err := os.WriteFile(filepath.Join(gdir, ".seeded.json"), append(data, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// R1: a models.yaml that .seeded.json proves is unmodified esc output is
+// retired silently, and models.json takes its place.
+func TestSeedRetiresUnmodifiedModelsYAML(t *testing.T) {
+	dir := t.TempDir()
+	gdir := filepath.Join(dir, "guidance")
+	writeOld(t, gdir, true)
+	if err := Seed(dir); err != nil {
+		t.Fatalf("an unmodified old registry must be retired silently: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(gdir, "models.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("models.yaml must be removed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(gdir, "models.json")); err != nil {
+		t.Fatalf("models.json must be seeded: %v", err)
+	}
+	m := readManifestForTest(t, gdir)
+	if _, ok := m["models.yaml"]; ok {
+		t.Fatal("the models.yaml record must be dropped")
+	}
+	if m["models.json"] == "" {
+		t.Fatal("models.json must be recorded")
+	}
+	if err := Seed(dir); err != nil { // and the next seed is quiet
+		t.Fatal(err)
+	}
+}
+
+func TestSeedStopsOnEditedModelsYAML(t *testing.T) {
+	dir := t.TempDir()
+	gdir := filepath.Join(dir, "guidance")
+	writeOld(t, gdir, true)
+	edited := append(append([]byte{}, oldYAML...), []byte("# mine\n")...)
+	if err := os.WriteFile(filepath.Join(gdir, "models.yaml"), edited, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertOldStop(t, dir, gdir, edited)
+}
+
+// A pre-manifest dir has no record that proves the file unmodified.
+func TestSeedStopsOnModelsYAMLWithoutRecord(t *testing.T) {
+	dir := t.TempDir()
+	gdir := filepath.Join(dir, "guidance")
+	writeOld(t, gdir, false)
+	assertOldStop(t, dir, gdir, oldYAML)
+}
+
+func assertOldStop(t *testing.T, dir, gdir string, wantOld []byte) {
+	t.Helper()
+	err := Seed(dir)
+	if !errors.Is(err, esc.ErrConfig) || !errors.Is(err, esc.ErrOldFormat) {
+		t.Fatalf("want ErrConfig + ErrOldFormat, got %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(gdir, "models.yaml")); !bytes.Equal(got, wantOld) {
+		t.Fatalf("the old file must be untouched, got %q", got)
+	}
+	// The stop writes nothing: no models.json, no notes, no manifest.
+	entries, _ := os.ReadDir(gdir)
+	for _, e := range entries {
+		if e.Name() != "models.yaml" && e.Name() != ".seeded.json" {
+			t.Errorf("a stopped seed must write nothing, found %s", e.Name())
+		}
+	}
+}
+
+// Both files present and the old one unmodified: retire it, keep the
+// models.json a human already put there.
+func TestSeedRetiresModelsYAMLBesideExistingModelsJSON(t *testing.T) {
+	dir := t.TempDir()
+	gdir := filepath.Join(dir, "guidance")
+	writeOld(t, gdir, true)
+	mine := []byte(`{"vendors":[]}` + "\n")
+	if err := os.WriteFile(filepath.Join(gdir, "models.json"), mine, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Seed(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(gdir, "models.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("models.yaml must be removed: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(gdir, "models.json")); !bytes.Equal(got, mine) {
+		t.Fatalf("an existing models.json must be left alone, got %q", got)
 	}
 }

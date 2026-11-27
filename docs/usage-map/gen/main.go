@@ -6,7 +6,7 @@
 //	go run ./docs/usage-map/gen          # write the data
 //	go run ./docs/usage-map/gen --open   # write it, open the page, print where it is
 //
-// It writes one file and changes nothing else. Stdlib plus gopkg.in/yaml.v3 only.
+// It writes one file and changes nothing else. Stdlib only.
 package main
 
 import (
@@ -27,8 +27,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 const modulePath = "github.com/tensorgroup/openescapement"
@@ -654,33 +652,33 @@ func portalRoutes(root string) (treemap, error) {
 	return treemap{Groups: groups}, nil
 }
 
-// ── model guidance: internal/guidance/models/models.yaml ────────────────────
+// ── model guidance: internal/guidance/models/models.json ────────────────────
 
 type registry struct {
 	Vendors []struct {
-		Key    string `yaml:"key"`
-		Name   string `yaml:"name"`
+		Key    string `json:"key"`
+		Name   string `json:"name"`
 		Models []struct {
-			ID       string   `yaml:"id"`
-			Name     string   `yaml:"name"`
-			Tier     string   `yaml:"tier"`
-			Roles    []string `yaml:"roles"`
-			Status   string   `yaml:"status"`
-			Docs     []string `yaml:"docs"`
-			Verified string   `yaml:"verified"`
-			Starter  string   `yaml:"starter"`
-		} `yaml:"models"`
-	} `yaml:"vendors"`
+			ID       string   `json:"id"`
+			Name     string   `json:"name"`
+			Tier     string   `json:"tier"`
+			Roles    []string `json:"roles"`
+			Status   string   `json:"status"`
+			Docs     []string `json:"docs"`
+			Verified string   `json:"verified"`
+			Starter  string   `json:"starter"`
+		} `json:"models"`
+	} `json:"vendors"`
 }
 
 func modelGuidance(root string) (treemap, int, error) {
 	dir := filepath.Join(root, "internal", "guidance", "models")
-	b, err := os.ReadFile(filepath.Join(dir, "models.yaml"))
+	b, err := os.ReadFile(filepath.Join(dir, "models.json"))
 	if err != nil {
 		return treemap{}, 0, err
 	}
 	var reg registry
-	if err := yaml.Unmarshal(b, &reg); err != nil {
+	if err := json.Unmarshal(b, &reg); err != nil {
 		return treemap{}, 0, err
 	}
 	var groups []group
@@ -696,7 +694,7 @@ func modelGuidance(root string) (treemap, int, error) {
 			it := item{
 				ID: "model:" + m.ID, Name: m.Name, Title: m.Name + " (" + m.ID + ")", Tone: "model-" + m.Status, KindLabel: "Model · " + m.Status,
 				Detail: m.Tier, Desc: fmt.Sprintf("%s, %s tier, %s. Roles: %s.", m.ID, m.Tier, m.Status, strings.Join(m.Roles, ", ")),
-				Chips: m.Roles, ChipsLbl: "Roles", Facts: facts, File: "internal/guidance/models/models.yaml",
+				Chips: m.Roles, ChipsLbl: "Roles", Facts: facts, File: "internal/guidance/models/models.json",
 			}
 			if m.Starter != "" {
 				if _, err := os.Stat(filepath.Join(dir, m.Starter)); err == nil {
