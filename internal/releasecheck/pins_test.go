@@ -95,11 +95,8 @@ func TestGoReleaserPinnedExact(t *testing.T) {
 	} else {
 		t.Error(".goreleaser.yaml missing")
 	}
-	// tools/reproduce.sh arrives in a later task; once present it must agree.
-	if sh, ok := readRoot(t, "tools/reproduce.sh"); ok {
-		if !strings.Contains(sh, goreleaserVersion) {
-			t.Errorf("tools/reproduce.sh must name goreleaser %s", goreleaserVersion)
-		}
+	if got := reproduceVar(t, "GORELEASER_VERSION"); got != goreleaserVersion {
+		t.Errorf("tools/reproduce.sh GORELEASER_VERSION=%q, want %q", got, goreleaserVersion)
 	}
 }
 
@@ -113,12 +110,24 @@ func TestGoVersionAgrees(t *testing.T) {
 			}
 		}
 	}
-	// tools/reproduce.sh arrives in a later task; once present it must agree.
-	if sh, ok := readRoot(t, "tools/reproduce.sh"); ok {
-		if !strings.Contains(sh, "go"+want) && !strings.Contains(sh, want) {
-			t.Errorf("tools/reproduce.sh does not name Go %s", want)
-		}
+	if got := reproduceVar(t, "GO_VERSION"); got != want {
+		t.Errorf("tools/reproduce.sh GO_VERSION=%q, go.mod %s", got, want)
 	}
+}
+
+// reproduceVar returns the value of the one top-level NAME=value line in
+// tools/reproduce.sh. The file is mandatory: the release gate depends on it.
+func reproduceVar(t *testing.T, name string) string {
+	t.Helper()
+	sh, ok := readRoot(t, "tools/reproduce.sh")
+	if !ok {
+		t.Fatal("tools/reproduce.sh missing")
+	}
+	ms := regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(name)+`=(.*)$`).FindAllStringSubmatch(sh, -1)
+	if len(ms) != 1 {
+		t.Fatalf("tools/reproduce.sh: want exactly one %s= line, found %d", name, len(ms))
+	}
+	return ms[0][1]
 }
 
 func TestUsesPinnedBySHA(t *testing.T) {
