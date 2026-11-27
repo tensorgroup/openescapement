@@ -32,6 +32,8 @@ func (u *union) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+func (union) StrictJSON() {}
+
 func (u union) MarshalJSON() ([]byte, error) {
 	return json.Marshal(map[string]string{"path": u.Path, "name": u.Name})
 }
@@ -83,7 +85,7 @@ func TestDecodeRefusesCaseVariant(t *testing.T) {
 
 func TestDecodeRefusesDuplicate(t *testing.T) {
 	for _, in := range []string{
-		`{"trust":"a","trust":"b"}`,
+		`{"trust":"a","tru\u0073t":"b"}`,
 		`{"items":[{"a":"x","a":"y"}]}`,
 		`{"servers":{"s":{"k":1,"k":2}}}`,
 		`{"servers":{"s":{},"s":{}}}`,
@@ -193,5 +195,71 @@ func TestEncodeFormat(t *testing.T) {
 	}
 	if bytes.HasSuffix(out, []byte("\n\n")) {
 		t.Fatal("more than one final newline")
+	}
+}
+
+// Dominance: encoding/json lets the shallower field win, so a shadowed
+// field would let a case variant through. The reader fails closed instead.
+type shEmb struct {
+	X map[string]any `json:"x"`
+}
+type shIn struct {
+	K string `json:"k"`
+}
+type shOuter struct {
+	X shIn `json:"x"`
+	shEmb
+}
+
+type selfEmb struct {
+	*selfEmb
+	A string `json:"a"`
+}
+
+func TestDecodeRefusesShadowedField(t *testing.T) {
+	var o shOuter
+	err := strictjson.Decode([]byte(`{"x":{"K":"set"}}`), &o, strictjson.Options{})
+	if err == nil || !strings.Contains(err.Error(), `"x"`) {
+		t.Fatalf("want an error naming x, got %v", err)
+	}
+}
+
+func TestDecodeRefusesSelfEmbedding(t *testing.T) {
+	var s selfEmb
+	if err := strictjson.Decode([]byte(`{"a":"x"}`), &s, strictjson.Options{}); err == nil {
+		t.Fatal("expected error, not a recursion")
+	}
+}
+
+type loose struct{ V string }
+
+func (l *loose) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, &l.V) }
+
+type marked struct{ V string }
+
+func (*marked) StrictJSON() {}
+func (m *marked) UnmarshalJSON(b []byte) error {
+	return json.Unmarshal(b, &m.V)
+}
+
+func TestDecodeRefusesCustomWithoutMarker(t *testing.T) {
+	var a struct {
+		L loose `json:"l"`
+	}
+	err := strictjson.Decode([]byte(`{"l":"x"}`), &a, strictjson.Options{})
+	if err == nil || !strings.Contains(err.Error(), "loose") {
+		t.Fatalf("want an error naming loose, got %v", err)
+	}
+	var b struct {
+		M []marked `json:"m"`
+	}
+	if err := strictjson.Decode([]byte(`{"m":["x"]}`), &b, strictjson.Options{}); err != nil || b.M[0].V != "x" {
+		t.Fatalf("marked type: %+v %v", b, err)
+	}
+	var c struct {
+		R json.RawMessage `json:"r"`
+	}
+	if err := strictjson.Decode([]byte(`{"r":{"z":1}}`), &c, strictjson.Options{}); err != nil {
+		t.Fatalf("RawMessage: %v", err)
 	}
 }

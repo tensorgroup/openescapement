@@ -177,6 +177,60 @@ func FuzzDecode(f *testing.F) {
 	})
 }
 
+// filterKnown drops every key not byte-equal to a tag, recursively, from a
+// document of strictDoc's shape.
+func filterKnown(v any, tags map[string]bool) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, e := range x {
+			if tags[k] {
+				out[k] = filterKnown(e, tags)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = filterKnown(e, tags)
+		}
+		return out
+	}
+	return v
+}
+
+// FuzzDecodeAllowUnknown: with AllowUnknown, the strict result equals a plain
+// decode of the input with every non-tag key removed.
+func FuzzDecodeAllowUnknown(f *testing.F) {
+	for _, s := range seeds {
+		f.Add([]byte(s))
+	}
+	f.Add([]byte(`{"x":{"y":1},"alpha":"a","sub":{"beta":"b","zzz":[1]}}`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var got strictDoc
+		if err := strictjson.Decode(data, &got, strictjson.Options{AllowUnknown: true}); err != nil {
+			return
+		}
+		var generic any
+		gd := json.NewDecoder(bytes.NewReader(data))
+		gd.UseNumber()
+		if err := gd.Decode(&generic); err != nil {
+			t.Fatalf("strict accepted, plain refused: %v", err)
+		}
+		tags := map[string]bool{"alpha": true, "sub": true, "list": true, "p": true, "beta": true, "gamma": true}
+		filtered, _ := json.Marshal(filterKnown(generic, tags))
+		var want strictDoc
+		wd := json.NewDecoder(bytes.NewReader(filtered))
+		wd.UseNumber()
+		if err := wd.Decode(&want); err != nil {
+			t.Fatalf("filtered input refused: %v\n%s", err, filtered)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("differs from filtered decode: %#v vs %#v\ninput %q", got, want, data)
+		}
+	})
+}
+
 func TestFuzzSeedsMustSucceed(t *testing.T) {
 	for _, s := range mustSucceed {
 		for _, allow := range []bool{false, true} {

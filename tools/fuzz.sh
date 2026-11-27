@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 FUZZTIME="${FUZZTIME:-60s}"
-EXPECTED_TARGETS=9 # raise this when a Fuzz target is added; it stops a silent drop to zero
+EXPECTED_TARGETS=10 # raise this when a Fuzz target is added; it stops a silent drop to zero
 
 # Capture first: a failing `go test -list` (for example a package that does not compile) must stop the run.
 listing="$(go test -list '^Fuzz' ./...)"

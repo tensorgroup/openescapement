@@ -21,7 +21,16 @@ type Options struct {
 	AllowUnknown bool
 }
 
-var unmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
+var (
+	unmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
+	strictType      = reflect.TypeOf((*Strict)(nil)).Elem()
+	rawMessageType  = reflect.TypeOf(json.RawMessage(nil))
+)
+
+// Strict marks a type whose UnmarshalJSON checks its own object keys by
+// calling Decode. The walker refuses any other type with a custom
+// UnmarshalJSON (json.RawMessage excepted), because it cannot see inside.
+type Strict interface{ StrictJSON() }
 
 // Decode reads exactly one JSON object from data into v, which must be a
 // non-nil pointer. Errors are plain and name a path; callers add a sentinel.
@@ -87,6 +96,23 @@ func custom(t reflect.Type) bool {
 	return t.Implements(unmarshalerType) || reflect.PointerTo(t).Implements(unmarshalerType)
 }
 
+// resolve dereferences t and decides how to walk it: a nil result means the
+// generic walk (custom unmarshaler or no type). A custom unmarshaler without
+// the Strict marker is an error.
+func resolve(t reflect.Type) (reflect.Type, error) {
+	t = deref(t)
+	if t == nil || !custom(t) {
+		return t, nil
+	}
+	if t == rawMessageType {
+		return nil, nil
+	}
+	if !t.Implements(strictType) && !reflect.PointerTo(t).Implements(strictType) {
+		return nil, fmt.Errorf("type %s has its own UnmarshalJSON but does not implement strictjson.Strict", t)
+	}
+	return nil, nil
+}
+
 // value reads the next value, guided by t (nil means generic walk).
 func (w *walker) value(t reflect.Type, path string) error {
 	tok, err := w.dec.Token()
@@ -98,13 +124,13 @@ func (w *walker) value(t reflect.Type, path string) error {
 
 // after handles a value whose first token is already read.
 func (w *walker) after(tok json.Token, t reflect.Type, path string) error {
+	t, err := resolve(t)
+	if err != nil {
+		return err
+	}
 	delim, ok := tok.(json.Delim)
 	if !ok {
 		return nil
-	}
-	t = deref(t)
-	if t != nil && custom(t) {
-		t = nil
 	}
 	switch delim {
 	case '{':
@@ -127,7 +153,15 @@ func (w *walker) after(tok json.Token, t reflect.Type, path string) error {
 
 type fieldSet map[string]reflect.Type
 
-func fields(t reflect.Type, into fieldSet) {
+// fields collects the JSON names of t, flattening untagged embedded structs.
+// It fails closed: a name declared twice (encoding/json would pick one by
+// dominance) and a self-embedding type are errors.
+func fields(t reflect.Type, into fieldSet, stack map[reflect.Type]bool) error {
+	if stack[t] {
+		return fmt.Errorf("type %s embeds itself", t)
+	}
+	stack[t] = true
+	defer delete(stack, t)
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		tag, hasTag := f.Tag.Lookup("json")
@@ -137,7 +171,9 @@ func fields(t reflect.Type, into fieldSet) {
 		}
 		if f.Anonymous && name == "" {
 			if ft := deref(f.Type); ft.Kind() == reflect.Struct {
-				fields(ft, into)
+				if err := fields(ft, into, stack); err != nil {
+					return err
+				}
 				continue
 			}
 		}
@@ -147,15 +183,19 @@ func fields(t reflect.Type, into fieldSet) {
 		if !hasTag || name == "" {
 			name = f.Name
 		}
+		if _, dup := into[name]; dup {
+			return fmt.Errorf("type %s declares the JSON name %q more than once", t, name)
+		}
 		into[name] = f.Type
 	}
+	return nil
 }
 
 // object reads the members of an object whose '{' is already consumed.
 func (w *walker) object(t reflect.Type, path string) error {
-	t = deref(t)
-	if t != nil && custom(t) {
-		t = nil
+	t, err := resolve(t)
+	if err != nil {
+		return err
 	}
 	var fs fieldSet
 	var elem reflect.Type
@@ -163,7 +203,9 @@ func (w *walker) object(t reflect.Type, path string) error {
 		switch t.Kind() {
 		case reflect.Struct:
 			fs = fieldSet{}
-			fields(t, fs)
+			if err := fields(t, fs, map[reflect.Type]bool{}); err != nil {
+				return err
+			}
 		case reflect.Map:
 			elem = t.Elem()
 		}
@@ -203,7 +245,7 @@ func (w *walker) object(t reflect.Type, path string) error {
 			return err
 		}
 	}
-	_, err := w.dec.Token()
+	_, err = w.dec.Token()
 	return err
 }
 

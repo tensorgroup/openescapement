@@ -101,3 +101,16 @@ func TestWriteFileAtomicFailureLeavesOld(t *testing.T) {
 	}
 	noTemp(t, dir)
 }
+
+func TestWriteFileAtomicRefusesNonRegular(t *testing.T) {
+	dir := t.TempDir()
+	d := filepath.Join(dir, "sub")
+	if err := os.Mkdir(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := esc.WriteFileAtomic(d, []byte("x"), 0o644)
+	if err == nil || errors.Is(err, esc.ErrConstraint) {
+		t.Fatalf("want plain error, got %v", err)
+	}
+	noTemp(t, dir)
+}
