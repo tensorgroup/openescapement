@@ -7,8 +7,6 @@ import (
 	"path"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/tensorgroup/openescapement/internal/pack"
 	"github.com/tensorgroup/openescapement/internal/targets"
 )
@@ -174,17 +172,7 @@ func RuleFilePath(packName string, f pack.Fragment) string {
 // notice-only file with no body.
 func RenderRule(f pack.Fragment, packName string) string {
 	var b strings.Builder
-	if len(f.Paths) > 0 {
-		// yaml.Marshal cannot fail here: the value is a plain struct with a
-		// single []string field, no cyclic references and no custom
-		// MarshalYAML — the only error paths in yaml.v3's encoder.
-		fm, _ := yaml.Marshal(struct {
-			Paths []string `yaml:"paths"`
-		}{f.Paths})
-		b.WriteString("---\n")
-		b.Write(fm)
-		b.WriteString("---\n")
-	}
+	b.WriteString(pack.PathsFrontmatter(f.Paths))
 	b.WriteString("<!-- Managed by escapement (pack " + packName + "). Do not edit. -->\n\n")
 	b.WriteString(strings.TrimSpace(string(NormalizeEndings([]byte(f.Body)))))
 	b.WriteString("\n")

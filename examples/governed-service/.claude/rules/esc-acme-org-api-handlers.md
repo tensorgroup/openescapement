@@ -1,6 +1,6 @@
 ---
 paths:
-    - src/api/**
+  - "src/api/**"
 ---
 <!-- Managed by escapement (pack acme-org). Do not edit. -->
 

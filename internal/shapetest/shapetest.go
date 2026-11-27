@@ -10,7 +10,8 @@
 // a cycle; second, and load-bearing, a detection bug in render (CRLF
 // frontmatter, say) must FAIL here, not be mirrored here. This is a test
 // oracle, not a second production parser: the single production answer to
-// "where does frontmatter end" remains render.FrontmatterEnd.
+// "where does frontmatter end" remains pack.SplitFrontmatter, which
+// render.FrontmatterEnd wraps.
 package shapetest
 
 import (
@@ -43,6 +44,11 @@ func Shapes() []Shape {
 		{Name: "no-trailing-newline", Content: []byte("# Project\n\nrules")},
 		{Name: "crlf", Content: []byte("---\r\ntitle: x\r\n---\r\n\r\n# Project\r\n\r\nrules\r\n"), Frontmatter: true, LeadingH1: true},
 		{Name: "frontmatter", Content: []byte("---\ntitle: x\n---\n\nrules\n"), Frontmatter: true},
+		// A UTF-8 BOM before the fence: still frontmatter, and the BOM must
+		// stay at byte 0 with it.
+		{Name: "bom-frontmatter", Content: []byte("\xEF\xBB\xBF---\ntitle: x\n---\n\nrules\n"), Frontmatter: true},
+		// An empty frontmatter: the closing fence is the very next line.
+		{Name: "empty-frontmatter", Content: []byte("---\n---\n\nrules\n"), Frontmatter: true},
 		{Name: "frontmatter-h1", Content: []byte("---\ntitle: x\n---\n\n# Project\n\nrules\n"), Frontmatter: true, LeadingH1: true},
 		{Name: "unterminated-fence", Content: []byte("---\ntitle: x\nrules\n")},
 		{Name: "leading-h1", Content: []byte("# Project\n\nrules\n"), LeadingH1: true},
@@ -96,25 +102,28 @@ func MarkerOwnLine(out []byte) error {
 }
 
 // fenceEnd is the oracle's own frontmatter parser: offset one past a
-// closed fence opening at byte 0, or 0. Both fences must use the same
-// line ending, matching render's deliberately closed rule set.
+// closed fence opening at byte 0 (after an optional UTF-8 BOM), or 0. The
+// closing fence is the first later line exactly "---"; both fences must use
+// the opening line's ending, matching render's deliberately closed rule set.
 func fenceEnd(b []byte) int {
 	s := string(b)
+	bom := 0
+	if strings.HasPrefix(s, "\xEF\xBB\xBF") {
+		bom = 3
+	}
 	for _, nl := range []string{"\r\n", "\n"} {
 		open := "---" + nl
-		if !strings.HasPrefix(s, open) {
+		if !strings.HasPrefix(s[bom:], open) {
 			continue
 		}
-		i := strings.Index(s[len(open):], nl+"---")
-		if i < 0 {
-			return 0
+		pos := bom + len(open)
+		for _, line := range strings.SplitAfter(s[pos:], nl) {
+			if line == "---"+nl || line == "---" {
+				return pos + len(line)
+			}
+			pos += len(line)
 		}
-		end := len(open) + i + len(nl) + 3
-		rest := s[end:]
-		if rest != "" && !strings.HasPrefix(rest, nl) {
-			return 0
-		}
-		return end
+		return 0
 	}
 	return 0
 }

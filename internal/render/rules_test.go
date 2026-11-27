@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/tensorgroup/openescapement/internal/pack"
 	"github.com/tensorgroup/openescapement/internal/render"
 )
@@ -20,17 +18,16 @@ func TestRenderRuleNoPathsExact(t *testing.T) {
 }
 
 func TestRenderRulePathsFrontmatterDeterministicAndAtByte0(t *testing.T) {
-	paths := []string{"src/api/**", "cmd/*.go"}
+	paths := []string{"src/api/**", "cmd/*.go", "*.md", "src/{a,b}/**"}
 	f := pack.Fragment{Path: "rules/api.md", Targets: []string{"rules"}, Paths: paths, Body: "body\n"}
 	got := render.RenderRule(f, "acme")
 	if !strings.HasPrefix(got, "---\n") {
 		t.Fatalf("frontmatter must be at byte 0:\n%q", got)
 	}
-	// want is pinned as literal bytes (not built from the same yaml.Marshal
-	// call the implementation uses) so this test catches a yaml.v3 style
-	// change (e.g. a different sequence indent) instead of tautologically
-	// re-deriving whatever the library currently emits.
-	want := "---\npaths:\n    - src/api/**\n    - cmd/*.go\n---\n<!-- Managed by escapement (pack acme). Do not edit. -->\n\nbody\n"
+	// want is pinned as literal bytes: the quoted block-list form Claude
+	// Code documents for path-specific rules. A glob that opens with * or
+	// holds {a,b} must be quoted, or YAML reads an alias or a flow mapping.
+	want := "---\npaths:\n  - \"src/api/**\"\n  - \"cmd/*.go\"\n  - \"*.md\"\n  - \"src/{a,b}/**\"\n---\n<!-- Managed by escapement (pack acme). Do not edit. -->\n\nbody\n"
 	if got != want {
 		t.Errorf("paths render:\n got %q\nwant %q", got, want)
 	}
@@ -40,21 +37,15 @@ func TestRenderRulePathsFrontmatterDeterministicAndAtByte0(t *testing.T) {
 }
 
 func TestRenderRuleQuotesRoundTrip(t *testing.T) {
-	paths := []string{`a"quote`, `a\backslash`}
+	paths := []string{`a"quote`, `a\backslash`, "*.md", "src/{a,b}/**"}
 	f := pack.Fragment{Path: "rules/x.md", Targets: []string{"rules"}, Paths: paths, Body: "b\n"}
 	got := render.RenderRule(f, "acme")
-	fmEnd := strings.Index(got[4:], "\n---\n")
-	if fmEnd == -1 {
-		t.Fatalf("frontmatter closing fence not found: %q", got)
+	meta, _, err := pack.ReadRuleMeta([]byte(got))
+	if err != nil {
+		t.Fatalf("rendered frontmatter did not read: %v\n%q", err, got)
 	}
-	var parsed struct {
-		Paths []string `yaml:"paths"`
-	}
-	if err := yaml.Unmarshal([]byte(got[4:4+fmEnd]), &parsed); err != nil {
-		t.Fatalf("frontmatter did not parse: %v\n%q", err, got)
-	}
-	if len(parsed.Paths) != 2 || parsed.Paths[0] != `a"quote` || parsed.Paths[1] != `a\backslash` {
-		t.Errorf("paths did not round-trip: %v", parsed.Paths)
+	if !meta.HasPaths || strings.Join(meta.Paths, "|") != strings.Join(paths, "|") {
+		t.Errorf("paths did not round-trip: %#v", meta.Paths)
 	}
 }
 

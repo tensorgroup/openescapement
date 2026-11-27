@@ -6,9 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/tensorgroup/openescapement/internal/config"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 // TestExamplesSync runs the shipped examples end-to-end in a temp copy.
@@ -107,19 +106,9 @@ func TestEveryExamplePackSyncs(t *testing.T) {
 				if err != nil {
 					t.Fatalf("acme-org rule file missing: %v", err)
 				}
-				s := string(content)
-				if !strings.HasPrefix(s, "---\n") {
-					t.Fatalf("rule file has no frontmatter:\n%s", s)
-				}
-				end := strings.Index(s[4:], "\n---\n")
-				if end < 0 {
-					t.Fatalf("rule frontmatter unterminated:\n%s", s)
-				}
-				var meta struct {
-					Paths []string `yaml:"paths"`
-				}
-				if err := yaml.Unmarshal([]byte(s[4:4+end]), &meta); err != nil {
-					t.Fatalf("rule frontmatter parse: %v", err)
+				meta, _, err := pack.ReadRuleMeta(content)
+				if err != nil {
+					t.Fatalf("rule frontmatter parse: %v\n%s", err, content)
 				}
 				if len(meta.Paths) != 1 || meta.Paths[0] != "src/api/**" {
 					t.Errorf("rule paths = %v, want [src/api/**]", meta.Paths)

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 const (
@@ -59,31 +60,16 @@ func NormalizeEndings(b []byte) []byte {
 // is built on, so the two can never disagree about where frontmatter ends.
 func FrontmatterEnd(b []byte) int { return frontmatterEnd(string(b)) }
 
+// frontmatterEnd is pack.SplitFrontmatter's BodyStart for a closed fence and
+// 0 otherwise. pack's splitter is the only one in the codebase, so placement
+// here and the rule reader in pack agree on every file shape: a BOM before
+// the fence, an empty frontmatter, and a file that mixes line endings across
+// its fences (not frontmatter for either).
 func frontmatterEnd(s string) int {
-	// The fence's line ending is taken from the opening line and required
-	// throughout: a file that mixes endings inside its fence is not treated
-	// as frontmatter, keeping the rule set closed (same philosophy as the
-	// LF-only version, extended by exactly one ending).
-	nl := "\n"
-	if strings.HasPrefix(s, "---\r\n") {
-		nl = "\r\n"
-	} else if !strings.HasPrefix(s, "---\n") {
-		return 0
+	if f := pack.SplitFrontmatter([]byte(s)); f.State == pack.FenceClosed {
+		return f.BodyStart
 	}
-	open := 3 + len(nl)
-	end := strings.Index(s[open:], nl+"---")
-	if end < 0 {
-		return 0
-	}
-	after := open + end + len(nl) + 3
-	rest := s[after:]
-	if rest != "" && !strings.HasPrefix(rest, nl) {
-		return 0
-	}
-	if strings.HasPrefix(rest, nl) {
-		after += len(nl)
-	}
-	return after
+	return 0
 }
 
 // insertAt returns the offset where a new block belongs: the top of the file,

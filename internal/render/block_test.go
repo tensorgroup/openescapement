@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 func meta() BlockMeta { return BlockMeta{Packs: []string{"acme-org@1.4.0", "eng-dept@2.1.0"}} }
@@ -304,6 +305,9 @@ func TestFrontmatterEnd(t *testing.T) {
 		{"crlf fence at eof", "---\r\ntitle: x\r\n---", len("---\r\ntitle: x\r\n---")},
 		{"crlf unterminated", "---\r\ntitle: x\r\n", 0},
 		{"mixed endings not frontmatter", "---\r\ntitle: x\n---\n", 0},
+		{"bom", "\xEF\xBB\xBF---\ntitle: x\n---\nteam\n", len("\xEF\xBB\xBF---\ntitle: x\n---\n")},
+		{"empty frontmatter", "---\n---\n", len("---\n---\n")},
+		{"closed at the second fence", "---\na\n---x\n---\n", len("---\na\n---x\n---\n")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -315,6 +319,31 @@ func TestFrontmatterEnd(t *testing.T) {
 			at := FrontmatterEnd([]byte(tc.in))
 			if at > 0 && at < len(tc.in) && tc.in[at-1] != '\n' {
 				t.Errorf("offset %d is mid-line in %q", at, tc.in)
+			}
+		})
+	}
+}
+
+// TestSplitterSameForBothCallers: render.FrontmatterEnd and pack.ReadRuleMeta
+// share one splitter, so they agree on every line-ending mix. A file whose
+// opening fence is CRLF and whose closing fence is LF is unterminated for
+// both: FrontmatterEnd gives 0 and ReadRuleMeta an error.
+func TestSplitterSameForBothCallers(t *testing.T) {
+	for name, in := range map[string]string{
+		"crlf open, lf close":       "---\r\nt: 1\n---\nb",
+		"lf fence, crlf inner line": "---\nt: 1\r\n---\nb",
+		"all crlf":                  "---\r\nt: 1\r\n---\r\nb",
+		"all lf":                    "---\nt: 1\n---\nb",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := pack.ReadRuleMeta([]byte(in))
+			closed := pack.SplitFrontmatter([]byte(in)).State == pack.FenceClosed
+			fe := FrontmatterEnd([]byte(in))
+			if (fe > 0) != (err == nil && closed) {
+				t.Errorf("FrontmatterEnd = %d, ReadRuleMeta err = %v, closed = %v", fe, err, closed)
+			}
+			if name == "crlf open, lf close" && (fe != 0 || err == nil) {
+				t.Errorf("mixed fences: FrontmatterEnd = %d (want 0), err = %v (want an error)", fe, err)
 			}
 		})
 	}
