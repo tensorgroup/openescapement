@@ -919,6 +919,7 @@ func TestInitNoOfferWhenAlreadyPlaced(t *testing.T) {
 	}{
 		{"placeholder", render.Placeholder + "\n# P\n\nrules\n"},
 		{"managed block", string(block) + "# P\n\nrules\n"},
+		{"unusable placeholder", "see " + render.Placeholder + " here\n# P\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

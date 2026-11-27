@@ -300,7 +300,7 @@ func initInteractive(yes bool) (io.Reader, bool) {
 // printing per-file "skipping the placement offer" lines about a prompt that
 // was never going to be shown.
 //
-// A file already carrying a managed block or a placeholder is never
+// A file already carrying a managed block or any placeholder text is never
 // offered — detectExisting already found the right sync clause for it, and
 // writing a second placeholder or a stray marker into a file that already
 // has one would just corrupt it. A file with uncommitted changes is
@@ -352,7 +352,7 @@ func offerPlacement(ctx context.Context, root string, stdout io.Writer, detected
 	}
 	var eligible []Detected
 	for _, d := range orderDetected(detected) {
-		if !isFileTarget(d.Target) || d.Target == render.TargetGovernance || d.HasBlock || d.HasPlaceholder {
+		if !isFileTarget(d.Target) || d.Target == render.TargetGovernance || d.HasBlock || d.HasPlaceholder || d.UnusablePlaceholder {
 			continue
 		}
 		if inRepo {

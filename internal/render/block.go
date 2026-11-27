@@ -173,6 +173,14 @@ func Splice(existing []byte, body string, meta BlockMeta) ([]byte, error) {
 	return []byte(s[:at] + block + "\n" + s[at:]), nil
 }
 
+// HasPlaceholderLine reports whether content holds a placeholder that Splice
+// would use: alone on its line, in column 0, outside YAML frontmatter. Callers
+// that describe what sync will do use this, so they agree with Splice.
+func HasPlaceholderLine(content []byte) bool {
+	_, _, ok := placeholderLine(string(content))
+	return ok
+}
+
 // placeholderLine finds the first placeholder that is alone on its line and
 // outside leading frontmatter. It returns the byte range of that whole line,
 // from the previous newline (or file start) through its own line ending (or

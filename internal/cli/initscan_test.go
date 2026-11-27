@@ -77,6 +77,48 @@ func TestDetectExistingFindsPlaceholder(t *testing.T) {
 	}
 }
 
+// detectExisting must agree with render.Splice on what a usable placeholder
+// is. Placeholder text that Splice would refuse (mid-line, indented, inside
+// frontmatter) is not a placeholder: init must not promise an insert there.
+func TestDetectExistingUnusablePlaceholder(t *testing.T) {
+	for name, content := range map[string]string{
+		"mid-line":    "see " + render.Placeholder + " here\n",
+		"indented":    "- item\n  " + render.Placeholder + "\n",
+		"frontmatter": "---\nt: " + render.Placeholder + "\n---\n# H\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{"AGENTS.md": content})
+			got, err := detectExisting(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || got[0].HasPlaceholder || !got[0].UnusablePlaceholder {
+				t.Errorf("got %+v, want UnusablePlaceholder only", got)
+			}
+		})
+	}
+}
+
+func TestInitExplainsUnusablePlaceholder(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"CLAUDE.md": "see " + render.Placeholder + " here\n"})
+	var out bytes.Buffer
+	if code := Run(root, []string{"init"}, &out, &out); code != 0 {
+		t.Fatalf("init: %d\n%s", code, out.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "move the placeholder to its own line") {
+		t.Errorf("init must tell the user to move the placeholder:\n%s", got)
+	}
+	if strings.Contains(got, "insert a managed block") {
+		t.Errorf("init must not promise an insert sync will refuse:\n%s", got)
+	}
+	if strings.Contains(got, "To place the block somewhere else") {
+		t.Errorf("no placement hint for a file that already holds placeholder text:\n%s", got)
+	}
+}
+
 // TestDetectExistingFindsBlock covers a real managed block, built with
 // render.Splice so the fixture cannot drift from the actual block format.
 func TestDetectExistingFindsBlock(t *testing.T) {
