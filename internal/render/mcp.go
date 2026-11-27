@@ -18,19 +18,9 @@ import (
 func MergeMCP(existing []byte, servers map[string]map[string]any, prevOwned []string) ([]byte, []string, error) {
 	doc := map[string]any{}
 	if len(bytes.TrimSpace(existing)) > 0 {
-		// UseNumber keeps user-owned numbers exact; float64 would round
-		// integers above 2^53. A second value after the document is refused.
-		dec := json.NewDecoder(bytes.NewReader(existing))
-		dec.UseNumber()
-		if err := dec.Decode(&doc); err != nil {
-			return nil, nil, fmt.Errorf("parsing existing .mcp.json: %w", err)
-		}
-		if _, err := dec.Token(); err != io.EOF {
-			return nil, nil, fmt.Errorf("parsing existing .mcp.json: unexpected data after the JSON document")
-		}
-		// A literal null decodes to a nil map; treat it as an empty file.
-		if doc == nil {
-			doc = map[string]any{}
+		var err error
+		if doc, err = decodeMCPNumbers(existing); err != nil {
+			return nil, nil, err
 		}
 	}
 	cur := map[string]any{}
@@ -72,13 +62,40 @@ func CanonicalServers(servers any) ([]byte, error) {
 	return json.Marshal(servers)
 }
 
+// decodeMCPNumbers decodes a .mcp.json document. MergeMCP and both readers
+// use it, so any file MergeMCP writes can be read back. UseNumber keeps
+// numbers exact: float64 rounds integers above 2^53 and fails on a literal
+// such as 1e400 in an entry esc does not own. A second value after the
+// document is refused. A literal null decodes as an empty document.
+func decodeMCPNumbers(file []byte) (map[string]any, error) {
+	doc := map[string]any{}
+	dec := json.NewDecoder(bytes.NewReader(file))
+	dec.UseNumber()
+	if err := dec.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("parsing .mcp.json: %w", err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("parsing .mcp.json: unexpected data after the JSON document")
+	}
+	if doc == nil {
+		doc = map[string]any{}
+	}
+	return doc, nil
+}
+
 // OwnedMCPHash returns the canonical hash of the owned server entries as
 // they appear in a merged document. Used for drift detection on .mcp.json.
+//
+// The whole file is decoded with UseNumber, so an entry esc does not own
+// can hold any number literal. The owned subset is then hashed through a
+// float64 round trip, exactly as before: that keeps the hash recorded in
+// every synced lockfile byte-identical (TestOwnedMCPHashUnchanged).
 func OwnedMCPHash(merged []byte, owned []string) (string, error) {
 	doc := map[string]any{}
 	if len(merged) > 0 {
-		if err := json.Unmarshal(merged, &doc); err != nil {
-			return "", fmt.Errorf("parsing .mcp.json: %w", err)
+		var err error
+		if doc, err = decodeMCPNumbers(merged); err != nil {
+			return "", err
 		}
 	}
 	cur, _ := doc["mcpServers"].(map[string]any)
@@ -88,7 +105,15 @@ func OwnedMCPHash(merged []byte, owned []string) (string, error) {
 			subset[k] = v
 		}
 	}
-	canon, err := CanonicalServers(subset)
+	exact, err := CanonicalServers(subset)
+	if err != nil {
+		return "", err
+	}
+	var asFloat map[string]any
+	if err := json.Unmarshal(exact, &asFloat); err != nil {
+		return "", fmt.Errorf("parsing .mcp.json: %w", err)
+	}
+	canon, err := CanonicalServers(asFloat)
 	if err != nil {
 		return "", err
 	}
@@ -124,9 +149,9 @@ func UnownedMCPServers(file []byte, owned []string) ([]string, error) {
 	if len(bytes.TrimSpace(file)) == 0 {
 		return nil, nil
 	}
-	doc := map[string]any{}
-	if err := json.Unmarshal(file, &doc); err != nil {
-		return nil, fmt.Errorf("parsing .mcp.json: %w", err)
+	doc, err := decodeMCPNumbers(file)
+	if err != nil {
+		return nil, err
 	}
 	cur, _ := doc["mcpServers"].(map[string]any)
 	ownedSet := make(map[string]bool, len(owned))
