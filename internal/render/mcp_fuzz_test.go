@@ -65,8 +65,12 @@ func FuzzMergeMCP(f *testing.F) {
 			if k == owned {
 				continue
 			}
-			if !reflect.DeepEqual(v, outServers[k]) {
-				t.Fatalf("server %q changed: in=%v out=%v\nin=%q\nout=%q", k, v, outServers[k], existing, out)
+			got, ok := outServers[k]
+			if !ok {
+				t.Fatalf("server %q dropped: in=%v\nin=%q\nout=%q", k, v, existing, out)
+			}
+			if !reflect.DeepEqual(v, got) {
+				t.Fatalf("server %q changed: in=%v out=%v\nin=%q\nout=%q", k, v, got, existing, out)
 			}
 		}
 	})

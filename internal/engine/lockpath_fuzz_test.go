@@ -14,6 +14,9 @@ func FuzzContainedPath(f *testing.F) {
 	f.Fuzz(func(t *testing.T, rel string) {
 		got, err := containedPath(root, rel)
 		if err != nil {
+			if rel == "a/b" || rel == "x" {
+				t.Fatalf("containedPath refused a must-succeed seed %q: %v", rel, err)
+			}
 			return
 		}
 		got = filepath.Clean(got)

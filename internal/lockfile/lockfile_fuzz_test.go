@@ -54,7 +54,10 @@ func FuzzLockfileLoad(f *testing.F) {
 			if err := l.Save(out); err != nil {
 				t.Fatal(err)
 			}
-			back, _ := os.ReadFile(Path(out))
+			back, err := os.ReadFile(Path(out))
+			if err != nil {
+				t.Fatal(err)
+			}
 			if string(back) != string(seed) {
 				t.Fatalf("save round trip differs:\n%s\nvs\n%s", back, seed)
 			}
