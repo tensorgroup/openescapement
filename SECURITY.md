@@ -20,8 +20,9 @@ The primary threat is **compromise of the policy-distribution path** — an atta
 ## Release integrity
 
 - **Binary releases are signed**: cosign keyless signatures (sigstore bundles) plus SLSA build-level-3 provenance on every artifact. See [VERIFYING.md](VERIFYING.md) for verification commands.
-- **Binaries are reproducible**: CI builds every binary twice on separate runners and publishes only when the hashes match. The signed `binaries.txt` lists them, and `tools/reproduce.sh` rebuilds a release for comparison.
-- **Dependencies are scanned**: CI runs a `govulncheck` gate on every change and a weekly fuzz job.
+- **Binaries are reproducible**: every release is built three times: two clean rebuilds on separate runners, and the release build. The release is published only when all three give the same hashes. The signed `binaries.txt` lists them, and `tools/reproduce.sh` rebuilds a release for comparison.
+- **Dependencies are scanned**: CI runs a `govulncheck` gate on every change and every week.
+- **Parsers are fuzzed**: a separate weekly job runs the fuzz targets over the parsers and path checks that read untrusted input.
 
 ## Known limitations (v0.1)
 

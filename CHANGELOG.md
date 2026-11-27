@@ -297,8 +297,10 @@ tagged releases begin.
 ### Changed
 - Release archives now carry fixed file times, so a rebuild gives the same bytes.
 - The Homebrew cask is published only after the release is verified.
-- The GitHub Action installs a cosign-verified release. It warns when it falls back to
-  the latest release because its own ref is not a version tag.
+- The GitHub Action installs a cosign-verified release. It runs on Linux and macOS
+  runners only.
+- The action's `version` input must be a release tag. With no `version`, an action ref
+  that is a SHA or a branch installs the latest release and prints a warning.
 - The whole-file occupied gate and orphan pass now cover every `KindFile`
   artifact, `GOVERNANCE.md` included: a repo that already has its own
   `GOVERNANCE.md` is reported `occupied` and is no longer overwritten silently
@@ -426,15 +428,20 @@ tagged releases begin.
   hash-equal short-circuit), the same as `GOVERNANCE.md` already was.
 
 ### Fixed
-- `.mcp.json` entries you own keep exact numbers. A `null` value and trailing data after
-  the JSON document are handled instead of being rewritten or dropped.
+- `.mcp.json`: number literals in entries you do not own are kept as written. Before,
+  they went through float64, so large integers were rounded. `esc status` reads the same
+  literals, so a value such as `1e400` no longer fails status after a sync. A `null` file
+  now merges where before it crashed. Trailing data after the JSON document is refused.
 - A rule body that contains a block marker (`<!-- escapement:begin ` or
   `<!-- escapement:end -->`) is now refused at plan time with a pack-defect error (exit 4).
   Before, sync wrote a managed block that no later run could read back.
-- A block placeholder (`<!-- escapement:block -->`) must be alone on its line and outside
-  YAML frontmatter. The whole line is replaced by the block, so a placeholder at the end of
-  a file with no newline no longer corrupts the file. A file whose only placeholders are
-  mid-line or in frontmatter is refused with a config error (exit 2). `esc status` and
+- A block placeholder (`<!-- escapement:block -->`) must be alone on its line, start in
+  column 0, and sit outside YAML frontmatter. The whole line is replaced by the block, so a
+  placeholder at the end of a file with no newline no longer corrupts the file. A file
+  whose only placeholders are mid-line, indented, or in frontmatter is refused with a
+  config error (exit 2). An indented placeholder is refused because an unindented block in
+  its place would change a list or code block. `esc init` uses the same check: for such a
+  file it says to move the placeholder to its own line and does not promise an insert. `esc status` and
   `esc diff` also exit 2 on such a file. A file that already holds a block ignores
   placeholder text, as before.
 - CRLF instruction files: leading YAML frontmatter with CRLF line endings is
