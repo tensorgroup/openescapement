@@ -100,8 +100,8 @@ func TestPublishSuccessPostsEnvelope(t *testing.T) {
 	if env.Schema != EnvelopeSchema {
 		t.Errorf("Schema = %d, want %d", env.Schema, EnvelopeSchema)
 	}
-	if env.ConfigPath != ".escapement/config.yaml" {
-		t.Errorf("ConfigPath = %q, want %q", env.ConfigPath, ".escapement/config.yaml")
+	if env.ConfigPath != ".escapement/config.json" {
+		t.Errorf("ConfigPath = %q, want %q", env.ConfigPath, ".escapement/config.json")
 	}
 	if env.Report == nil || len(env.Report.Findings) != len(rep.Findings) {
 		t.Errorf("Report findings did not survive the envelope: %+v", env.Report)

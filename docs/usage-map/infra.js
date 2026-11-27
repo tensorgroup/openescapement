@@ -103,9 +103,9 @@ window.USAGE_MAP_INFRA = {
       id: 'repo', title: 'Governed repo', subtitle: 'Where the policy lands · .escapement/', tone: 'repo',
       x: 1560, y: 320, w: 700, h: 840, cols: 2, nodeGap: 12,
       desc: 'A repo that pins one or more packs. esc owns only its managed blocks and files; everything else belongs to the team and survives every sync as a local amendment.',
-      files: ['examples/governed-service/.escapement/config.yaml'],
+      files: ['examples/governed-service/.escapement/config.json'],
       nodes: [
-        { id: 'gr-config', title: 'config.yaml', sub: '.escapement/config.yaml',
+        { id: 'gr-config', title: 'config.json', sub: '.escapement/config.json',
           facts: ['packs: source, ref, trust', 'allowed_signers_file, targets', 'allow_custom_target_files, report_amendments'], files: ['internal/config/config.go'] },
         { id: 'gr-blocks', title: 'Managed blocks', sub: 'CLAUDE.md · AGENTS.md · GEMINI.md',
           facts: ['Inserted at the top, after frontmatter and an H1', 'A hand-edited block is skipped by sync until --force'] },
@@ -310,7 +310,7 @@ window.USAGE_MAP_INFRA = {
       desc: 'Onboarding writes a config and nothing else until a human says yes. The README has a prompt an agent can run.',
       steps: [
         { node: 'p-agent', text: 'Optionally paste the README\'s setup prompt into your agent. It reads the existing instruction files and lists what a pack would overlap with.' },
-        { node: 'cmd:init', text: 'init scans for existing instruction files and writes .escapement/config.yaml. On a terminal it offers once to place the block marker; --yes declines and writes nothing else.', command: 'esc init' },
+        { node: 'cmd:init', text: 'init scans for existing instruction files and writes .escapement/config.json. On a terminal it offers once to place the block marker; --yes declines and writes nothing else.', command: 'esc init' },
         { node: 'gr-config', text: 'Point packs at the pack repo: a git source, a ref, and a trusted signer in allowed_signers. A local path needs trust: unsigned.' },
         { node: 'cmd:render', text: 'Preview what will land, without writing.', command: 'esc render --stdout' },
         { node: 'cmd:sync', text: 'Write the policy, then commit .escapement/, the rendered files and the lockfile on a branch.', command: 'esc sync' },
@@ -321,7 +321,7 @@ window.USAGE_MAP_INFRA = {
       desc: 'One sync, step by step through the pipeline. Nothing is written after a verification or constraint failure.',
       steps: [
         { node: 'cmd:sync', text: 'The developer runs sync.', command: 'esc sync' },
-        { node: 'gr-config', text: 'esc reads the pinned packs from config.yaml.' },
+        { node: 'gr-config', text: 'esc reads the pinned packs from config.json.' },
         { node: 's-fetch', text: 'It fetches each pinned ref with the system git, into the pack cache.' },
         { node: 's-verify', text: 'It verifies the tag signature. A bad signature or a moved tag stops here with exit 3.' },
         { node: 's-parse', text: 'It loads pack.yaml, the rule fragments, skills, catalog and constraints.' },

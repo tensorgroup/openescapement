@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/tensorgroup/openescapement/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,12 +17,7 @@ func hostileGoverned(t *testing.T, packDir string) string {
 	t.Helper()
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
-		".escapement/config.yaml": `schema: 1
-packs:
-  - source: ` + packDir + `
-    ref: ""
-    trust: unsigned
-`,
+		".escapement/config.json": testConfig(t, config.Config{Packs: unsignedPacks("", packDir)}),
 	})
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 	return root
@@ -101,12 +97,7 @@ func TestOptionShapedRefRejected(t *testing.T) {
 	repo := newPackRepo(t, "1.0.0")
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
-		".escapement/config.yaml": `schema: 1
-packs:
-  - source: file://` + repo + `//org
-    ref: "--upload-pack=/tmp/evil"
-    trust: unsigned
-`,
+		".escapement/config.json": testConfig(t, config.Config{Packs: unsignedPacks("--upload-pack=/tmp/evil", "file://"+repo+"//org")}),
 	})
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 	code, out := run(t, root, "sync")

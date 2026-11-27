@@ -5,7 +5,7 @@ branding:
   color: green
 inputs:
   working-directory:
-    description: Directory containing .escapement/config.yaml
+    description: Directory containing .escapement/config.json
     required: false
     default: "."
   version:

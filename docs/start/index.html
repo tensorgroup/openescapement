@@ -456,7 +456,7 @@ h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.01em; }
     { title: 'Get the example', cmd: 'git clone https://github.com/tensorgroup/openescapement\ncd openescapement/examples/governed-service',
       out: ['$ git clone https://github.com/tensorgroup/openescapement', "Cloning into 'openescapement'...", '$ cd openescapement/examples/governed-service'],
       hasPrompts: true, code: 0, cwd: '~',
-      meaning: 'The example has its own <code>.escapement/config.yaml</code>. It points at <code>examples/packs/acme-org</code>, a pack for a fictional company.' },
+      meaning: 'The example has its own <code>.escapement/config.json</code>. It points at <code>examples/packs/acme-org</code>, a pack for a fictional company.' },
     { title: 'Sync the pack', cmd: 'go run ../../cmd/esc sync', out: SYNC_OK, code: 0,
       meaning: '<b>esc wrote seven artifacts.</b> Each instruction file got a managed block. esc also wrote <code>GOVERNANCE.md</code>, an MCP server entry, a skill, and a rule file.' },
     { title: 'Check for drift', cmd: 'go run ../../cmd/esc status --check', out: statusLines(0, false), code: 0,
@@ -554,7 +554,7 @@ h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.01em; }
 
   // ── cheat sheet ──
   const CHEAT = [
-    ['Start governing a repo', 'esc init', 'Initialized <repo>/.escapement/config.yaml, then the files it found. It writes no policy.'],
+    ['Start governing a repo', 'esc init', 'Initialized <repo>/.escapement/config.json, then the files it found. It writes no policy.'],
     ['See the rules before they land', 'esc render --stdout', 'The Markdown each file will get. Skills and MCP entries are not shown.'],
     ['Write the rules into the repo', 'esc sync', 'Synced 1 pack(s), 7 artifact(s) applied, 0 skipped:'],
     ['Check for drift (CI)', 'esc status --check', 'All policy artifacts in sync. and exit 0, or Drift detected. and exit 1'],

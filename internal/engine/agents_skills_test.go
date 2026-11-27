@@ -33,7 +33,7 @@ func writeSkillPack(t *testing.T, name string, skillFiles map[string]string) str
 
 func skillCfg(pd string, targetsList ...string) *config.Config {
 	return &config.Config{
-		Schema:  1, // config.Load rejects schema 0
+		Schema:  config.Schema, // config.Load rejects schema 0
 		Packs:   []config.PackRef{{Source: pd, Ref: "", Trust: "unsigned"}},
 		Targets: targetsList,
 	}

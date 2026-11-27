@@ -398,15 +398,25 @@ func TestInitExplainsAllSixDetectedTargets(t *testing.T) {
 }
 
 func TestConfigTemplateTargets(t *testing.T) {
-	with := configTemplate([]string{"claude", "mcp"})
-	if !strings.Contains(with, "targets:\n  - claude\n  - mcp\n") {
+	enc := func(targets []string) string {
+		b, err := configTemplate(targets).Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	with := enc([]string{"claude", "mcp"})
+	if !strings.Contains(with, "\"targets\": [\n    \"claude\",\n    \"mcp\"\n  ]") {
 		t.Errorf("targets not rendered:\n%s", with)
 	}
-	without := configTemplate(nil)
-	if strings.Contains(without, "targets:") {
+	if !strings.Contains(with, "\"notes\": \"targets lists what esc init found in this repo. Remove an entry to stop managing that target.\"") {
+		t.Errorf("notes missing when targets are present:\n%s", with)
+	}
+	without := enc(nil)
+	if strings.Contains(without, "targets") || strings.Contains(without, "notes") {
 		t.Errorf("empty targets must be omitted entirely:\n%s", without)
 	}
-	if !strings.Contains(without, "schema: 1") {
+	if !strings.Contains(without, "\"schema\": 2") || !strings.Contains(without, "\"packs\": []") {
 		t.Errorf("base template lost:\n%s", without)
 	}
 }

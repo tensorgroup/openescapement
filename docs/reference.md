@@ -106,8 +106,8 @@ escapement owns and never overwrites a local amendment.
 If a pack manifest declares `reporting: { amendments: metrics, endpoint:
 https://... }` (or `amendments: content`), a repo publishes local amendments
 to that endpoint at that level on every `esc sync` and `esc status`; a
-repo's own `.escapement/config.yaml` can lower the level via
-`report_amendments: metrics` or `off`, but never raise it above what the
+repo's own `.escapement/config.json` can lower the level via
+`"report_amendments": "metrics"` or `"off"`, but never raise it above what the
 pack declared. With no `reporting` block, or a `reporting` block with no
 `endpoint`, nothing is ever sent anywhere. This governs only what leaves the
 repo: your own `esc status` always shows your amendments in full, including
@@ -229,11 +229,12 @@ or file is an error and sync refuses. If an org and a team need to co-write
 one file, put the fragments in the same pack.
 
 A custom target renders only if its file is listed in the repo's
-`.escapement/config.yaml`:
+`.escapement/config.json`:
 
-```yaml
-allow_custom_target_files:
-  - .github/copilot-instructions.md
+```json
+{
+  "allow_custom_target_files": [".github/copilot-instructions.md"]
+}
 ```
 
 Pinning a pack grants it write access to a known, fixed set of files. Custom
@@ -248,12 +249,19 @@ Recommended layout: an org base pack plus team packs, each able to contribute
 its own custom targets, with the repo acknowledging every file it wants
 written:
 
-```yaml
-packs:
-  - {source: git@github.com:acme/esc-org-base, ref: v2.1.0}      # org floor
-  - {source: git@github.com:acme-payments/esc-team, ref: v0.3.0} # team additions
-targets: []                                                       # optional filter
-allow_custom_target_files:
-  - .github/copilot-instructions.md                               # org base's target
-  - PAYMENTS-AGENTS.md                                            # team's target
+```json
+{
+  "schema": 2,
+  "packs": [
+    { "source": "git@github.com:acme/esc-org-base", "ref": "v2.1.0" },
+    { "source": "git@github.com:acme-payments/esc-team", "ref": "v0.3.0" }
+  ],
+  "allow_custom_target_files": [
+    ".github/copilot-instructions.md",
+    "PAYMENTS-AGENTS.md"
+  ]
+}
 ```
+
+The first pack is the org floor and the second adds team targets. The two allowed files are
+the org base's target and the team's target. A `targets` list is an optional filter.

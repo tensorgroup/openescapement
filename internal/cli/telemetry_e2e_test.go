@@ -217,7 +217,7 @@ func TestTelemetryE2EContentThenClamp(t *testing.T) {
 // frontmatter so it targets every recognized target file, matching
 // packRepoFiles' rules/secrets.md) declaring reporting.amendments: metrics
 // and endpoint. name must be distinct across packs used together in one
-// governed repo's config.yaml, since two packs sharing a name is untested
+// governed repo's config.json, since two packs sharing a name is untested
 // territory this suite has no reason to exercise.
 func newReportingPackRepo(t *testing.T, name, endpoint string) string {
 	t.Helper()
@@ -247,7 +247,7 @@ reporting:
 }
 
 // TestTelemetryE2ETwoPacksTwoEndpoints proves fan-out: a governed repo whose
-// config.yaml pins two packs, each declaring its OWN distinct reporting
+// config.json pins two packs, each declaring its OWN distinct reporting
 // endpoint, and one `esc sync` must deliver the envelope to both portals.
 // distinctEndpoints (internal/publisher/publisher.go) already builds one
 // outbox entry per distinct endpoint across all packs; this is that
@@ -263,15 +263,7 @@ func TestTelemetryE2ETwoPacksTwoEndpoints(t *testing.T) {
 
 	repo := t.TempDir()
 	writeFiles(t, repo, map[string]string{
-		".escapement/config.yaml": `schema: 1
-packs:
-  - source: file://` + packA + `//org
-    ref: v1.0.0
-    trust: unsigned
-  - source: file://` + packB + `//org
-    ref: v1.0.0
-    trust: unsigned
-`,
+		".escapement/config.json": testConfig(t, config.Config{Packs: unsignedPacks("v1.0.0", "file://"+packA+"//org", "file://"+packB+"//org")}),
 	})
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 	t.Setenv("ESC_PORTAL_TOKEN", token)

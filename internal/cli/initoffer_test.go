@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/tensorgroup/openescapement/internal/config"
 	"io"
 	"os"
 	"path/filepath"
@@ -462,7 +463,7 @@ func TestFileIsCleanIgnoresUnrelatedUntrackedFiles(t *testing.T) {
 	writeFiles(t, root, map[string]string{"CLAUDE.md": "rules\n"})
 	initGitRepo(t, root)
 	commitAll(t, root, "init")
-	writeFiles(t, root, map[string]string{".escapement/config.yaml": "schema: 1\npacks: []\n"})
+	writeFiles(t, root, map[string]string{".escapement/config.json": testConfig(t, config.Config{})})
 	clean, err := fileIsClean(context.Background(), root, "CLAUDE.md")
 	if err != nil {
 		t.Fatal(err)
@@ -634,7 +635,7 @@ func TestInitExitsZeroWhenGitCheckFailsButConfigWritten(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("init must exit 0 when only the git check fails, got %d:\n%s", code, out)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".escapement", "config.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".escapement", "config.json")); err != nil {
 		t.Errorf("config scaffolding should still have succeeded: %v", err)
 	}
 	if !strings.Contains(out, "could not check git status") {
@@ -961,12 +962,7 @@ func TestInitOfferPlacementThenSyncFillsIt(t *testing.T) {
 	// esc init scaffolds an empty-packs config; point it at a real pack repo
 	// before syncing, same as newGoverned does for other end-to-end tests.
 	writeFiles(t, root, map[string]string{
-		".escapement/config.yaml": `schema: 1
-packs:
-  - source: file://` + repo + `//org
-    ref: v1.0.0
-    trust: unsigned
-`,
+		".escapement/config.json": testConfig(t, config.Config{Packs: unsignedPacks("v1.0.0", "file://"+repo+"//org")}),
 	})
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 

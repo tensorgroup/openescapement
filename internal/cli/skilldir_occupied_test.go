@@ -13,7 +13,7 @@ func setupOccupied(t *testing.T) string {
 	src := writeLocalPack(t, root, "policy", "acme",
 		"skills:\n  - path: skills/brainstorming\n    name: brainstorming\n")
 	writeFiles(t, root, map[string]string{
-		".escapement/config.yaml":               localConfig(src),
+		".escapement/config.json":               localConfig(src),
 		".claude/skills/brainstorming/SKILL.md": "the user's own hand-installed copy\n",
 	})
 	return root
@@ -72,7 +72,7 @@ func TestSyncAdoptsIdenticalDirAtTarget(t *testing.T) {
 	src := writeLocalPack(t, root, "policy", "acme",
 		"skills:\n  - path: skills/brainstorming\n    name: brainstorming\n")
 	writeFiles(t, root, map[string]string{
-		".escapement/config.yaml": localConfig(src),
+		".escapement/config.json": localConfig(src),
 		// Byte-identical to writeLocalPack's own skill fixture content.
 		".claude/skills/brainstorming/SKILL.md": "---\nname: brainstorming\n---\n\nUpstream method.\n",
 	})

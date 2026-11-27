@@ -1,61 +1,97 @@
-// Package config loads and saves the governed repo's .escapement/config.yaml.
+// Package config loads and saves the governed repo's .escapement/config.json.
 package config
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 
-	"gopkg.in/yaml.v3"
+	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/strictjson"
 )
 
 const Dir = ".escapement"
-const fileName = "config.yaml"
+const fileName = "config.json"
 
-// PackRef is one pack source pin in config.yaml.
+// Schema is the only config.json schema this esc reads.
+const Schema = 2
+
+// PackRef is one pack source pin in config.json.
 type PackRef struct {
-	Source string `yaml:"source"`
-	Ref    string `yaml:"ref"`
-	Trust  string `yaml:"trust,omitempty"` // "" (signed, default) | "unsigned"
+	Source string `json:"source"`
+	Ref    string `json:"ref"`
+	Trust  string `json:"trust,omitempty"` // "" (signed, default) | "unsigned"
 }
 
 type Config struct {
-	Schema                 int       `yaml:"schema"`
-	Packs                  []PackRef `yaml:"packs"`
-	AllowedSignersFile     string    `yaml:"allowed_signers_file,omitempty"`
-	Targets                []string  `yaml:"targets,omitempty"`                   // empty = all targets
-	AllowCustomTargetFiles []string  `yaml:"allow_custom_target_files,omitempty"` // acknowledged custom-target files (§2.3)
-	ReportAmendments       string    `yaml:"report_amendments,omitempty"`         // "metrics" | "off"; may only clamp down
+	Schema                 int       `json:"schema"`
+	Notes                  string    `json:"notes,omitempty"` // free text; esc never interprets it
+	Packs                  []PackRef `json:"packs"`
+	AllowedSignersFile     string    `json:"allowed_signers_file,omitempty"`
+	Targets                []string  `json:"targets,omitempty"`                   // empty = all targets
+	AllowCustomTargetFiles []string  `json:"allow_custom_target_files,omitempty"` // acknowledged custom-target files (§2.3)
+	ReportAmendments       string    `json:"report_amendments,omitempty"`         // "metrics" | "off"; may only clamp down
 }
 
 func Path(root string) string { return filepath.Join(root, Dir, fileName) }
 
-// Load reads .escapement/config.yaml under root.
+// EnsureDir creates the .escapement directory under root. A symlink at that
+// path is refused with a plain error (a containment refusal): the atomic
+// writers check only the final path element, so the directory is checked here.
+func EnsureDir(root string) error {
+	dir := filepath.Join(root, Dir)
+	fi, err := os.Lstat(dir)
+	switch {
+	case err == nil:
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to write under %s: it is a symlink", dir)
+		}
+		if !fi.IsDir() {
+			return fmt.Errorf("%s is not a directory", dir)
+		}
+		return nil
+	case os.IsNotExist(err):
+		return os.MkdirAll(dir, 0o755)
+	default:
+		return err
+	}
+}
+
+// Load reads .escapement/config.json under root. A missing file is a plain
+// error; a file that exists but fails to decode or validate wraps
+// esc.ErrConfig.
 func Load(root string) (*Config, error) {
 	raw, err := os.ReadFile(Path(root))
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w (run `esc init`?)", Path(root), err)
 	}
 	var c Config
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	dec.KnownFields(true)
-	if err := dec.Decode(&c); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", Path(root), err)
+	if err := strictjson.Decode(raw, &c, strictjson.Options{}); err != nil {
+		return nil, fmt.Errorf("%w: %s: %v", esc.ErrConfig, Path(root), err)
 	}
-	if c.Schema != 1 {
-		return nil, fmt.Errorf("%s: unsupported schema %d (want 1)", Path(root), c.Schema)
+	if c.Schema != Schema {
+		return nil, fmt.Errorf("%w: %s: unsupported schema %d (want %d)", esc.ErrConfig, Path(root), c.Schema, Schema)
 	}
 	return &c, nil
 }
 
+// Encode renders the config in esc's canonical JSON form. A nil Packs is
+// written as an empty list.
+func (c *Config) Encode() ([]byte, error) {
+	cp := *c
+	if cp.Packs == nil {
+		cp.Packs = []PackRef{}
+	}
+	return strictjson.Encode(&cp)
+}
+
 func (c *Config) Save(root string) error {
-	out, err := yaml.Marshal(c)
+	out, err := c.Encode()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(root, Dir), 0o755); err != nil {
+	if err := EnsureDir(root); err != nil {
 		return err
 	}
-	return os.WriteFile(Path(root), out, 0o644)
+	return esc.WriteFileAtomic(Path(root), out, 0o644)
 }

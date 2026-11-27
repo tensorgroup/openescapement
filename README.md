@@ -162,7 +162,7 @@ not on your `PATH`. Check the install with `esc version`.
 
 ```mermaid
 flowchart LR
-  a["esc init"] --> b["edit<br/>.escapement/config.yaml"] --> c["esc render --stdout"] --> d["esc sync"] --> e["esc status --check"] --> f["commit + CI"]
+  a["esc init"] --> b["edit<br/>.escapement/config.json"] --> c["esc render --stdout"] --> d["esc sync"] --> e["esc status --check"] --> f["commit + CI"]
 ```
 
 **1. Make the config.** Run this at the root of the repo.
@@ -174,7 +174,7 @@ esc init
 You see (in a repo that already has a `CLAUDE.md`):
 
 ```text
-Initialized /path/to/your-repo/.escapement/config.yaml
+Initialized /path/to/your-repo/.escapement/config.json
 
 Found CLAUDE.md (3 lines).
 
@@ -187,29 +187,40 @@ The first line shows the absolute path of the config. On a terminal, `esc init` 
 one question: `Place the marker now? [y/N]`. Press Enter to keep the default: the block goes
 below the file's title, and nothing is written now.
 
-`esc init` creates `.escapement/config.yaml`, `.escapement/allowed_signers`, and
+`esc init` creates `.escapement/config.json`, `.escapement/allowed_signers`, and
 `.escapement/.gitignore`. It never writes policy into your files. It lists only the
 instruction files it found as targets. Details:
 [docs/reference.md](docs/reference.md#adding-esc-to-a-repo-that-already-has-instruction-files).
 
-**2. Point the config at a pack.** Edit `packs` in `.escapement/config.yaml`. Keep the
+**2. Point the config at a pack.** Edit `packs` in `.escapement/config.json`. Keep the
 `targets` list that `esc init` wrote: it names the targets it found. This example repo has only
 `CLAUDE.md`, which finds the `claude` and `rules` targets:
 
-```yaml
-schema: 1
-packs:
-  - source: github.com/your-org/policy-packs//org   # a git repo and a path in it
-    ref: v1.0.0                                     # a signed tag
-allowed_signers_file: .escapement/allowed_signers  # who may sign the tag
-targets:
-  - claude
-  - rules
+```json
+{
+  "schema": 2,
+  "packs": [
+    {
+      "source": "github.com/your-org/policy-packs//org",
+      "ref": "v1.0.0"
+    }
+  ],
+  "allowed_signers_file": ".escapement/allowed_signers",
+  "targets": ["claude", "rules"]
+}
 ```
 
+What each field means:
+
+- `schema`: the config format. It is `2`.
+- `packs`: the packs to sync. `source` is a git repo and a path in it. `ref` is a signed tag.
+- `allowed_signers_file`: the file that lists who may sign the tag.
+- `targets`: the targets esc manages. Leave it out to manage all of them.
+- `notes`: free text for your team. esc never reads it.
+
 No pack yet? Copy [`examples/packs/acme-org`](examples/packs/acme-org) into a repo of your
-own and remove its fictional rules first. A local directory needs `trust: unsigned` and an
-empty `ref`, as in [`examples/governed-service`](examples/governed-service/.escapement/config.yaml).
+own and remove its fictional rules first. A local directory needs `"trust": "unsigned"` and an
+empty `ref`, as in [`examples/governed-service`](examples/governed-service/.escapement/config.json).
 
 **Add the signer's key.** Put the SSH public key of the person who signs the pack's tags into
 `.escapement/allowed_signers`, one line: `<principal> <key-type> <public-key>` (the file
@@ -274,7 +285,7 @@ the esc source checkout, if I have one, is at <path or "none">.
    a local amendment, so nothing of mine is lost; what I need from you is the list of
    subjects both will speak to, and a recommendation for each: keep mine, let the
    pack's rule stand, or take it to the pack as a PR.
-2. Run `esc init --yes`. It scaffolds `.escapement/config.yaml`, pre-fills `targets`
+2. Run `esc init --yes`. It scaffolds `.escapement/config.json`, pre-fills `targets`
    with the files it detected, and adds a signer-file template and a `.gitignore`
    under `.escapement/`. It writes nothing outside `.escapement/`. If CLAUDE.md imports
    AGENTS.md, set `targets` to `agents` plus `skills` and `mcp`, so the block lands
@@ -284,8 +295,8 @@ the esc source checkout, if I have one, is at <path or "none">.
    checkout (or `git clone https://github.com/tensorgroup/openescapement`) into a pack
    repo of my own next to this one, strip it to my rules before the first sync (its
    rules, paved paths, skill, and MCP entry belong to a fictional org), and point at
-   it as a local path with `trust: unsigned` and no ref, as
-   `examples/governed-service/.escapement/config.yaml` does.
+   it as a local path with `"trust": "unsigned"` and no ref, as
+   `examples/governed-service/.escapement/config.json` does.
 4. Run `esc render --stdout` and show me what will land before it lands. Then
    `esc sync`, then `esc status --check`, and show me both outputs.
 5. Add the GitHub Action from the README once the pack is a git source; it installs
@@ -307,7 +318,7 @@ matching prompt for a brand-new project; see
 
 | I want to… | Run | You see |
 |---|---|---|
-| Start governing a repo | `esc init` | `Initialized <repo>/.escapement/config.yaml` and the files it found |
+| Start governing a repo | `esc init` | `Initialized <repo>/.escapement/config.json` and the files it found |
 | See the rules before they land | `esc render --stdout` | the Markdown each file will get (no skills or MCP entries) |
 | Write the rules into the repo | `esc sync` | `Synced 1 pack(s), 6 artifact(s) applied, 0 skipped:` |
 | Check for drift (CI) | `esc status --check` | `All policy artifacts in sync.` and exit 0, or `Drift detected.` and exit 1 |
@@ -463,7 +474,7 @@ flowchart LR
 `esc` writes instructions that agents execute. That makes its distribution channel a
 high-value target, so it fails closed:
 
-- **Signed packs.** esc verifies each source's signature (`git verify-tag` against an SSH `allowed_signers` trust root) before it uses a byte. An unsigned source needs an explicit, greppable `trust: unsigned` in config.
+- **Signed packs.** esc verifies each source's signature (`git verify-tag` against an SSH `allowed_signers` trust root) before it uses a byte. An unsigned source needs an explicit, greppable `"trust": "unsigned"` in config.
 - **Hash-pinned lockfile.** `.escapement/escapement.lock` records resolved commit SHAs and content hashes. A moved tag or tampered fetch fails loudly (exit 3) before any write. It also carries what sync last wrote, which is how `esc sync` recognizes a hand-edited managed region and declines to overwrite it: deleting the lockfile erases that history, so the next sync treats every artifact as never-synced and overwrites every hand-edit. Don't delete it to "reset" a repo.
 - **Explicit updates only.** Sync never jumps versions by itself. Policy changes arrive as reviewable diffs in normal PRs.
 - **No standing write path.** No daemon, no server pushing into repos. Only `esc`, run by someone with write access, changes policy files.

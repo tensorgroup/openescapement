@@ -11,7 +11,7 @@ import (
 	"github.com/tensorgroup/openescapement/internal/lockfile"
 )
 
-// retireGovernance edits root's config.yaml to select an explicit target
+// retireGovernance edits root's config.json to select an explicit target
 // list that omits governance, so the next Plan (and therefore Status) no
 // longer desires GOVERNANCE.md. This is the real-config equivalent of "the
 // pack stopped providing it" that makes GOVERNANCE.md's existing lockfile
@@ -21,16 +21,12 @@ import (
 // always in the default (empty targets:) effective set.
 func retireGovernance(t *testing.T, root string) {
 	t.Helper()
-	p := filepath.Join(root, ".escapement", "config.yaml")
+	p := filepath.Join(root, ".escapement", "config.json")
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := string(raw)
-	if !strings.HasSuffix(s, "\n") {
-		s += "\n"
-	}
-	s += "targets:\n  - claude\n  - agents\n  - gemini\n  - mcp\n  - skills\n"
+	s := withMembers(string(raw), `"targets": ["claude", "agents", "gemini", "mcp", "skills"]`)
 	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
 		t.Fatal(err)
 	}

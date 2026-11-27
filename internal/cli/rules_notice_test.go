@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/tensorgroup/openescapement/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +10,7 @@ import (
 
 // governRulePack writes a temp repo governed by a local pack with one rules
 // fragment, and returns the repo root. targetsLine, if non-empty, is appended
-// verbatim to config.yaml.
+// verbatim to config.json.
 func governRulePack(t *testing.T, fragBody, targetsLine string) string {
 	t.Helper()
 	pd := t.TempDir()
@@ -27,15 +28,15 @@ func governRulePack(t *testing.T, fragBody, targetsLine string) string {
 	if err := os.MkdirAll(filepath.Join(root, ".escapement"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := "schema: 1\npacks:\n  - source: " + pd + "\n    ref: \"\"\n    trust: unsigned\n" + targetsLine
-	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.yaml"), []byte(cfg), 0o644); err != nil {
+	cfg := withMembers(testConfig(t, config.Config{Packs: unsignedPacks("", pd)}), targetsLine)
+	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.json"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return root
 }
 
 func TestSyncPrintsRulesFilterNotice(t *testing.T) {
-	root := governRulePack(t, "---\ntargets: [rules]\n---\nbody\n", "targets:\n  - claude\n")
+	root := governRulePack(t, "---\ntargets: [rules]\n---\nbody\n", `"targets": ["claude"]`)
 	code, out := run(t, root, "sync")
 	if code != 0 {
 		t.Fatalf("sync: %d\n%s", code, out)
@@ -141,9 +142,9 @@ func TestStatusReportsOrphanRuleFile(t *testing.T) {
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync: %d\n%s", code, out)
 	}
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	cfg, _ := os.ReadFile(cfgPath)
-	if err := os.WriteFile(cfgPath, append(cfg, []byte("targets:\n  - claude\n")...), 0o644); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(withMembers(string(cfg), `"targets": ["claude"]`)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

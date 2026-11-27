@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"github.com/tensorgroup/openescapement/internal/config"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,8 +49,7 @@ func govRepo(t *testing.T, packYAML string) (root, packRepo string) {
 	}
 	root = t.TempDir()
 	os.MkdirAll(filepath.Join(root, ".escapement"), 0o755)
-	os.WriteFile(filepath.Join(root, ".escapement", "config.yaml"),
-		[]byte("schema: 1\npacks:\n  - source: file://"+packRepo+"//org\n    ref: v1.0.0\n    trust: unsigned\n"), 0o644)
+	(&config.Config{Schema: config.Schema, Packs: []config.PackRef{{Source: "file://" + packRepo + "//org", Ref: "v1.0.0", Trust: "unsigned"}}}).Save(root)
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 	if err := ApplyPlan(t, root); err != nil {
 		t.Fatalf("initial sync: %v", err)

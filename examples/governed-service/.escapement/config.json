@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "notes": "Local path for the example. A real repo points at a git source and a signed tag, for example github.com/acme/policy-packs//org at v1.0.0.",
+  "packs": [
+    {
+      "source": "../packs/acme-org",
+      "ref": "",
+      "trust": "unsigned"
+    }
+  ],
+  "allowed_signers_file": ".escapement/allowed_signers"
+}

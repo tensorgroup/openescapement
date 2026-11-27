@@ -11,6 +11,8 @@ import (
 	"sort"
 
 	"github.com/tensorgroup/openescapement/internal/config"
+	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/strictjson"
 )
 
 const fileName = "escapement.lock"
@@ -48,7 +50,7 @@ func Load(root string) (*Lock, error) {
 		return nil, err
 	}
 	var l Lock
-	if err := json.Unmarshal(raw, &l); err != nil {
+	if err := strictjson.Decode(raw, &l, strictjson.Options{AllowUnknown: true}); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", Path(root), err)
 	}
 	return &l, nil
@@ -64,10 +66,10 @@ func (l *Lock) Save(root string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(root, config.Dir), 0o755); err != nil {
+	if err := config.EnsureDir(root); err != nil {
 		return err
 	}
-	return os.WriteFile(Path(root), append(out, '\n'), 0o644)
+	return esc.WriteFileAtomic(Path(root), append(out, '\n'), 0o644)
 }
 
 // Pack returns the locked entry for a source+ref, or nil.

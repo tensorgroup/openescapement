@@ -167,7 +167,7 @@ func TestInteractiveDeclineLeavesConfig(t *testing.T) {
 	run(t, root, "sync")
 	publishV2(t, repo)
 	backdateLog(t, root)
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	before, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestNonTTYNoticeOnly(t *testing.T) {
 	run(t, root, "sync")
 	publishV2(t, repo)
 	backdateLog(t, root)
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	before, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -235,7 +235,7 @@ func TestAcceptSyncFailureRestoresConfig(t *testing.T) {
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync: %d\n%s", code, out)
 	}
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	before, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -277,7 +277,7 @@ func TestAcceptSyncFailureNoChangeSkipsRestoreMessage(t *testing.T) {
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync: %d\n%s", code, out)
 	}
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	before, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -307,7 +307,7 @@ func TestAcceptSyncFailureNoChangeSkipsRestoreMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(before) != string(after) {
-		t.Errorf("config.yaml must be untouched when bumpPins made no change:\nbefore: %q\nafter:  %q", before, after)
+		t.Errorf("config.json must be untouched when bumpPins made no change:\nbefore: %q\nafter:  %q", before, after)
 	}
 }
 
@@ -319,10 +319,11 @@ func TestBumpPinsRePinsTagOnlyAndSkipsBranches(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, ".escapement"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfgYAML := "schema: 1\npacks:\n" +
-		"  - source: github.com/acme/policy-packs//org\n    ref: v1.0.0\n" +
-		"  - source: github.com/acme/other//org\n    ref: main\n"
-	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.yaml"), []byte(cfgYAML), 0o644); err != nil {
+	cfgYAML := testConfig(t, config.Config{Packs: []config.PackRef{
+		{Source: "github.com/acme/policy-packs//org", Ref: "v1.0.0"},
+		{Source: "github.com/acme/other//org", Ref: "main"},
+	}})
+	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.json"), []byte(cfgYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -350,14 +351,14 @@ func TestBumpPinsRePinsTagOnlyAndSkipsBranches(t *testing.T) {
 }
 
 // TestBumpPinsNoStaleTagsLeavesConfigUntouched confirms the no-op path never
-// rewrites config.yaml when nothing needs re-pinning.
+// rewrites config.json when nothing needs re-pinning.
 func TestBumpPinsNoStaleTagsLeavesConfigUntouched(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".escapement"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfgYAML := "schema: 1\npacks:\n  - source: github.com/acme/policy-packs//org\n    ref: v1.0.0\n"
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgYAML := testConfig(t, config.Config{Packs: []config.PackRef{{Source: "github.com/acme/policy-packs//org", Ref: "v1.0.0"}}})
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +381,7 @@ func TestBumpPinsNoStaleTagsLeavesConfigUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(before) != string(after) {
-		t.Errorf("config.yaml rewritten with no stale tags:\nbefore: %q\nafter:  %q", before, after)
+		t.Errorf("config.json rewritten with no stale tags:\nbefore: %q\nafter:  %q", before, after)
 	}
 }
 

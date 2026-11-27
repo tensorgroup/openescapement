@@ -17,12 +17,12 @@ func TestExamplesAgentsSkillsVariant(t *testing.T) {
 	}
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 	root := filepath.Join(tmp, "governed-service")
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	cfg, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg = append(cfg, []byte("targets:\n  - claude\n  - agents\n  - gemini\n  - governance\n  - mcp\n  - skills\n  - rules\n  - agents-skills\n")...)
+	cfg = []byte(withMembers(string(cfg), `"targets": ["claude", "agents", "gemini", "governance", "mcp", "skills", "rules", "agents-skills"]`))
 	if err := os.WriteFile(cfgPath, cfg, 0o644); err != nil {
 		t.Fatal(err)
 	}

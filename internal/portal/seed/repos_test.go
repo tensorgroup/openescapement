@@ -66,8 +66,8 @@ func TestReposIdempotent(t *testing.T) {
 	if err != nil || p1 != p2 || r1 != r2 {
 		t.Fatalf("not idempotent: %v", err)
 	}
-	cfg, err := os.ReadFile(filepath.Join(r1, ".escapement", "config.yaml"))
-	if err != nil || !strings.Contains(string(cfg), "trust: unsigned") {
+	cfg, err := os.ReadFile(filepath.Join(r1, ".escapement", "config.json"))
+	if err != nil || !strings.Contains(string(cfg), `"trust": "unsigned"`) {
 		t.Fatalf("config: %s err=%v", cfg, err)
 	}
 	for _, name := range []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md"} {

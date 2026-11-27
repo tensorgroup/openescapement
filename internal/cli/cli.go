@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/tensorgroup/openescapement/internal/config"
@@ -33,7 +32,7 @@ var (
 const usage = `esc — deterministic governance for your AI usage
 
 Usage:
-  esc init [--yes]                Scaffold .escapement/config.yaml
+  esc init [--yes]                Scaffold .escapement/config.json
                                  --yes accepts the recommended (no-write)
                                  answer to every placement prompt
   esc sync [--force]             Fetch, verify, render, and write policy artifacts
@@ -116,33 +115,24 @@ func exitCode(err error, stderr io.Writer) int {
 	}
 }
 
-// configTemplate renders the scaffolded config.yaml. targets, when non-empty,
+// configTemplate builds the scaffolded config. targets, when non-empty,
 // pre-fills the targets list from what esc init detected already in the repo
 // (see detectExisting) so a first sync does not conjure a target file the
 // repo never had. An empty targets list is omitted entirely: empty means
 // "all targets" (config.Config.Targets), the correct default for a
-// greenfield repo, and writing an empty `targets:` key would instead mean
+// greenfield repo, and writing an empty "targets" key would instead mean
 // zero targets.
-func configTemplate(targets []string) string {
-	var b strings.Builder
-	b.WriteString(`schema: 1
-packs: []
-# Example:
-#   packs:
-#     - source: github.com/acme/policy-packs//org
-#       ref: v1.0.0
-#     - source: ../local-packs/team   # local dirs need explicit trust
-#       ref: ""
-#       trust: unsigned
-allowed_signers_file: .escapement/allowed_signers
-`)
-	if len(targets) > 0 {
-		b.WriteString("# Detected in this repo at `esc init`. Remove a line to stop managing that target.\ntargets:\n")
-		for _, t := range targets {
-			b.WriteString("  - " + t + "\n")
-		}
+func configTemplate(targets []string) *config.Config {
+	c := &config.Config{
+		Schema:             config.Schema,
+		Packs:              []config.PackRef{},
+		AllowedSignersFile: ".escapement/allowed_signers",
 	}
-	return b.String()
+	if len(targets) > 0 {
+		c.Notes = "targets lists what esc init found in this repo. Remove an entry to stop managing that target."
+		c.Targets = targets
+	}
+	return c
 }
 
 const signersTemplate = `# SSH allowed signers for pack verification (see ssh-keygen -Y).
@@ -181,10 +171,7 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 	if err != nil {
 		return exitCode(err, stderr)
 	}
-	if err := os.MkdirAll(filepath.Join(root, config.Dir), 0o755); err != nil {
-		return exitCode(err, stderr)
-	}
-	if err := os.WriteFile(cfgPath, []byte(configTemplate(detectedTargets(detected))), 0o644); err != nil {
+	if err := configTemplate(detectedTargets(detected)).Save(root); err != nil {
 		return exitCode(err, stderr)
 	}
 	signers := filepath.Join(root, config.Dir, "allowed_signers")
@@ -244,7 +231,7 @@ func checkForUpdates(ctx context.Context, root string, stderr io.Writer) {
 	}
 	if err := syncOnce(ctx, root, false, stderr, stderr); err != nil {
 		if !changed {
-			// bumpPins never touched config.yaml, so there is nothing to
+			// bumpPins never touched config.json, so there is nothing to
 			// restore — reporting a restore would be spurious.
 			fmt.Fprintf(stderr, "esc: update sync failed: %v\n", err)
 			return
@@ -286,9 +273,9 @@ func restoreFile(path string, content []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// bumpPins re-pins each stale tag pack in config.yaml to its latest tag.
+// bumpPins re-pins each stale tag pack in config.json to its latest tag.
 // Branch pins are left unchanged — a plain sync picks up the new tip. The
-// returned changed is true iff config.yaml was modified and saved, so callers
+// returned changed is true iff config.json was modified and saved, so callers
 // can tell a genuine rewrite apart from a no-op (e.g. only branch pins were
 // stale).
 func bumpPins(root string, statuses []updatecheck.PackStatus) (changed bool, err error) {
@@ -649,7 +636,7 @@ func cmdStatus(ctx context.Context, root string, args []string, stdout, stderr i
 				what = "including content"
 			}
 			fmt.Fprintf(stdout, "\nLocal amendments will be reported upstream once a publisher is configured, %s.\n", what)
-			fmt.Fprintln(stdout, "(pack policy; set report_amendments: metrics or off in .escapement.yaml to withhold)")
+			fmt.Fprintln(stdout, `(pack policy; set "report_amendments" to "metrics" or "off" in .escapement/config.json to withhold)`)
 		}
 		// After all stdout output above, exactly like the *asJSON branch:
 		// build the same Report shape writeJSONReport would have (via the

@@ -45,7 +45,7 @@ func TestDemoPublishSyncLoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 3. Re-pin demo repo to v1.3.0 and sync (the on-screen pitch step).
-	cfgPath := filepath.Join(demoRepo, ".escapement", "config.yaml")
+	cfgPath := filepath.Join(demoRepo, ".escapement", "config.json")
 	cfg, _ := os.ReadFile(cfgPath)
 	if err := os.WriteFile(cfgPath,
 		[]byte(strings.ReplaceAll(string(cfg), "v1.2.0", "v1.3.0")), 0o644); err != nil {

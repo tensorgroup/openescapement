@@ -1,6 +1,9 @@
 package lockfile
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,6 +49,11 @@ func FuzzLockfileLoad(f *testing.F) {
 		root := t.TempDir()
 		writeLockBytes(t, root, in)
 		l, err := Load(root)
+		if err == nil && l != nil {
+			if dup, ok := findDuplicateKey(in); ok {
+				t.Fatalf("Load accepted a duplicate key %q in %q", dup, in)
+			}
+		}
 		if string(in) == string(seed) {
 			if err != nil || l == nil {
 				t.Fatalf("must-succeed seed failed to load: %v", err)
@@ -63,4 +71,52 @@ func FuzzLockfileLoad(f *testing.F) {
 			}
 		}
 	})
+}
+
+// findDuplicateKey reports an object key repeated within one object, at any
+// depth, in a document that parsed as JSON.
+func findDuplicateKey(in []byte) (string, bool) {
+	dec := json.NewDecoder(bytes.NewReader(in))
+	type frame struct {
+		obj    bool
+		keys   map[string]bool
+		expect bool // next string token is a key
+	}
+	var stack []*frame
+	valueDone := func() {
+		if n := len(stack); n > 0 && stack[n-1].obj {
+			stack[n-1].expect = true
+		}
+	}
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF || err != nil {
+			return "", false
+		}
+		switch v := tok.(type) {
+		case json.Delim:
+			switch v {
+			case '{':
+				stack = append(stack, &frame{obj: true, keys: map[string]bool{}, expect: true})
+			case '[':
+				stack = append(stack, &frame{})
+			default:
+				stack = stack[:len(stack)-1]
+				valueDone()
+			}
+		case string:
+			if n := len(stack); n > 0 && stack[n-1].obj && stack[n-1].expect {
+				f := stack[n-1]
+				if f.keys[v] {
+					return v, true
+				}
+				f.keys[v] = true
+				f.expect = false
+				continue
+			}
+			valueDone()
+		default:
+			valueDone()
+		}
+	}
 }

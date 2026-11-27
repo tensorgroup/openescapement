@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/tensorgroup/openescapement/internal/config"
 )
 
 // Repos materializes, if absent, two on-disk git repos for `esc serve
@@ -14,7 +16,7 @@ import (
 //     internal/portal/publish's Manager expects (git repo root == pack
 //     root), tagged v1.1.0 (2 rules) then v1.2.0 (3 rules), so the packs
 //     page has real version history to show.
-//   - dataDir/demo-repo — a governed repo whose .escapement/config.yaml
+//   - dataDir/demo-repo — a governed repo whose .escapement/config.json
 //     points at the pack repo via file://, pinned to v1.2.0, trust:
 //     unsigned. Running `esc sync` there is the other half of the portal
 //     pitch: publish a rule change through the portal, then watch it land
@@ -171,17 +173,16 @@ func gitDemo(dir string, args ...string) (string, error) {
 
 // buildDemoRepo writes a governed repo at dir whose config points at
 // packDir over file://, pinned to v1.2.0, trust: unsigned — matching the
-// config YAML shape internal/cli's tests use for local pack sources.
+// config shape internal/cli's tests use for local pack sources.
 func buildDemoRepo(dir, packDir string) error {
 	if err := os.MkdirAll(filepath.Join(dir, ".escapement"), 0o755); err != nil {
 		return err
 	}
-	cfg := "schema: 1\n" +
-		"packs:\n" +
-		"  - source: file://" + packDir + "\n" +
-		"    ref: v1.2.0\n" +
-		"    trust: unsigned\n"
-	if err := os.WriteFile(filepath.Join(dir, ".escapement", "config.yaml"), []byte(cfg), 0o644); err != nil {
+	cfg := &config.Config{
+		Schema: config.Schema,
+		Packs:  []config.PackRef{{Source: "file://" + packDir, Ref: "v1.2.0", Trust: "unsigned"}},
+	}
+	if err := cfg.Save(dir); err != nil {
 		return err
 	}
 	// Pre-existing user content, one file per target. On sync, esc appends its

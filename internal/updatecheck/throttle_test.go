@@ -56,11 +56,11 @@ func TestMaybeNotOverdue(t *testing.T) {
 
 func TestMaybeConfigLoadErrorLogged(t *testing.T) {
 	root := t.TempDir()
-	// Overdue active log, but a corrupt config.yaml: the failure must be
+	// Overdue active log, but a corrupt config.json: the failure must be
 	// visible as an error entry, not a silent return.
 	old := time.Now().UTC().Add(-8 * 24 * time.Hour)
 	appendLog(root, Entry{Time: old, Outcome: OutcomeOKCurrent, Cadence: "7d", Prompt: "none"})
-	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.yaml"), []byte("{{{not yaml"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.json"), []byte("{{{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var errbuf strings.Builder
