@@ -143,3 +143,26 @@ func TestUsesPinnedBySHA(t *testing.T) {
 		}
 	}
 }
+
+func TestVulnJobPresent(t *testing.T) {
+	files := workflowFiles(t)
+	for _, name := range []string{".github/workflows/ci.yml", ".github/workflows/release.yml"} {
+		body := files[name]
+		if !strings.Contains(body, "go -C tools run ./vulngate ..") {
+			t.Errorf("%s does not run tools/vulngate", name)
+		}
+		if !strings.Contains(body, "go -C tools test ./...") {
+			t.Errorf("%s does not test the tools module", name)
+		}
+	}
+	ci := files[".github/workflows/ci.yml"]
+	if !strings.Contains(ci, `cron: "17 6 * * 1"`) {
+		t.Error("ci.yml lacks the weekly vuln schedule")
+	}
+	if !strings.Contains(ci, "Weekly govulncheck failed") {
+		t.Error("ci.yml lacks the weekly failure issue step")
+	}
+	if _, ok := readRoot(t, "govulncheck.allow"); !ok {
+		t.Error("govulncheck.allow missing")
+	}
+}
