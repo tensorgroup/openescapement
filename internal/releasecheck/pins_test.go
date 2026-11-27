@@ -2,13 +2,12 @@ package releasecheck
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // goreleaserVersion is the one exact GoReleaser version every file must name.
@@ -178,32 +177,99 @@ func TestVulnJobPresent(t *testing.T) {
 	}
 }
 
-// TestReleaseNeedsReproduce guards the release gate: the job that publishes
-// must wait for both rebuilds and for the job that compares them.
-func TestReleaseNeedsReproduce(t *testing.T) {
-	body, ok := readRoot(t, ".github/workflows/release.yml")
+// The two release-gate checks below read YAML as text, with no YAML
+// library: phase 2 removes gopkg.in/yaml.v3, and a test import would keep
+// it in go.mod. The files they read are ours and plainly indented, so a
+// block is the lines under a key that are indented deeper than the key.
+
+// yamlLine is one significant line: its indent and its text with any
+// trailing comment removed. Blank and comment-only lines are dropped.
+type yamlLine struct {
+	indent int
+	text   string
+}
+
+func yamlLines(body string) []yamlLine {
+	var out []yamlLine
+	for _, raw := range strings.Split(body, "\n") {
+		raw = strings.TrimRight(raw, "\r")
+		trimmed := strings.TrimLeft(raw, " ")
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if i := strings.Index(trimmed, " #"); i >= 0 {
+			trimmed = trimmed[:i]
+		}
+		out = append(out, yamlLine{len(raw) - len(trimmed), strings.TrimSpace(trimmed)})
+	}
+	return out
+}
+
+// yamlBlock returns the lines under the first key line "key:" at indent,
+// up to the next line at that indent or less. ok is false when the key is
+// absent. A key line with an inline value has an empty block.
+func yamlBlock(lines []yamlLine, indent int, key string) (block []yamlLine, inline string, ok bool) {
+	for i, l := range lines {
+		if l.indent != indent || !strings.HasPrefix(l.text, key+":") {
+			continue
+		}
+		inline = strings.TrimSpace(strings.TrimPrefix(l.text, key+":"))
+		for _, m := range lines[i+1:] {
+			if m.indent <= indent {
+				break
+			}
+			block = append(block, m)
+		}
+		return block, inline, true
+	}
+	return nil, "", false
+}
+
+// yamlValues returns every inline value of key at indent within lines.
+func yamlValues(lines []yamlLine, indent int, key string) []string {
+	var out []string
+	for _, l := range lines {
+		if l.indent == indent && strings.HasPrefix(l.text, key+":") {
+			out = append(out, strings.Trim(strings.TrimSpace(strings.TrimPrefix(l.text, key+":")), `"'`))
+		}
+	}
+	return out
+}
+
+// checkReleaseNeedsReproduce returns the problems with a release workflow:
+// the goreleaser job must need reproduce and reproduce-compare, and both
+// jobs must exist.
+func checkReleaseNeedsReproduce(body string) []string {
+	var problems []string
+	jobs, _, ok := yamlBlock(yamlLines(body), 0, "jobs")
 	if !ok {
-		t.Fatal("release.yml missing")
+		return []string{"release.yml has no jobs"}
 	}
-	var wf struct {
-		Jobs map[string]struct {
-			Needs yaml.Node `yaml:"needs"`
-		} `yaml:"jobs"`
+	jobIndent := -1
+	if len(jobs) > 0 {
+		jobIndent = jobs[0].indent
 	}
-	if err := yaml.Unmarshal([]byte(body), &wf); err != nil {
-		t.Fatal(err)
-	}
-	job, ok := wf.Jobs["goreleaser"]
+	gr, _, ok := yamlBlock(jobs, jobIndent, "goreleaser")
 	if !ok {
-		t.Fatal("release.yml has no goreleaser job")
+		return []string{"release.yml has no goreleaser job"}
+	}
+	keyIndent := -1
+	if len(gr) > 0 {
+		keyIndent = gr[0].indent
 	}
 	var needs []string
-	switch job.Needs.Kind {
-	case yaml.ScalarNode:
-		needs = []string{job.Needs.Value}
-	case yaml.SequenceNode:
-		if err := job.Needs.Decode(&needs); err != nil {
-			t.Fatal(err)
+	if list, inline, ok := yamlBlock(gr, keyIndent, "needs"); ok {
+		switch {
+		case strings.HasPrefix(inline, "[") && strings.HasSuffix(inline, "]"):
+			for _, n := range strings.Split(strings.Trim(inline, "[]"), ",") {
+				needs = append(needs, strings.Trim(strings.TrimSpace(n), `"'`))
+			}
+		case inline != "":
+			needs = []string{strings.Trim(inline, `"'`)}
+		default:
+			for _, l := range list {
+				needs = append(needs, strings.Trim(strings.TrimSpace(strings.TrimPrefix(l.text, "-")), `"'`))
+			}
 		}
 	}
 	for _, want := range []string{"reproduce", "reproduce-compare"} {
@@ -214,14 +280,57 @@ func TestReleaseNeedsReproduce(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Errorf("goreleaser job needs %v, want it to include %q", needs, want)
+			problems = append(problems, fmt.Sprintf("goreleaser job needs %v, want it to include %q", needs, want))
+		}
+		if _, _, ok := yamlBlock(jobs, jobIndent, want); !ok {
+			problems = append(problems, "release.yml has no "+want+" job")
 		}
 	}
-	for _, want := range []string{"reproduce", "reproduce-compare"} {
-		if _, ok := wf.Jobs[want]; !ok {
-			t.Errorf("release.yml has no %s job", want)
+	return problems
+}
+
+// TestReleaseNeedsReproduce guards the release gate: the job that publishes
+// must wait for both rebuilds and for the job that compares them.
+func TestReleaseNeedsReproduce(t *testing.T) {
+	body, ok := readRoot(t, ".github/workflows/release.yml")
+	if !ok {
+		t.Fatal("release.yml missing")
+	}
+	for _, p := range checkReleaseNeedsReproduce(body) {
+		t.Error(p)
+	}
+}
+
+// checkDraftUntilChecked returns the problems with a GoReleaser config:
+// release.draft must be true, and every homebrew cask must set
+// skip_upload: true.
+func checkDraftUntilChecked(body string) []string {
+	var problems []string
+	lines := yamlLines(body)
+	release, _, _ := yamlBlock(lines, 0, "release")
+	if d := yamlValues(release, 2, "draft"); len(d) != 1 || d[0] != "true" {
+		problems = append(problems, fmt.Sprintf(".goreleaser.yaml: release.draft is %v, must be exactly one true", d))
+	}
+	casks, _, _ := yamlBlock(lines, 0, "homebrew_casks")
+	var items [][]yamlLine
+	for _, l := range casks {
+		if l.indent == 2 && strings.HasPrefix(l.text, "- ") {
+			items = append(items, nil)
+			l = yamlLine{4, strings.TrimSpace(strings.TrimPrefix(l.text, "- "))}
+		}
+		if len(items) > 0 {
+			items[len(items)-1] = append(items[len(items)-1], l)
 		}
 	}
+	if len(items) == 0 {
+		problems = append(problems, ".goreleaser.yaml: no homebrew_casks entry to check")
+	}
+	for i, item := range items {
+		if v := yamlValues(item, 4, "skip_upload"); len(v) != 1 || v[0] != "true" {
+			problems = append(problems, fmt.Sprintf(".goreleaser.yaml: cask %d skip_upload is %v, must be exactly one true", i, v))
+		}
+	}
+	return problems
 }
 
 // TestReleaseStaysDraftUntilChecked guards the two settings that keep
@@ -233,27 +342,50 @@ func TestReleaseStaysDraftUntilChecked(t *testing.T) {
 	if !ok {
 		t.Fatal(".goreleaser.yaml missing")
 	}
-	var cfg struct {
-		Release struct {
-			Draft *bool `yaml:"draft"`
-		} `yaml:"release"`
-		Casks []struct {
-			Name       string  `yaml:"name"`
-			SkipUpload *string `yaml:"skip_upload"`
-		} `yaml:"homebrew_casks"`
+	for _, p := range checkDraftUntilChecked(body) {
+		t.Error(p)
 	}
-	if err := yaml.Unmarshal([]byte(body), &cfg); err != nil {
-		t.Fatal(err)
+}
+
+// The text checks must still catch the edits they exist for. Each mutation
+// below changes one line of the real file and must produce a problem.
+func TestReleaseGateChecksCatchMutations(t *testing.T) {
+	gr, ok := readRoot(t, ".goreleaser.yaml")
+	if !ok {
+		t.Fatal(".goreleaser.yaml missing")
 	}
-	if cfg.Release.Draft == nil || !*cfg.Release.Draft {
-		t.Error(".goreleaser.yaml: release.draft must be true")
+	wf, ok := readRoot(t, ".github/workflows/release.yml")
+	if !ok {
+		t.Fatal("release.yml missing")
 	}
-	if len(cfg.Casks) == 0 {
-		t.Error(".goreleaser.yaml: no homebrew_casks entry to check")
-	}
-	for _, c := range cfg.Casks {
-		if c.SkipUpload == nil || *c.SkipUpload != "true" {
-			t.Errorf(".goreleaser.yaml: cask %q skip_upload must be true", c.Name)
+	mutate := func(t *testing.T, body, old, new string) string {
+		t.Helper()
+		if strings.Count(body, old) != 1 {
+			t.Fatalf("mutation anchor %q found %d times", old, strings.Count(body, old))
 		}
+		return strings.Replace(body, old, new, 1)
+	}
+	for name, body := range map[string]string{
+		"draft false":       mutate(t, gr, "  draft: true\n", "  draft: false\n"),
+		"draft missing":     mutate(t, gr, "  draft: true\n", ""),
+		"skip_upload auto":  mutate(t, gr, "    skip_upload: true\n", "    skip_upload: auto\n"),
+		"skip_upload unset": mutate(t, gr, "    skip_upload: true\n", ""),
+	} {
+		if len(checkDraftUntilChecked(body)) == 0 {
+			t.Errorf("%s: checkDraftUntilChecked found no problem", name)
+		}
+	}
+	for name, body := range map[string]string{
+		"no reproduce":         mutate(t, wf, "needs: [test, reproduce, reproduce-compare]", "needs: [test, reproduce-compare]"),
+		"no reproduce-compare": mutate(t, wf, "needs: [test, reproduce, reproduce-compare]", "needs: [test, reproduce]"),
+		"scalar needs":         mutate(t, wf, "needs: [test, reproduce, reproduce-compare]", "needs: test"),
+	} {
+		if len(checkReleaseNeedsReproduce(body)) == 0 {
+			t.Errorf("%s: checkReleaseNeedsReproduce found no problem", name)
+		}
+	}
+	block := mutate(t, wf, "needs: [test, reproduce, reproduce-compare]", "needs:\n      - test\n      - reproduce\n      - reproduce-compare")
+	if p := checkReleaseNeedsReproduce(block); len(p) != 0 {
+		t.Errorf("block-list needs: unexpected problems %v", p)
 	}
 }
