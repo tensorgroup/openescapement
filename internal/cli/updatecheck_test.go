@@ -386,3 +386,28 @@ func TestBumpPinsNoStaleTagsLeavesConfigUntouched(t *testing.T) {
 }
 
 var _ = exec.Command // keep os/exec import if unused elsewhere
+
+func TestRestoreConfigRefusesSymlink(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".escapement"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "elsewhere.json")
+	if err := os.WriteFile(target, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, config.Path(root)); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreConfig(root, []byte("{}")); err == nil {
+		t.Fatal("want a refusal for a symlinked config.json")
+	}
+	if b, _ := os.ReadFile(target); string(b) != "keep" {
+		t.Fatalf("wrote through the symlink: %q", b)
+	}
+	// and a plain file is restored in place
+	os.Remove(config.Path(root))
+	if err := restoreConfig(root, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,11 +1,12 @@
 package cli
 
 import (
-	"github.com/tensorgroup/openescapement/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/config"
 )
 
 // governRulePack writes a temp repo governed by a local pack with one rules

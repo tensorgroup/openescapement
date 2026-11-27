@@ -1,11 +1,12 @@
 package cli
 
 import (
-	"github.com/tensorgroup/openescapement/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/config"
 )
 
 // Adversarial fixtures: a hostile pack must fail closed at load or plan time,

@@ -1,13 +1,14 @@
 package cli
 
 import (
-	"github.com/tensorgroup/openescapement/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/tensorgroup/openescapement/internal/config"
 )
 
 // TestExamplesSync runs the shipped examples end-to-end in a temp copy.

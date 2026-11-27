@@ -1,11 +1,12 @@
 package cli
 
 import (
-	"github.com/tensorgroup/openescapement/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/config"
 )
 
 // newCustomPackRepo builds a git pack repo whose pack.yaml declares the given
@@ -42,14 +43,15 @@ rules:
 
 const copilotFragment = "---\ntargets: [claude, copilot]\n---\n## Copilot rule\nUse Vault.\n"
 
-// governedWith writes a governed repo pinning packRepo (root of the git repo,
-// pack.yaml at repo root -> no //subdir), with the given extra config lines.
 // customConfig renders a config.json pinning packRepo at ref, with extra
 // JSON members (for example `"targets": ["claude"]`) appended.
 func customConfig(t *testing.T, packRepo, ref, extra string) string {
+	t.Helper()
 	return withMembers(testConfig(t, config.Config{Packs: unsignedPacks(ref, "file://"+packRepo)}), extra)
 }
 
+// governedWith writes a governed repo pinning packRepo (root of the git repo,
+// pack.yaml at repo root -> no //subdir), with the given extra config lines.
 func governedWith(t *testing.T, packRepo, ref, extra string) string {
 	t.Helper()
 	dir := t.TempDir()

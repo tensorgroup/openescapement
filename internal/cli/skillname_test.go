@@ -1,12 +1,12 @@
 package cli
 
 import (
-	"fmt"
-	"github.com/tensorgroup/openescapement/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/config"
 )
 
 // writeLocalPack writes a minimal unsigned local pack under root/<dir> with
@@ -21,16 +21,11 @@ func writeLocalPack(t *testing.T, root, dir, packName, skillYAML string) string 
 }
 
 func localConfig(sources ...string) string {
-	var b strings.Builder
-	b.WriteString("{\"schema\": 2, \"packs\": [")
-	for i, s := range sources {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		b.WriteString(fmt.Sprintf("{\"source\": %q, \"ref\": \"\", \"trust\": \"unsigned\"}", s))
+	b, err := (&config.Config{Schema: config.Schema, Packs: unsignedPacks("", sources...)}).Encode()
+	if err != nil {
+		panic(err) // a plain struct of strings cannot fail to encode
 	}
-	b.WriteString("]}\n")
-	return b.String()
+	return string(b)
 }
 
 func TestNamedSkillSyncsToUnprefixedPath(t *testing.T) {

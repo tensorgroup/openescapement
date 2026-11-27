@@ -2,13 +2,14 @@ package cli
 
 import (
 	"bytes"
-	"github.com/tensorgroup/openescapement/internal/config"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/config"
 )
 
 // gitIn runs git with args in dir, failing the test on error.

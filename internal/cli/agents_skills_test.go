@@ -2,12 +2,12 @@ package cli
 
 import (
 	"bytes"
-	"github.com/tensorgroup/openescapement/internal/config"
 	"os"
 	"path/filepath"
 	"sort"
 	"testing"
 
+	"github.com/tensorgroup/openescapement/internal/config"
 	"github.com/tensorgroup/openescapement/internal/lockfile"
 )
 

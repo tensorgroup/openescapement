@@ -118,10 +118,9 @@ func exitCode(err error, stderr io.Writer) int {
 // configTemplate builds the scaffolded config. targets, when non-empty,
 // pre-fills the targets list from what esc init detected already in the repo
 // (see detectExisting) so a first sync does not conjure a target file the
-// repo never had. An empty targets list is omitted entirely: empty means
-// "all targets" (config.Config.Targets), the correct default for a
-// greenfield repo, and writing an empty "targets" key would instead mean
-// zero targets.
+// repo never had. An empty targets list is omitted entirely: empty (or
+// absent) means "all targets" (config.Config.Targets), the correct default
+// for a greenfield repo.
 func configTemplate(targets []string) *config.Config {
 	c := &config.Config{
 		Schema:             config.Schema,
@@ -236,12 +235,22 @@ func checkForUpdates(ctx context.Context, root string, stderr io.Writer) {
 			fmt.Fprintf(stderr, "esc: update sync failed: %v\n", err)
 			return
 		}
-		if rerr := restoreFile(cfgPath, orig); rerr != nil {
+		if rerr := restoreConfig(root, orig); rerr != nil {
 			fmt.Fprintf(stderr, "esc: update sync failed: %v (config restore also failed: %v)\n", err, rerr)
 			return
 		}
 		fmt.Fprintf(stderr, "esc: update aborted, config restored: %v\n", err)
 	}
+}
+
+// restoreConfig puts config.json's original bytes back after a failed
+// update sync. It refuses a symlinked .escapement directory or config.json
+// (a plain error) and fsyncs, through esc.WriteFileAtomic.
+func restoreConfig(root string, orig []byte) error {
+	if err := config.EnsureDir(root); err != nil {
+		return err
+	}
+	return esc.WriteFileAtomic(config.Path(root), orig, 0o644)
 }
 
 // restoreFile atomically writes content back to path (temp file + rename in
