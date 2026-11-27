@@ -44,4 +44,4 @@ while IFS="$(printf '\t')" read -r goos goarch name path; do
   esac
   sum="$(sha "$file")" # a separate assignment, so a failed hash stops the script
   printf '%s  %s_%s/%s\n' "$sum" "$goos" "$goarch" "$name"
-done <<< "$entries" | LC_ALL=C sort
+done <<< "$entries" | LC_ALL=C sort -k2
