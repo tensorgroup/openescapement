@@ -6,14 +6,18 @@ These are the canonical instructions for any coding agent working in this repo. 
 
 ## Build, test, lint
 
-- Go 1.24, module `github.com/tensorgroup/openescapement`, binary `esc` (`cmd/esc`)
+- Go 1.27.4, module `github.com/tensorgroup/openescapement`, binary `esc` (`cmd/esc`)
 - `go test ./...` — integration tests build real temp git repos, no mocks. `ESC_CACHE_DIR` overrides the pack cache; tests rely on it.
 - `go vet ./...` and `gofmt -w .` before claiming work done
+- `go -C tools test ./...` tests the CI-only `tools/` module; `go -C tools run ./vulngate ..` runs the govulncheck gate
+- `tools/fuzz.sh` runs the fuzz targets (the weekly CI job); `tools/reproduce.sh <ref> <out>` rebuilds a ref's binaries and lists their hashes
+- `internal/releasecheck` fails when a Go, GoReleaser, or action pin drifts; update the pins and the guard together
 
 ## Gotchas and invariants
 
 - **Single external dependency policy:** `gopkg.in/yaml.v3` only. Everything else is stdlib; system `git` via `os/exec`. This is a security posture (this tool writes instructions agents execute), not a preference. Adding a dependency needs explicit justification.
   - Exception (display-only): `github.com/yuin/goldmark` renders markdown for the admin portal's browser views. Scope is strictly display: it never runs in the renderer or engine that writes instruction files. It carries zero transitive dependencies (empty require graph), is pinned by `go.sum`, and runs with raw HTML disabled (no `html.WithUnsafe`). Any wider use, or any second display dependency, needs the same explicit justification.
+  - The `tools/` module is CI-only: the product never imports it, its own `go.sum` pins it, and it holds only `golang.org/x/vuln` today.
 - Sentinel errors in `internal/esc` map to exit codes: 0 ok, 1 drift/constraint, 2 usage, 3 integrity/signature, 4 other. New failure modes go through them.
   - Containment refusals are the deliberate exception: a symlink where escapement is about to write, or a lockfile entry escaping its directory, returns a plain error (exit 4), never `ErrConstraint`. Exit 1 is what a CI gate reads as routine and self-healing, and no amount of syncing resolves a containment failure. Exit 3 belongs to pack integrity (moved tag, tampered fetch, bad signature) and would name the wrong incident for something that is a property of the local checkout.
 - Renderer invariants, all golden-testable: bytes outside a managed block are never modified; nothing is written after a verification or constraint failure; all writes are atomic; renderer output is deterministic.

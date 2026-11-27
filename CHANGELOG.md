@@ -8,6 +8,14 @@ tagged releases begin.
 ## [Unreleased]
 
 ### Added
+- Supply chain checks. CI pins Go 1.27.4 and exact GoReleaser, and `internal/releasecheck`
+  fails the build when a pin drifts. A CI-only `tools/` module holds the `govulncheck` gate
+  (`tools/vulngate`, with `govulncheck.allow` for reviewed exceptions). A weekly job runs
+  the fuzz targets (`tools/fuzz.sh`).
+- Reproducible releases. The release workflow builds into a draft, rebuilds every binary
+  on a second runner with `tools/reproduce.sh`, and publishes only when the hashes match.
+  The release gains `binaries.txt`, a signed list of binary hashes. `VERIFYING.md` shows
+  how to rebuild and compare.
 - `examples/packs/google-models` 0.2.0 and the portal's Google guidance: the catalog adds
   Gemini 4 Neon (`gemini-4-neon`, GA 2026-11-18, $3/$15), Gemini 4 Carbon
   (`gemini-4-carbon`, GA 2026-11-10), and Gemini 4 Hydrogen (`gemini-4-hydrogen`, GA
@@ -287,6 +295,10 @@ tagged releases begin.
   target; an older binary rejects the fragment as an unknown target (exit 1).
 
 ### Changed
+- Release archives now carry fixed file times, so a rebuild gives the same bytes.
+- The Homebrew cask is published only after the release is verified.
+- The GitHub Action installs a cosign-verified release. It warns when it falls back to
+  the latest release because its own ref is not a version tag.
 - The whole-file occupied gate and orphan pass now cover every `KindFile`
   artifact, `GOVERNANCE.md` included: a repo that already has its own
   `GOVERNANCE.md` is reported `occupied` and is no longer overwritten silently
@@ -414,6 +426,8 @@ tagged releases begin.
   hash-equal short-circuit), the same as `GOVERNANCE.md` already was.
 
 ### Fixed
+- `.mcp.json` entries you own keep exact numbers. A `null` value and trailing data after
+  the JSON document are handled instead of being rewritten or dropped.
 - A rule body that contains a block marker (`<!-- escapement:begin ` or
   `<!-- escapement:end -->`) is now refused at plan time with a pack-defect error (exit 4).
   Before, sync wrote a managed block that no later run could read back.
