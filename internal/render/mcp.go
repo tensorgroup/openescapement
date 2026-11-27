@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 
 	"github.com/tensorgroup/openescapement/internal/esc"
@@ -17,8 +18,19 @@ import (
 func MergeMCP(existing []byte, servers map[string]map[string]any, prevOwned []string) ([]byte, []string, error) {
 	doc := map[string]any{}
 	if len(bytes.TrimSpace(existing)) > 0 {
-		if err := json.Unmarshal(existing, &doc); err != nil {
+		// UseNumber keeps user-owned numbers exact; float64 would round
+		// integers above 2^53. A second value after the document is refused.
+		dec := json.NewDecoder(bytes.NewReader(existing))
+		dec.UseNumber()
+		if err := dec.Decode(&doc); err != nil {
 			return nil, nil, fmt.Errorf("parsing existing .mcp.json: %w", err)
+		}
+		if _, err := dec.Token(); err != io.EOF {
+			return nil, nil, fmt.Errorf("parsing existing .mcp.json: unexpected data after the JSON document")
+		}
+		// A literal null decodes to a nil map; treat it as an empty file.
+		if doc == nil {
+			doc = map[string]any{}
 		}
 	}
 	cur := map[string]any{}

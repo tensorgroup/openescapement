@@ -13,9 +13,11 @@ var mcpSeeds = []string{
 	"",
 	"{}",
 	"{}\n",
+	"null",
 	`{"mcpServers":{}}`,
 	`{"mcpServers":{"u":{"command":"y","args":["a"]}}}`,
 	`{"mcpServers":{"u":{"port":9007199254740992}},"other":1}`,
+	`{"mcpServers":{"u":{"port":9007199254740993}}}`,
 	"{\r\n  \"mcpServers\": {\"u\": {}}\r\n}\r\n",
 }
 
@@ -76,10 +78,9 @@ func FuzzMergeMCP(f *testing.F) {
 	})
 }
 
-// Task 5 fixes these three. Each is skipped until its fix lands.
+// MergeMCP keeps exact numbers, treats null as empty, and refuses trailing data.
 
 func TestMergeMCPKeepsBigInteger(t *testing.T) {
-	t.Skip("fixed in task 5: a big integer in a user server must survive the merge")
 	in := `{"mcpServers":{"u":{"port":9007199254740993}}}`
 	out, _, err := MergeMCP([]byte(in), map[string]map[string]any{"o": {"command": "x"}}, nil)
 	if err != nil {
@@ -91,18 +92,19 @@ func TestMergeMCPKeepsBigInteger(t *testing.T) {
 }
 
 func TestMergeMCPNullAndTrailingData(t *testing.T) {
-	t.Skip("fixed in task 5: null input must not panic, trailing data must be refused")
-	for _, in := range []string{"null", `{} {"x":1}`} {
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					t.Fatalf("%q panicked: %v", in, r)
-				}
-			}()
-			_, _, err := MergeMCP([]byte(in), map[string]map[string]any{"o": {"command": "x"}}, nil)
-			if err == nil {
-				t.Fatalf("%q: want an error", in)
-			}
-		}()
+	servers := map[string]map[string]any{"o": {"command": "x"}}
+	// null is treated like an empty file: only the owned server remains.
+	out, keys, err := MergeMCP([]byte("null"), servers, nil)
+	if err != nil {
+		t.Fatalf("null: %v", err)
+	}
+	if len(keys) != 1 || keys[0] != "o" || !strings.Contains(string(out), `"o"`) {
+		t.Fatalf("null: want only the owned server, got keys=%v out=%s", keys, out)
+	}
+	// Trailing data after the document is refused.
+	for _, in := range []string{`{} {"x":1}`, `{"mcpServers":{}} {"keep":"me"}`} {
+		if _, _, err := MergeMCP([]byte(in), servers, nil); err == nil {
+			t.Fatalf("%q: want an error", in)
+		}
 	}
 }
