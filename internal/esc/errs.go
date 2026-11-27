@@ -18,6 +18,9 @@ var (
 	// ErrConfig). Used by the `esc pack` command family for a bad flag or
 	// wrong argument count.
 	ErrUsage = errors.New("usage")
+	// ErrOldFormat marks a file in the retired YAML format. It always wraps
+	// together with the file's own sentinel, never alone.
+	ErrOldFormat = errors.New("old file format")
 )
 
 // HashBytes returns the canonical hash string for b: "sha256:<hex>".
