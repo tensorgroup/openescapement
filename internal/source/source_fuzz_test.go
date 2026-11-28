@@ -12,13 +12,16 @@ import (
 )
 
 func FuzzParseSource(f *testing.F) {
-	for _, s := range []string{"", "github.com/org/repo", "github.com/org/repo//sub", "git@host:p//d", "https://h/r", "file:///x", "./x", "../x", "/abs", "-oProxyCommand=x", "--upload-pack=x", "a//b//c", "://", "x@"} {
+	for _, s := range []string{"", "github.com/org/repo", "github.com/org/repo//sub", "git@host:p//d", "https://h/r", "file:///x", "./x", "../x", "/abs", "-oProxyCommand=x", "builtin:esc", "builtin:x", "BUILTIN:esc", "--upload-pack=x", "a//b//c", "://", "x@"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		p, err := ParseSource(s)
 		if s == "github.com/org/repo" && (err != nil || p == nil) {
 			t.Fatalf("must-succeed seed refused: %v", err)
+		}
+		if err == nil && p.Builtin && s != "builtin:esc" {
+			t.Fatalf("%q parsed as the built-in source", s)
 		}
 	})
 }
