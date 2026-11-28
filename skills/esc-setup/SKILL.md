@@ -22,6 +22,7 @@ curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/<tag>/in
 esc init --json --with-skills --marker <above|end>
 esc status --json
 esc render --stdout
+esc diff --json
 esc sync --json
 esc status --check --json
 git status --porcelain
@@ -65,7 +66,9 @@ gh pr create
    - With `--marker`, compare `marked` with the paths in `detected`. Report each detected file that is not in `marked`, with its reason. A directory, `.mcp.json`, and `GOVERNANCE.md` never take a marker. A file that already has a block or marker gets no second one. The other reasons are: not a regular file, not tracked by git, or uncommitted changes.
    - To tell the last two apart, run `git ls-files --error-unmatch <path>`. A non-zero exit means git does not track the file, because it is new or ignored. Exit 0 means the file has uncommitted changes.
 
-7. **Targets.** When `CLAUDE.md` imports `AGENTS.md` (it has a line `@AGENTS.md`), set `targets` in `.escapement/config.json` to `["agents", "skills", "mcp"]`. The block then lands once, in `AGENTS.md`.
+7. **Targets.** When `CLAUDE.md` imports `AGENTS.md` (it has a line `@AGENTS.md`), propose to remove `claude` from `targets` in `.escapement/config.json`. The block then lands once, in `AGENTS.md`.
+   - Start from `targets` in the init result. Keep every other name in it, `rules` and `agents-skills` included. Never replace the list with a fixed set, because a name you drop retires what sync wrote there.
+   - Show the human the old list and the new list. Edit the config only after the human's yes.
    - If `detected` has `GEMINI.md`, ask the human whether to keep `gemini` in `targets`.
    - If `marked` has `CLAUDE.md` and `targets` no longer has `claude`, the marker in `CLAUDE.md` is never filled. Run `git diff -- CLAUDE.md` and show the human the diff. After the human's yes, run `git restore CLAUDE.md`.
 
@@ -77,11 +80,11 @@ gh pr create
    - Set `name`, `version`, and `description` in `pack.json`. Ask the human which rules go in. List each new rule file under `rules` in `pack.json`.
    - A local pack directory needs `"trust": "unsigned"`, because a directory has no signed tag. Ask the human first. After the yes, add `{"source": "<pack directory>", "trust": "unsigned"}` with no `ref`.
 
-9. **Preview.** Run `esc status --json`, then `esc render --stdout`. Show the human each finding and each file's block. `render` does not show skills or MCP entries, so list those from the status findings. Wait for a yes before you sync.
+9. **Preview.** Run `esc status --json`, then `esc render --stdout`, then `esc diff --json`. Show the human each finding and each file's block. `render` does not show skills or MCP entries. `esc diff --json` lists each skill file and each MCP server name that the first sync writes, so show the human those too. `esc diff --json` exit 1 with no `error` object means diff lists changes. Wait for a yes before you sync.
 
 10. **Sync.** Run `esc sync --json`, then `esc status --check --json`. Show the human both results. Exit 1 with no `error` object means that findings remain, not that the command failed. Explain each finding and each `skipped` entry with the findings table in esc-maintain. A skipped entry keeps reporting until someone resolves it, so do not hide it.
 
-11. **CI.** With a git pack, add the GitHub Action as `.github/workflows/esc.yml`. Set `<tag>` to the release that `esc version` reported in step 2. An older esc in CI refuses the esc skills that a newer release wrote. With a local pack, skip this step and tell the human why: the pack directory does not exist in a CI checkout.
+11. **CI.** With a git pack, add the GitHub Action as `.github/workflows/esc.yml`. Set `<tag>` to the release tag from step 1, for example `v0.2.0`. Do not use the bare version that `esc version` prints, because the install URL needs the `v`. An older esc in CI refuses the esc skills that a newer release wrote. With a local pack, skip this step and tell the human why: the pack directory does not exist in a CI checkout.
 
     ```yaml
     name: esc
@@ -108,7 +111,7 @@ gh pr create
 | `usage` | 2, or 4 | Fix your own command and run it again. If `esc init` fails with exit 4, `.escapement/config.json` exists: use esc-configure. |
 | `config` | 2 | Stop. Show the human the detail, and ask. A config error object has no `file` field, so do not pick a file to edit from the detail text. Trust, signers, and `allow_custom_target_files` are the human's decision. |
 | `manifest` | 4 | Stop. The pack is broken. Tell the human, who tells the pack author. |
-| `constraint` | 1 | Stop. Show the human the detail. Run `esc status --json`. A finding with kind `builtin-version` means a newer esc wrote the esc skills. Tell the human the version in that finding, and offer to install it with step 2. |
+| `constraint` | 1 | Stop. Show the human the detail. Run `esc status --json`. A finding with kind `builtin-version` means a newer esc wrote the esc skills. Tell the human the version in that finding, and offer to install it with step 2. If a finding's `subject` is a file in an esc skill directory (`esc-setup`, `esc-configure`, or `esc-maintain`), a pack rule matches the esc skill text: ask the pack author to change the rule, or remove `builtin:esc` after the human's yes. |
 | `signature` | 3 | Stop. Never set `"trust": "unsigned"`, edit the signers file, or change the pin. |
 | `lock-mismatch` | 3 | Stop. Never lock again or edit the lockfile. |
 | `containment` | 4 | Stop. It is a security event. |
