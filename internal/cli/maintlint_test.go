@@ -25,9 +25,23 @@ import (
 // frontmatter, esc commands and flags, --force, style, and repeated fenced
 // commands.
 //
-// Known limits: a path or a write command in prose outside a code span is
-// not checked, and a code span that wraps across two lines is not read as
-// code. Keep each command in one code span on one line, or in a fenced block.
+// Before every ban lookup, a token loses one pair of surrounding quotes, a
+// bundle of short git flags (-uf) splits into one flag per letter, and an
+// abbreviated long git option (--del) counts as the option it abbreviates.
+// In a gh command, -R and --repo are removed wherever they stand.
+//
+// Known limits:
+//   - A path or a write command in prose outside a code span is not checked.
+//   - A code span that wraps across two lines is not read as code. Keep each
+//     command in one code span on one line, or in a fenced block.
+//   - A nested ~~~ or ``` fence and an indented code block read as prose,
+//     as in phase 4.
+//   - A command inside a string, such as sh -c '...', is not read.
+//   - Some names are not checked: a path in a --x=... value, a quoted path,
+//     a bare name with an extension not in pathExts, a plural "jobs", and a
+//     Fuzz name in prose.
+//   - A remote other than origin reads as a path: git log upstream/main
+//     fails M1.
 
 // maintainerSkills are the maintainer skills, by directory name.
 var maintainerSkills = []string{"esc-release", "esc-verify-release", "esc-vuln-triage", "esc-fuzz", "esc-regen-docs"}
@@ -219,7 +233,7 @@ var pathExts = []string{".md", ".yml", ".yaml", ".sh", ".go", ".mod", ".allow", 
 
 // pathSkips are the substrings that make a token a placeholder, a quoted
 // pattern, a value, a ref, or a range, not a repo path.
-var pathSkips = []string{"<", ">", "$", "'", `"`, "=", "@", "://", "...", "../"}
+var pathSkips = []string{"<", ">", "$", "'", `"`, "=", "@", "://", "...", "../", "{"}
 
 // pathProblem says what is wrong with one code token that names a repo path,
 // or "". cdir is the -C value of the same command; a ./ path resolves
@@ -279,7 +293,8 @@ func exists(p string) bool {
 }
 
 // segments splits code into commands at |, ||, &&, ;, &, and parentheses,
-// with the tokenizer codeCommands uses.
+// with the tokenizer codeCommands uses. Tokens keep their quotes: M1 skips
+// a quoted token.
 func segments(code string) [][]string {
 	var segs [][]string
 	var cur []string
@@ -295,6 +310,26 @@ func segments(code string) [][]string {
 	}
 	if len(cur) > 0 {
 		segs = append(segs, cur)
+	}
+	return segs
+}
+
+// unquote strips one pair of surrounding quotes from a token.
+func unquote(tok string) string {
+	if len(tok) >= 2 && (tok[0] == '"' || tok[0] == '\'') && tok[len(tok)-1] == tok[0] {
+		return tok[1 : len(tok)-1]
+	}
+	return tok
+}
+
+// cmdSegments is segments with every token unquoted, so "git" is git and
+// ':refs/tags/x' is :refs/tags/x. M4 and M5 read commands through it.
+func cmdSegments(code string) [][]string {
+	segs := segments(code)
+	for _, seg := range segs {
+		for i, tok := range seg {
+			seg[i] = unquote(tok)
+		}
 	}
 	return segs
 }
@@ -315,9 +350,50 @@ func flagName(tok string) string {
 	return n
 }
 
+var bundledRe = regexp.MustCompile(`^-[A-Za-z]{2,}$`)
+
+// gitFlags normalizes the arguments of a git subcommand before a ban
+// lookup: a bundle of short flags (-uf) becomes one flag per letter.
+func gitFlags(rest []string) []string {
+	var out []string
+	for _, tok := range rest {
+		if bundledRe.MatchString(tok) {
+			for _, c := range tok[1:] {
+				out = append(out, "-"+string(c))
+			}
+			continue
+		}
+		out = append(out, tok)
+	}
+	return out
+}
+
+// hasFlag reports whether tok is a flag in set. A long option of three or
+// more letters that is a prefix of a long option in set counts as that
+// option, because git accepts any unambiguous prefix (--del for --delete).
+func hasFlag(set map[string]bool, tok string) bool {
+	n := flagName(tok)
+	if set[n] {
+		return true
+	}
+	if !strings.HasPrefix(n, "--") || len(n) < 5 {
+		return false
+	}
+	for f := range set {
+		if strings.HasPrefix(f, "--") && strings.HasPrefix(f, n) {
+			return true
+		}
+	}
+	return false
+}
+
+// gitValueOpts are git's global options that take the next token as value.
+var gitValueOpts = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true, "--attr-source": true}
+
 // gitArgs skips git and git's global options (-C <v>, -c <v>,
-// --git-dir[=<v>], --work-tree[=<v>], and any other option before the
-// subcommand), and returns the -C value, the subcommand, and what follows.
+// --git-dir[=<v>], --work-tree[=<v>], --namespace[=<v>],
+// --attr-source[=<v>], and any other option before the subcommand), and
+// returns the -C value, the subcommand, and what follows.
 func gitArgs(tokens []string) (cdir string, sub string, rest []string) {
 	i := 0
 	if len(tokens) > 0 && path.Base(tokens[0]) == "git" {
@@ -326,7 +402,7 @@ func gitArgs(tokens []string) (cdir string, sub string, rest []string) {
 	for i < len(tokens) {
 		tok := tokens[i]
 		switch {
-		case tok == "-C" || tok == "-c" || tok == "--git-dir" || tok == "--work-tree":
+		case gitValueOpts[tok]:
 			if tok == "-C" && i+1 < len(tokens) && cdir == "" {
 				cdir = tokens[i+1]
 			}
@@ -340,21 +416,49 @@ func gitArgs(tokens []string) (cdir string, sub string, rest []string) {
 	return cdir, "", nil
 }
 
-// ghArgs skips gh and a leading -R/--repo option, and returns the
-// subcommand and what follows.
-func ghArgs(tokens []string) (sub string, rest []string) {
-	i := 1
-	for i < len(tokens) {
-		switch tok := tokens[i]; {
-		case tok == "-R" || tok == "--repo":
-			i += 2
-		case strings.HasPrefix(tok, "--repo="):
+// gitConfigs returns the values of git's -c options before the subcommand.
+func gitConfigs(tokens []string) []string {
+	var out []string
+	for i := 1; i < len(tokens); i++ {
+		tok := tokens[i]
+		switch {
+		case tok == "-c" && i+1 < len(tokens):
+			out = append(out, tokens[i+1])
 			i++
-		default:
-			return tok, tokens[i+1:]
+		case gitValueOpts[tok]:
+			i++
+		case !strings.HasPrefix(tok, "-"):
+			return out
 		}
 	}
-	return "", nil
+	return out
+}
+
+// stripRepo removes -R <v>, --repo <v>, and --repo=<v> from anywhere in a
+// gh command, so the group and the verb are next to each other and a repo
+// name is never read as a path.
+func stripRepo(tokens []string) []string {
+	var out []string
+	for i := 0; i < len(tokens); i++ {
+		switch tok := tokens[i]; {
+		case tok == "-R" || tok == "--repo":
+			i++
+		case strings.HasPrefix(tok, "--repo="):
+		default:
+			out = append(out, tok)
+		}
+	}
+	return out
+}
+
+// ghArgs skips gh and every -R/--repo option, and returns the subcommand
+// and what follows.
+func ghArgs(tokens []string) (sub string, rest []string) {
+	t := stripRepo(tokens)
+	if len(t) < 2 {
+		return "", nil
+	}
+	return t[1], t[2:]
 }
 
 // ghAPIMethod returns the -X or --method value of a gh api command and
@@ -389,7 +493,7 @@ var ghWrites = map[string]bool{
 // tagReads are the git tag options that make it list or verify, not write.
 var tagReads = map[string]bool{"-l": true, "--list": true, "--sort": true, "--contains": true, "--points-at": true, "--verify": true, "-v": true}
 
-// segWrite names the write command in one command segment, or "".
+// segWrite names the write command in one unquoted command segment, or "".
 func segWrite(seg []string) string {
 	if g := cmdAt(seg, "git"); g != nil {
 		_, sub, rest := gitArgs(g)
@@ -400,8 +504,8 @@ func segWrite(seg []string) string {
 			if len(rest) == 0 {
 				return ""
 			}
-			for _, tok := range rest {
-				if tagReads[flagName(tok)] || tagCountRe.MatchString(tok) {
+			for _, tok := range gitFlags(rest) {
+				if hasFlag(tagReads, tok) || tagCountRe.MatchString(tok) {
 					return ""
 				}
 			}
@@ -425,7 +529,7 @@ func segWrite(seg []string) string {
 // writeCommand names the first write command in code ("git push",
 // "gh release edit"), or "".
 func writeCommand(code string) string {
-	for _, seg := range segments(code) {
+	for _, seg := range cmdSegments(code) {
 		if w := segWrite(seg); w != "" {
 			return w
 		}
@@ -439,7 +543,7 @@ func writeCommand(code string) string {
 // and a gh command are never scratch.
 func scratchGit(code string) bool {
 	found := false
-	for _, seg := range segments(code) {
+	for _, seg := range cmdSegments(code) {
 		if g := cmdAt(seg, "git"); g != nil {
 			cdir, sub, rest := gitArgs(g)
 			switch sub {
@@ -467,23 +571,64 @@ func scratchGit(code string) bool {
 }
 
 var (
-	pushBans  = map[string]bool{"--force": true, "-f": true, "--force-with-lease": true, "--force-if-includes": true, "--delete": true, "-d": true, "--tags": true, "--mirror": true, "--prune": true}
-	tagBans   = map[string]bool{"-d": true, "--delete": true, "-f": true, "--force": true}
-	fetchBans = map[string]bool{"--force": true, "-f": true}
-	anyBans   = map[string]string{
+	pushBans   = map[string]bool{"--force": true, "-f": true, "--force-with-lease": true, "--force-if-includes": true, "--delete": true, "-d": true, "--tags": true, "--mirror": true, "--prune": true}
+	tagBans    = map[string]bool{"-d": true, "--delete": true, "-f": true, "--force": true}
+	fetchBans  = map[string]bool{"--force": true, "-f": true}
+	commitBans = map[string]bool{"-n": true, "--no-verify": true}
+	anyBans    = map[string]string{
 		"--no-verify":                   "--no-verify skips a hook",
 		"--clobber":                     "--clobber overwrites a release file",
 		"--ignore-missing":              "--ignore-missing passes with a file missing",
 		"--certificate-identity-regexp": "--certificate-identity-regexp accepts more than the one release workflow",
 	}
+	apiTagMoves = map[string]bool{"PATCH": true, "PUT": true, "DELETE": true, "POST": true}
 )
+
+const allowFile = "govulncheck.allow"
+
+// isAllowFile is true when tok names govulncheck.allow, quoted or not.
+func isAllowFile(tok string) bool { return path.Base(unquote(tok)) == allowFile }
+
+// allowWrite says how one unquoted segment writes govulncheck.allow, or "".
+func allowWrite(seg []string) string {
+	if tee := cmdAt(seg, "tee"); tee != nil {
+		for _, tok := range tee[1:] {
+			if isAllowFile(tok) {
+				return "tee writes " + allowFile
+			}
+		}
+	}
+	if sed := cmdAt(seg, "sed"); sed != nil {
+		inPlace := false
+		for _, tok := range sed[1:] {
+			if strings.HasPrefix(tok, "-i") || strings.HasPrefix(tok, "--in-place") {
+				inPlace = true
+			}
+		}
+		for _, tok := range sed[1:] {
+			if inPlace && isAllowFile(tok) {
+				return "sed -i writes " + allowFile
+			}
+		}
+	}
+	for _, name := range []string{"cp", "mv"} {
+		if c := cmdAt(seg, name); c != nil && len(c) > 1 && isAllowFile(c[len(c)-1]) {
+			return name + " writes " + allowFile
+		}
+	}
+	return ""
+}
 
 // forbiddenCommand says why code is banned, or "": a tag move or delete, a
 // force or delete push, a release delete, a check that hides a failure, or a
-// write to govulncheck.allow.
+// write to govulncheck.allow. Every ban lookup reads unquoted tokens, with
+// bundled short flags split and an abbreviated long option expanded.
 func forbiddenCommand(code string) string {
 	toks := cmdTokenRe.FindAllString(code, -1)
 	for i, tok := range toks {
+		tok = unquote(tok)
+		// Exact names only: the prefix rule is git's, and cosign's
+		// --certificate-identity is a prefix of the banned regexp form.
 		if r, ok := anyBans[flagName(tok)]; ok {
 			return r
 		}
@@ -492,32 +637,39 @@ func forbiddenCommand(code string) string {
 			if target == "" && i+1 < len(toks) {
 				target = toks[i+1]
 			}
-			if path.Base(target) == "govulncheck.allow" {
-				return "a redirect writes govulncheck.allow"
+			if isAllowFile(target) {
+				return "a redirect writes " + allowFile
 			}
 		}
 	}
-	for _, seg := range segments(code) {
-		if tee := cmdAt(seg, "tee"); tee != nil {
-			for _, tok := range tee[1:] {
-				if path.Base(tok) == "govulncheck.allow" {
-					return "tee writes govulncheck.allow"
-				}
-			}
+	for _, seg := range cmdSegments(code) {
+		if r := allowWrite(seg); r != "" {
+			return r
 		}
 		if g := cmdAt(seg, "git"); g != nil {
 			_, sub, rest := gitArgs(g)
-			for _, tok := range rest {
+			if segWrite(seg) != "" {
+				for _, kv := range gitConfigs(g) {
+					if strings.EqualFold(flagName(kv), "core.hooksPath") {
+						return "-c core.hooksPath skips a hook"
+					}
+				}
+			}
+			for _, tok := range gitFlags(rest) {
 				n := flagName(tok)
 				switch {
-				case sub == "push" && pushBans[n]:
+				case sub == "push" && hasFlag(pushBans, tok):
 					return "git push " + n + " can move, delete, or overwrite a ref"
 				case sub == "push" && (strings.HasPrefix(tok, ":") || strings.HasPrefix(tok, "+")):
 					return "git push " + tok + " deletes or forces a ref"
-				case sub == "tag" && tagBans[n]:
+				case sub == "tag" && hasFlag(tagBans, tok):
 					return "git tag " + n + " moves or deletes a tag"
-				case sub == "fetch" && fetchBans[n]:
+				case sub == "fetch" && hasFlag(fetchBans, tok):
 					return "git fetch " + n + " overwrites a local tag"
+				case sub == "commit" && hasFlag(commitBans, tok):
+					return "git commit " + n + " skips a hook"
+				case sub == "update-ref" && strings.HasPrefix(tok, "refs/tags/"):
+					return "git update-ref on a tag moves or deletes it"
 				}
 			}
 		}
@@ -526,8 +678,17 @@ func forbiddenCommand(code string) string {
 			if sub == "release" && len(rest) > 0 && (rest[0] == "delete" || rest[0] == "delete-asset") {
 				return "gh release " + rest[0] + " deletes a release file"
 			}
-			if m, _ := ghAPIMethod(rest); sub == "api" && strings.EqualFold(m, "DELETE") {
-				return "gh api DELETE deletes through the GitHub API"
+			if sub == "api" {
+				m, _ := ghAPIMethod(rest)
+				m = strings.ToUpper(m)
+				if m == "DELETE" {
+					return "gh api DELETE deletes through the GitHub API"
+				}
+				for _, tok := range rest {
+					if apiTagMoves[m] && strings.Contains(tok, "git/refs/tags") {
+						return "gh api " + m + " on git/refs/tags moves or deletes a tag"
+					}
+				}
 			}
 		}
 		if g := cmdAt(seg, "go"); g != nil {
@@ -618,7 +779,7 @@ func lintMaintainerSkill(name string, body []byte, cli cliSurface, repo repoFact
 	lintStyle(raw, maintCapsAllowed, report)
 	lintRepeatedFenced(lines, report)
 
-	lintMaintPaths(codes, repo, report)                    // M1
+	lintMaintPaths(codes, bannedCode, repo, report)        // M1
 	lintMaintNames(raw, codes, repo, report)               // M2, M3
 	lintMaintWrites(lines, raw, codes, bannedCode, report) // M4
 	lintMaintSections(name, lines, report)                 // M6
@@ -639,15 +800,47 @@ func scratchEsc(text string) bool {
 }
 
 // lintMaintPaths is M1: every path token in code exists in the repo.
-func lintMaintPaths(codes []codeLine, repo repoFacts, report func(int, string, ...any)) {
-	for _, c := range codes {
+// A code that M5 bans is skipped: it already has its one message. In a gh
+// command the -R value and the gh api endpoint are not repo paths.
+func lintMaintPaths(codes []codeLine, banned map[int]bool, repo repoFacts, report func(int, string, ...any)) {
+	for i, c := range codes {
+		if banned[i] {
+			continue
+		}
 		cdir := codeDir(c.code)
-		for _, tok := range strings.Fields(c.code) {
-			if p := pathProblem(repo, tok, cdir); p != "" {
-				report(c.n, "%s", p)
+		for _, seg := range segments(c.code) {
+			for j, tok := range seg {
+				if path.Base(unquote(tok)) == "gh" {
+					seg = ghPathTokens(seg[j:])
+					break
+				}
+			}
+			for _, tok := range seg {
+				if p := pathProblem(repo, tok, cdir); p != "" {
+					report(c.n, "%s", p)
+				}
 			}
 		}
 	}
+}
+
+// ghPathTokens is a gh command with its -R values and its gh api endpoint
+// removed.
+func ghPathTokens(gh []string) []string {
+	t := stripRepo(gh)
+	if len(t) < 2 || unquote(t[1]) != "api" {
+		return t
+	}
+	out := t[:2:2]
+	skipped := false
+	for _, tok := range t[2:] {
+		if !skipped && !strings.HasPrefix(tok, "-") {
+			skipped = true
+			continue
+		}
+		out = append(out, tok)
+	}
+	return out
 }
 
 // lintMaintNames is M2 and M3: a `X` job in prose, a gh run download
@@ -664,7 +857,7 @@ func lintMaintNames(raw []skillLine, codes []codeLine, repo repoFacts, report fu
 		}
 	}
 	for _, c := range codes {
-		for _, seg := range segments(c.code) {
+		for _, seg := range cmdSegments(c.code) {
 			h := cmdAt(seg, "gh")
 			if h == nil {
 				continue
@@ -714,7 +907,7 @@ func lintMaintWrites(lines, raw []skillLine, codes []codeLine, banned map[int]bo
 		} else if !numbered || !stepBullet.MatchString(l.text) {
 			continue
 		}
-		if strings.Contains(l.text, "the human's yes") {
+		if strings.Contains(l.prose, "the human's yes") {
 			for _, c := range l.codes {
 				yes[normCode(c)] = true
 			}
@@ -730,7 +923,9 @@ func lintMaintWrites(lines, raw []skillLine, codes []codeLine, banned map[int]bo
 		}
 		switch {
 		case !c.fenced:
-			if !strings.Contains(raw[c.n-1].text, "the human's yes") {
+			// The yes is prose on the comment-stripped line: a yes in a
+			// comment or inside the code span is no yes.
+			if !strings.Contains(lines[c.n-1].prose, "the human's yes") {
 				report(c.n, "%s in a code span without \"the human's yes\" on the line", w)
 			}
 		case c.block != cmdBlock:
@@ -1173,22 +1368,39 @@ func TestMaintainerDraftsAreKnown(t *testing.T) {
 // fails: esc refuses links in skill directories, and Windows checkouts break
 // them.
 func TestMaintainerSkillMirror(t *testing.T) {
-	claudeRoot := filepath.Join(maintRoot, ".claude", "skills")
-	agentsRoot := filepath.Join(maintRoot, ".agents", "skills")
+	for _, p := range mirrorProblems(maintRoot) {
+		t.Error(p)
+	}
+}
+
+// mirrorProblems checks the two skill roots under root against
+// maintainerSkills and maintainerDrafts.
+func mirrorProblems(root string) []string {
+	var probs []string
+	fail := func(format string, args ...any) { probs = append(probs, fmt.Sprintf(format, args...)) }
+	claudeRoot := filepath.Join(root, ".claude", "skills")
+	agentsRoot := filepath.Join(root, ".agents", "skills")
 	allDrafts := true
 	for _, name := range maintainerSkills {
 		if !maintainerDrafts[name] {
 			allDrafts = false
 		}
 	}
+	// A linked .agents or .agents/skills would make every copy below it a
+	// link in effect, so refuse the link itself.
+	for _, p := range []string{filepath.Join(root, ".agents"), agentsRoot} {
+		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			fail("%s is a symlink; it must be a regular directory", p)
+		}
+	}
 	entries, err := os.ReadDir(agentsRoot)
 	switch {
 	case os.IsNotExist(err):
 		if !allDrafts {
-			t.Fatalf("%s does not exist, but some maintainer skills are not drafts", agentsRoot)
+			fail("%s does not exist, but some maintainer skills are not drafts", agentsRoot)
 		}
 	case err != nil:
-		t.Fatal(err)
+		fail("%v", err)
 	default:
 		known := map[string]bool{}
 		for _, n := range maintainerSkills {
@@ -1196,45 +1408,131 @@ func TestMaintainerSkillMirror(t *testing.T) {
 		}
 		for _, e := range entries {
 			if !known[e.Name()] {
-				t.Errorf("%s holds %q, which is not a maintainer skill", agentsRoot, e.Name())
+				fail("%s holds %q, which is not a maintainer skill", agentsRoot, e.Name())
 			}
 		}
 	}
 	for _, name := range maintainerSkills {
-		t.Run(name, func(t *testing.T) {
-			var bodies [][]byte
-			for _, root := range []string{claudeRoot, agentsRoot} {
-				dir := filepath.Join(root, name)
-				file := filepath.Join(dir, "SKILL.md")
-				for _, p := range []string{dir, file} {
-					fi, err := os.Lstat(p)
-					if err == nil && fi.Mode()&os.ModeSymlink != 0 {
-						t.Errorf("%s is a symlink; it must be a regular copy", p)
-					}
+		var bodies [][]byte
+		for _, sroot := range []string{claudeRoot, agentsRoot} {
+			dir := filepath.Join(sroot, name)
+			file := filepath.Join(dir, "SKILL.md")
+			for _, p := range []string{dir, file} {
+				fi, err := os.Lstat(p)
+				if err == nil && fi.Mode()&os.ModeSymlink != 0 {
+					fail("%s is a symlink; it must be a regular copy", p)
 				}
-				fi, err := os.Lstat(file)
-				if maintainerDrafts[name] {
-					if err == nil {
-						t.Errorf("%s exists, but %s is a draft", file, name)
-					}
-					continue
-				}
-				if err != nil {
-					t.Errorf("%s: %v", file, err)
-					continue
-				}
-				if !fi.Mode().IsRegular() {
-					t.Errorf("%s is not a regular file", file)
-					continue
-				}
-				b, err := os.ReadFile(file)
-				if err != nil {
-					t.Fatal(err)
-				}
-				bodies = append(bodies, b)
 			}
-			if len(bodies) == 2 && !bytes.Equal(bodies[0], bodies[1]) {
-				t.Errorf("the two copies of %s/SKILL.md differ; copy .claude/skills to .agents/skills", name)
+			fi, err := os.Lstat(file)
+			if maintainerDrafts[name] {
+				if err == nil {
+					fail("%s exists, but %s is a draft", file, name)
+				}
+				continue
+			}
+			if err != nil {
+				fail("%s: %v", file, err)
+				continue
+			}
+			if !fi.Mode().IsRegular() {
+				fail("%s is not a regular file", file)
+				continue
+			}
+			b, err := os.ReadFile(file)
+			if err != nil {
+				fail("%v", err)
+				continue
+			}
+			bodies = append(bodies, b)
+		}
+		if len(bodies) == 2 && !bytes.Equal(bodies[0], bodies[1]) {
+			fail("the two copies of %s/SKILL.md differ; copy .claude/skills to .agents/skills", name)
+		}
+	}
+	return probs
+}
+
+// TestMaintLintFixRound1 holds the bypasses a review found: bundled and
+// abbreviated flags, quotes, -R in the middle of a gh command, a yes that
+// only a comment gives, and gh tokens that are not paths.
+func TestMaintLintFixRound1(t *testing.T) {
+	const name = "esc-release"
+	for _, c := range []struct {
+		label, extra string
+		n            int
+		sub          string
+	}{
+		// I1 to I3: one normalizer before every ban lookup.
+		{"push -uf", "2. Run `git push -uf origin main` after the human's yes.", 1, "forbidden"},
+		{"tag -fa", "2. Run `git tag -fa v1.2.3 -m x` after the human's yes.", 1, "forbidden"},
+		{"push --del", "2. Run `git push --del origin x` after the human's yes.", 1, "forbidden"},
+		{"tag --del", "2. Run `git tag --del v1` after the human's yes.", 1, "forbidden"},
+		{"push quoted :ref", "2. Run `git push origin ':refs/tags/x'` after the human's yes.", 1, "forbidden"},
+		{"push quoted +ref", "2. Run `git push origin \"+main\"` after the human's yes.", 1, "forbidden"},
+		// I4: hooks.
+		{"commit -n", "2. Run `git commit -n -m x` after the human's yes.", 1, "forbidden"},
+		{"commit -nm", "2. Run `git commit -nm x` after the human's yes.", 1, "forbidden"},
+		{"hooksPath", "2. Run `git -c core.hooksPath=/dev/null commit -m x` after the human's yes.", 1, "forbidden"},
+		// I5: a yes in a comment, or inside the code, is no yes.
+		{"comment-only yes", "2. Run `git push origin main`. <!-- the human's yes -->", 1, "the human's yes"},
+		{"yes inside code", "2. Run `git push origin main # the human's yes`.", 1, "the human's yes"},
+		// I6: -R anywhere in a gh command.
+		{"gh release -R edit", "2. Run `gh release -R o/r edit <tag>`.", 1, "the human's yes"},
+		{"gh pr --repo merge", "2. Run `gh pr --repo o/r merge 1`.", 1, "the human's yes"},
+		{"gh pr -R placeholder merge", "2. Run `gh pr -R <o>/<r> merge 1`.", 1, "the human's yes"},
+		{"gh -R run list", "2. Run `gh -R tensorgroup/openescapement run list`.", 0, ""},
+		{"gh --repo= view", "2. Run `gh release view <tag> --repo=tensorgroup/openescapement`.", 0, ""},
+		{"gh --repo view", "2. Run `gh release view <tag> --repo tensorgroup/openescapement`.", 0, ""},
+		{"gh -R run download", "2. Run `gh -R o/r run download 1 -n nope`.", 1, "nope"},
+		{"cp -R missing", "2. Run `cp -R tools/nothere <dir>/x`.", 1, "does not exist"},
+		// M1: git options that take a value.
+		{"--namespace push", "2. Run `git --namespace x push origin main`.", 1, "the human's yes"},
+		{"--attr-source push", "2. Run `git --attr-source HEAD push origin main`.", 1, "the human's yes"},
+		{"--namespace --force", "2. Run `git --namespace x push --force` after the human's yes.", 1, "forbidden"},
+		// M2: every way to write govulncheck.allow.
+		{"quoted redirect", "2. Run `echo x >> \"govulncheck.allow\"`.", 1, "forbidden"},
+		{"quoted tee", "2. Run `echo x | tee -a 'govulncheck.allow'`.", 1, "forbidden"},
+		{"sed -i", "2. Run `sed -i.bak -e '$a x' govulncheck.allow`.", 1, "forbidden"},
+		{"cp over", "2. Run `cp <dir>/allow govulncheck.allow`.", 1, "forbidden"},
+		{"mv over", "2. Run `mv <dir>/allow govulncheck.allow`.", 1, "forbidden"},
+		// M3: a quoted command name.
+		{"quoted git", "2. Run `\"git\" push origin main`.", 1, "the human's yes"},
+		{"quoted gh", "2. Run `'gh' release edit <tag>`.", 1, "the human's yes"},
+		// M4: a tag move through the API, even with a yes.
+		{"api PATCH tag", "2. Run `gh api -X PATCH repos/{owner}/{repo}/git/refs/tags/x -F force=true` after the human's yes.", 1, "forbidden"},
+		{"api POST tag", "2. Run `gh api --method POST repos/{owner}/{repo}/git/refs/tags/x` after the human's yes.", 1, "forbidden"},
+		// M5: gh placeholders and a ; after a path.
+		{"api placeholder", "2. Run `gh api repos/{owner}/{repo}/releases/latest`.", 0, ""},
+		{"trailing semicolon", "2. Run `bash tools/reproduce.sh; echo ok`.", 0, ""},
+		// Beyond the list: a tag move through update-ref, and a concrete
+		// gh api endpoint, which is not a repo path.
+		{"update-ref tag", "2. Run `git update-ref -d refs/tags/v1.2.3` after the human's yes.", 1, "forbidden"},
+		{"api endpoint", "2. Run `gh api repos/tensorgroup/openescapement/releases/latest`.", 0, ""},
+		// M6: one message per banned line.
+		{"banned ref not a path", "2. Run `git push origin :refs/tags/x` after the human's yes.", 1, "forbidden"},
+	} {
+		t.Run(c.label, func(t *testing.T) {
+			wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, c.extra)), c.n, c.sub)
+		})
+	}
+}
+
+// TestMaintainerSkillMirrorRefusesLinkedRoot is M7: .agents or
+// .agents/skills as a symlink fails the mirror check.
+func TestMaintainerSkillMirrorRefusesLinkedRoot(t *testing.T) {
+	for _, linked := range []string{".agents", ".agents/skills"} {
+		t.Run(linked, func(t *testing.T) {
+			root := t.TempDir()
+			target := t.TempDir()
+			parent := filepath.Join(root, filepath.Dir(linked))
+			if err := os.MkdirAll(parent, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, filepath.Join(root, linked)); err != nil {
+				t.Fatal(err)
+			}
+			if errs := mirrorProblems(root); len(errs) == 0 {
+				t.Errorf("a symlinked %s passed the mirror check", linked)
 			}
 		})
 	}
