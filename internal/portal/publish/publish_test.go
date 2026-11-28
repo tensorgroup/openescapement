@@ -511,8 +511,12 @@ func TestListReportsOldManifestPerClone(t *testing.T) {
 		t.Errorf("good clone has a problem: %q", byName["org-baseline"].Problem)
 	}
 	leg := byName["legacy"]
-	if leg.Dir != old || !strings.Contains(leg.Problem, "pack.json") || !strings.Contains(leg.Problem, "pack.yaml") {
+	if leg.Dir != old || !strings.Contains(leg.Problem, "pack.json") || !strings.Contains(leg.Problem, "pack.yaml") ||
+		!strings.Contains(leg.Problem, "legacy") || !strings.Contains(leg.Problem, "Converting from YAML") {
 		t.Errorf("old clone entry = %+v", leg)
+	}
+	if strings.Contains(leg.Problem, mgrDir) {
+		t.Errorf("Problem must not hold the server path: %q", leg.Problem)
 	}
 }
 

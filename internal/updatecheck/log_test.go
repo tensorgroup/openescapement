@@ -166,3 +166,21 @@ func TestAppendLogRefusesSymlinkedFiles(t *testing.T) {
 		t.Errorf("the symlinked log must stay a symlink: %v %v", fi, err)
 	}
 }
+
+func TestLoadLogRefusesSymlinkedFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".escapement"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "log")
+	line := `{"time":"1990-01-01T00:00:00Z","outcome":"ok_current","cadence":"7d","prompt":"none"}` + "\n"
+	if err := os.WriteFile(target, []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, logPath(root)); err != nil {
+		t.Fatal(err)
+	}
+	if es, err := LoadLog(root); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("want a symlink refusal, got %v, %v", es, err)
+	}
+}

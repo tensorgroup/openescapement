@@ -546,3 +546,25 @@ func TestAppendOutboxRefusesSymlinkedFile(t *testing.T) {
 		t.Fatalf("wrote through the symlink: %q", b)
 	}
 }
+
+func TestLoadOutboxRefusesSymlinkedFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".escapement"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "planted")
+	if err := os.WriteFile(target, []byte(`{"endpoint":"https://t.example/i"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, ".escapement", "outbox.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := loadOutbox(root); err == nil {
+		t.Fatal("loadOutbox: want a symlink refusal")
+	}
+	sent := 0
+	send := func(string, Envelope) error { sent++; return nil }
+	if _, _, _, err := FlushOutbox(root, send, time.Now()); err == nil || sent != 0 {
+		t.Fatalf("FlushOutbox must refuse before sending: err=%v sent=%d", err, sent)
+	}
+}

@@ -94,3 +94,24 @@ func TestOpenAppendRefusesSymlink(t *testing.T) {
 		t.Fatalf("append = %q", b)
 	}
 }
+
+func TestReadFileNoFollow(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := esc.ReadFileNoFollow(filepath.Join(dir, "absent")); !os.IsNotExist(err) {
+		t.Fatalf("absent file must keep IsNotExist, got %v", err)
+	}
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := esc.ReadFileNoFollow(target); err != nil || string(b) != "x" {
+		t.Fatalf("plain read = %q, %v", b, err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := esc.ReadFileNoFollow(link); err == nil || !strings.Contains(err.Error(), "symlink") || os.IsNotExist(err) {
+		t.Fatalf("want a symlink refusal, got %v", err)
+	}
+}

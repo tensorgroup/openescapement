@@ -189,10 +189,14 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 		{".gitignore", "update-log.jsonl\n"},
 	} {
 		p := filepath.Join(root, config.Dir, f.name)
-		if _, err := os.Lstat(p); os.IsNotExist(err) {
+		fi, err := os.Lstat(p)
+		switch {
+		case os.IsNotExist(err):
 			if err := esc.CreateNew(p, []byte(f.body), 0o644); err != nil {
 				return exitCode(err, stderr)
 			}
+		case err == nil && fi.Mode()&os.ModeSymlink != 0:
+			fmt.Fprintf(stderr, "esc: notice: %s is a symlink; left as is, nothing written through it\n", filepath.Join(config.Dir, f.name))
 		}
 	}
 	if len(detected) == 0 {
@@ -832,7 +836,8 @@ func planNewPin(ctx context.Context, root, src, ref string) (cfg *config.Config,
 	cfg.Packs[idx].Ref = ref
 	plan, err = engine.PlanConfig(ctx, root, cfg)
 	if err != nil {
-		return nil, 0, "", nil, err
+		// The pin is one the user asked for, not one already in config.json.
+		return nil, 0, "", nil, fmt.Errorf("cannot update to %s: %w", ref, err)
 	}
 	return cfg, idx, old, plan, nil
 }

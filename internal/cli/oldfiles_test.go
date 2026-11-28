@@ -239,8 +239,8 @@ func TestUpdateToOldManifestStops(t *testing.T) {
 	writeFiles(t, root, map[string]string{".escapement/update-log.jsonl": overdueLog})
 	overrideMaybe(t, false, "")
 	out := expectStop(t, root, 4, []string{root}, "update", "--ref", "v1.0.0")
-	if !strings.Contains(out, "v1.0.0") || !strings.Contains(out, "pack.json") {
-		t.Errorf("update must name the pin and pack.json:\n%s", out)
+	if !strings.Contains(out, "cannot update to v1.0.0:") || !strings.Contains(out, "pack.json") {
+		t.Errorf("update must say it cannot update to the requested pin, and name pack.json:\n%s", out)
 	}
 }
 
@@ -343,8 +343,16 @@ func TestInitDoesNotWriteThroughSymlinkedSigners(t *testing.T) {
 	if err := os.Symlink(filepath.Join(elsewhere, "gi"), filepath.Join(root, ".escapement", ".gitignore")); err != nil {
 		t.Fatal(err)
 	}
-	run(t, root, "init", "--yes")
+	code, out := run(t, root, "init", "--yes")
+	if code != 0 {
+		t.Errorf("init with symlinked scaffold files: want exit 0, got %d:\n%s", code, out)
+	}
 	if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
 		t.Errorf("init wrote through a symlink into %s: %v", elsewhere, entries)
+	}
+	for _, name := range []string{"allowed_signers", ".gitignore"} {
+		if !strings.Contains(out, filepath.Join(".escapement", name)+" is a symlink") {
+			t.Errorf("init must print a notice naming %s:\n%s", name, out)
+		}
 	}
 }

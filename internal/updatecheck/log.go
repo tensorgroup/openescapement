@@ -40,11 +40,12 @@ func logPath(root string) string {
 }
 
 // LoadLog reads the JSONL log; returns (nil, nil) if the file does not exist.
+// A symlinked log file is refused with a plain error.
 // Lines that fail to parse (a truncated tail or a hand-edited line) are
 // silently skipped so one corrupt line never makes the whole history
 // unreadable. Errors are returned only for real I/O failures.
 func LoadLog(root string) ([]Entry, error) {
-	data, err := os.ReadFile(logPath(root))
+	data, err := esc.ReadFileNoFollow(logPath(root))
 	if os.IsNotExist(err) {
 		return nil, nil
 	}

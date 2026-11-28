@@ -47,9 +47,10 @@ func outboxPath(root string) string {
 // not exist. A line that fails to parse (a truncated tail, a hand-edited
 // line) is skipped and counted rather than failing the whole read, matching
 // updatecheck.LoadLog's discipline: one corrupt line never makes the rest
-// of the queue unreadable. Errors are returned only for real I/O failures.
+// of the queue unreadable. Errors are returned only for real I/O failures
+// and for a symlinked outbox file, which is refused.
 func loadOutbox(root string) (entries []outboxEntry, corrupt int, err error) {
-	data, err := os.ReadFile(outboxPath(root))
+	data, err := esc.ReadFileNoFollow(outboxPath(root))
 	if os.IsNotExist(err) {
 		return nil, 0, nil
 	}

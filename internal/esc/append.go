@@ -25,6 +25,19 @@ func OpenAppend(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY|noFollow, 0o644)
 }
 
+// ReadFileNoFollow reads path, refusing a symlink at it with a plain error
+// (a containment refusal). An absent file keeps os.IsNotExist.
+func ReadFileNoFollow(path string) ([]byte, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("refusing to read %s: it is a symlink", path)
+	}
+	return os.ReadFile(path)
+}
+
 // CreateNew writes data to path only when nothing exists there. O_EXCL
 // refuses an existing path, a symlink included, so it never writes through
 // a link.

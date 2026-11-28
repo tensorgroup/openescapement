@@ -121,7 +121,8 @@ func (m *Manager) List(ctx context.Context) ([]PackInfo, error) {
 	for _, name := range names {
 		info, err := m.Get(ctx, name)
 		if errors.Is(err, esc.ErrOldFormat) {
-			infos = append(infos, PackInfo{Name: name, Dir: filepath.Join(m.Dir, name), Problem: err.Error()})
+			dir := filepath.Join(m.Dir, name)
+			infos = append(infos, PackInfo{Name: name, Dir: dir, Problem: oldManifestProblem(name, dir)})
 			continue
 		}
 		if err != nil {
@@ -130,6 +131,14 @@ func (m *Manager) List(ctx context.Context) ([]PackInfo, error) {
 		infos = append(infos, *info)
 	}
 	return infos, nil
+}
+
+// oldManifestProblem is the portal text for a clone that still holds the
+// old pack.yaml. It names the clone and the fix, never the server path.
+func oldManifestProblem(name, dir string) string {
+	_, jerr := os.Lstat(filepath.Join(dir, pack.ManifestFile))
+	return fmt.Sprintf("%s holds %s, the old YAML format; esc reads %s now. %s",
+		name, pack.OldManifestFile, pack.ManifestFile, esc.OldFileFix(jerr == nil, pack.OldManifestFile, pack.ManifestFile))
 }
 
 // Get loads and returns the pack clone named name.
