@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/source"
 	"github.com/tensorgroup/openescapement/internal/strictjson"
 )
 
@@ -80,6 +81,13 @@ func LoadSources(dir string) (*Sources, error) {
 	for _, sk := range s.Skills {
 		if !ValidName.MatchString(sk.Name) {
 			return nil, fmt.Errorf("%s: skill name %q must match %s (it becomes a filesystem path component)", SourcesFile, sk.Name, ValidName)
+		}
+		// Subdir is joined under a checkout by update-skill: the same lexical
+		// rule as a config source's //subdir applies.
+		if sk.Subdir != "" {
+			if err := source.ValidSubdir(sk.Subdir); err != nil {
+				return nil, fmt.Errorf("%w: %s: skill %s: %w", esc.ErrManifest, SourcesFile, sk.Name, err)
+			}
 		}
 	}
 	return &s, nil

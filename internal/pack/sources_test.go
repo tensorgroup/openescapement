@@ -116,3 +116,15 @@ func TestLoadSourcesStopsOnOldSourcesYAML(t *testing.T) {
 		t.Fatalf("want ErrManifest + ErrOldFormat, got %v", err)
 	}
 }
+
+func TestLoadSourcesRefusesBadSubdir(t *testing.T) {
+	dir := t.TempDir()
+	doc := `{"schema":1,"skills":[{"name":"x","source":"s","subdir":"../x","ref":"r","commit":"c","hash":"h"}]}`
+	if err := os.WriteFile(filepath.Join(dir, SourcesFile), []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadSources(dir)
+	if err == nil || !errors.Is(err, esc.ErrManifest) {
+		t.Fatalf("want ErrManifest, got %v", err)
+	}
+}

@@ -40,6 +40,7 @@ internal/pack/manifest.go	DecodeManifest	"%w: parsing %s: %w"	ErrManifest	not a 
 internal/pack/pack.go	(*Manifest).validate	"%w: %s"	ErrManifest	not a containment refusal: a manifest validation failure; the message is built from declared pack.json fields, and validate opens no file
 internal/pack/pack.go	Load	"%w: reading %s in %s: %w"	ErrManifest	not a containment refusal: a read failure of pack.json (os.ReadFile); an ELOOP or ENOTDIR cause stays kind containment through %w
 internal/pack/pack.go	Load	"%w: rules %q and %q both resolve to rule file %q"	ErrManifest	not a containment refusal: two declared rule paths resolve to the same rule file name; a collision of declared pack data
+internal/pack/sources.go	LoadSources	"%w: %s: skill %s: %w"	ErrManifest	not a containment refusal: a lexical check on a sources.json subdir string before any path is joined or read; Fetch refuses a symlinked subdir with esc.Containmentf
 internal/pack/sources.go	LoadSources	"%w: %s: unsupported schema %d (want 1)"	ErrManifest	not a containment refusal: sources.json decoded but its schema number is not 1; a value check on the content
 internal/pack/sources.go	LoadSources	"%w: parsing %s: %w"	ErrManifest	not a containment refusal: sources.json bytes failed strict JSON decoding; the cause is a decode error of bytes already read
 internal/render/block.go	Splice	"%w: a rule body contains the block marker %q"	ErrManifest	not a containment refusal: a rule body contains the managed block marker; a check on content in memory, no file is touched

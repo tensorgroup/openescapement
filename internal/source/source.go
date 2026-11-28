@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -55,12 +56,61 @@ func ParseSource(s string) (*Parsed, error) {
 	url, subdir := rest, ""
 	if idx := strings.Index(rest, "//"); idx >= 0 {
 		url, subdir = rest[:idx], rest[idx+2:]
+		if err := ValidSubdir(subdir); err != nil {
+			return nil, fmt.Errorf("source %s: %w", s, err)
+		}
 	}
 	full := scheme + url
 	if scheme == "" && !strings.Contains(url, "@") {
 		full = "https://" + url
 	}
 	return &Parsed{URL: full, Subdir: subdir}, nil
+}
+
+// ValidSubdir is the lexical rule for a pack subdirectory inside a git
+// checkout: canonical (path.Clean leaves it unchanged), relative, not empty,
+// no ".." element, no backslash, and no element named .git in any case. The
+// subdir selects which bytes of the signed checkout become the pack, so a
+// subdir that leaves the checkout or reaches into git's own metadata must
+// stop here, before anything reads the disk.
+func ValidSubdir(s string) error {
+	switch {
+	case s == "":
+		return fmt.Errorf("pack subdirectory is empty after //")
+	case strings.Contains(s, `\`):
+		return fmt.Errorf("pack subdirectory %q contains a backslash", s)
+	case path.IsAbs(s):
+		return fmt.Errorf("pack subdirectory %q is absolute", s)
+	case path.Clean(s) != s || s == ".":
+		return fmt.Errorf("pack subdirectory %q is not canonical", s)
+	}
+	for _, el := range strings.Split(s, "/") {
+		if el == ".." {
+			return fmt.Errorf("pack subdirectory %q leaves the checkout", s)
+		}
+		if strings.EqualFold(el, ".git") {
+			return fmt.Errorf("pack subdirectory %q reaches into .git", s)
+		}
+	}
+	return nil
+}
+
+// refuseSymlinkedSubdir refuses a symlink on any element of subdir under
+// checkout: a symlink there would make the pack bytes come from outside the
+// signed checkout.
+func refuseSymlinkedSubdir(checkout, subdir string) error {
+	cur := checkout
+	for _, el := range strings.Split(subdir, "/") {
+		cur = filepath.Join(cur, el)
+		info, err := os.Lstat(cur)
+		if err != nil {
+			return nil // the not-found check that follows reports it
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return esc.Containmentf("refusing to read pack subdirectory %s: %s is a symlink", subdir, cur)
+		}
+	}
+	return nil
 }
 
 var unsafeChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
@@ -147,6 +197,9 @@ func Fetch(ctx context.Context, ref config.PackRef, cacheDir, repoRoot string) (
 	}
 	dir := checkout
 	if parsed.Subdir != "" {
+		if err := refuseSymlinkedSubdir(checkout, parsed.Subdir); err != nil {
+			return nil, err
+		}
 		dir = filepath.Join(checkout, filepath.FromSlash(parsed.Subdir))
 	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
