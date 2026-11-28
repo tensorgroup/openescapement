@@ -333,7 +333,7 @@ Rule-file frontmatter stays YAML-shaped, but esc reads it with a strict reader t
 - A second `targets` or `paths` key is an error.
 - A tag (`!`), an alias, a merge key (`<<`), or an explicit key (`?`) on a key or list item is an error. A `?` is an error at any key position, with or without a space after it.
 - A flow collection (`[` or `{`) that continues onto the next line is an error. Write it on one line.
-- The first line must be a `key: value` line at column 0. An indented first line, a flow collection (`{a: 1}`) on the first line, or node properties alone on it (`&a`) is an error.
+- The first line must be a `key: value` line at column 0. An indented first line, a flow collection (`{a: 1}`) on the first line, node properties alone on it (`&a`), or properties then `]`, `}`, or `,` (`&a]`) is an error.
 - A plain `paths` entry that YAML reads as a number, a boolean, or null (`0XA`, `1e5`, `yes`, `~`) is an error. Quote it.
 - The word `targets` or `paths` in the value of another key is an error until you quote that value. A line of a block scalar (`|` or `>`) cannot be quoted, so rewrite a line there that holds either word. A block scalar line that opens a `[` or `{` and does not close it on that line is an error too.
 - A body-only file that begins with blank lines and then `---` is an error. Remove the blank lines or the fence.
