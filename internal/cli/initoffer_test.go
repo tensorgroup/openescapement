@@ -292,10 +292,10 @@ func TestAskPlacementWarnsWhenNoGitUndo(t *testing.T) {
 	var warned, quiet bytes.Buffer
 	askPlacement(&warned, bufio.NewReader(strings.NewReader("n\n")), targets, true)
 	askPlacement(&quiet, bufio.NewReader(strings.NewReader("n\n")), targets, false)
-	if !strings.Contains(warned.String(), "not a git repository") || !strings.Contains(warned.String(), "no undo") {
+	if !strings.Contains(warned.String(), "git cannot check this directory (no repository, or git refuses it)") || !strings.Contains(warned.String(), "no undo") {
 		t.Errorf("expected a no-undo warning at the gate, got:\n%s", warned.String())
 	}
-	if strings.Contains(quiet.String(), "not a git repository") {
+	if strings.Contains(quiet.String(), "git cannot check this directory") {
 		t.Errorf("a real git repo must not be warned about:\n%s", quiet.String())
 	}
 }
@@ -835,7 +835,7 @@ func TestInitWarnsThereIsNoUndoOutsideAGitRepo(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("init exit %d:\n%s", code, out)
 	}
-	if !strings.Contains(out, "not a git repository") || !strings.Contains(out, "no undo") {
+	if !strings.Contains(out, "git cannot check this directory (no repository, or git refuses it)") || !strings.Contains(out, "no undo") {
 		t.Errorf("the gate must say there is no undo here, got:\n%s", out)
 	}
 	content, _ := os.ReadFile(filepath.Join(root, "CLAUDE.md"))

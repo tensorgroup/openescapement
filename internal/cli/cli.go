@@ -180,6 +180,9 @@ func configTemplate(targets []string, skills bool) *config.Config {
 	}
 	if len(targets) > 0 {
 		c.Notes = "targets lists what esc init found in this repo. Remove an entry to stop managing that target."
+		if skills {
+			c.Notes = "targets lists what esc init found in this repo, plus what it added."
+		}
 		c.Targets = targets
 	}
 	return c
@@ -293,7 +296,11 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 	// leaves nothing behind.
 	addSkills := *withSkills
 	if !addSkills && br != nil {
-		addSkills = askSkills(o.stdout, br)
+		var ended bool
+		if addSkills, ended = askSkills(o.stdout, br); ended {
+			// Ctrl-D ends the TTY session: no placement question follows.
+			br = nil
+		}
 	}
 	// EnsureDir refuses a symlinked .escapement before the first write.
 	if err := config.EnsureDir(root); err != nil {
@@ -338,7 +345,11 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 		fmt.Fprintf(o.stdout, "Added the esc skills (%s). `esc sync` writes them to .claude/skills.\n", config.BuiltinSource)
 	}
 	if len(detected) == 0 {
-		fmt.Fprintln(o.stdout, "Add pack sources to the config, then run `esc sync`.")
+		if addSkills {
+			fmt.Fprintln(o.stdout, "Run `esc sync` to write them. Add pack sources to the config for policy.")
+		} else {
+			fmt.Fprintln(o.stdout, "Add pack sources to the config, then run `esc sync`.")
+		}
 		return 0
 	}
 	fmt.Fprintln(o.stdout)

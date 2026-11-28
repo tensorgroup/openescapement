@@ -88,7 +88,7 @@ func askPlacement(w io.Writer, br *bufio.Reader, targets []Detected, noGitUndo b
 		fmt.Fprintf(w, "  %s\n", d.Path)
 	}
 	if noGitUndo {
-		fmt.Fprintln(w, "Note: this directory is not a git repository, so there is no undo for that write.")
+		fmt.Fprintln(w, "Note: git cannot check this directory (no repository, or git refuses it), so there is no undo for that write.")
 	}
 	fmt.Fprint(w, "Place the marker now? [y/N] ")
 	switch strings.ToLower(strings.TrimSpace(readBoundedLine(br, maxOfferAnswerBytes))) {
@@ -130,15 +130,25 @@ func describeTargets(targets []Detected) string {
 // whatever it collected either way (a short read on error, or a truncated
 // answer at the bound, both just fail to match a recognized answer below).
 func readBoundedLine(br *bufio.Reader, max int) string {
+	line, _ := readAnswer(br, max)
+	return line
+}
+
+// readAnswer is readBoundedLine that also reports whether the input ended
+// (EOF, Ctrl-D on a terminal) before a newline.
+func readAnswer(br *bufio.Reader, max int) (line string, ended bool) {
 	buf := make([]byte, 0, max)
 	for len(buf) < max {
 		b, err := br.ReadByte()
-		if err != nil || b == '\n' {
+		if err != nil {
+			return string(buf), true
+		}
+		if b == '\n' {
 			break
 		}
 		buf = append(buf, b)
 	}
-	return string(buf)
+	return string(buf), false
 }
 
 // applyPlacement writes render.Placeholder into the detected file at the
@@ -293,14 +303,23 @@ func initInteractive(yes bool) (io.Reader, bool) {
 // default is no: an empty answer, EOF, the read bound, and any answer other
 // than y or yes all decline. It reads from the same reader as the placement
 // questions that follow, so answers that arrive together are not lost.
-func askSkills(w io.Writer, br *bufio.Reader) bool {
+//
+// ended reports EOF (Ctrl-D) before a newline, even after a "y": the user
+// ended the session, so the answer is no and init asks nothing more.
+func askSkills(w io.Writer, br *bufio.Reader) (add, ended bool) {
 	fmt.Fprintln(w, "esc can add three skills to this repo: esc-setup, esc-configure, and esc-maintain. They let a coding agent run esc for you, and esc sync keeps them current.")
 	fmt.Fprint(w, "Add the esc skills to this repo? [y/N] ")
-	switch strings.ToLower(strings.TrimSpace(readBoundedLine(br, maxOfferAnswerBytes))) {
-	case "y", "yes":
-		return true
+	line, ended := readAnswer(br, maxOfferAnswerBytes)
+	if ended {
+		// The prompt has no newline after it; end the line it left open.
+		fmt.Fprintln(w)
+		return false, true
 	}
-	return false
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "y", "yes":
+		return true, false
+	}
+	return false, false
 }
 
 // parseMarker maps the --marker flag value to a placement. An empty value

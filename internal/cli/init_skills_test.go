@@ -569,3 +569,74 @@ func TestInitWithSkillsThenSyncWritesOnlySkills(t *testing.T) {
 		t.Errorf("status --check exit %d:\n%s", code, out)
 	}
 }
+
+// The line after the added line tells the next step: sync writes the
+// skills, and a policy pack is optional. Without skills the base line stays.
+func TestInitGreenfieldNextStepLine(t *testing.T) {
+	noTTY(t)
+	const base = "Add pack sources to the config, then run `esc sync`.\n"
+	const withSkills = "Run `esc sync` to write them. Add pack sources to the config for policy.\n"
+	root := t.TempDir()
+	code, out := run(t, root, "init", "--with-skills")
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if want := "Initialized " + config.Path(root) + "\n" + skillsAddedLine + withSkills; out != want {
+		t.Errorf("with skills: output =\n%q\nwant\n%q", out, want)
+	}
+	root = t.TempDir()
+	code, out = run(t, root, "init")
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if want := "Initialized " + config.Path(root) + "\n" + base; out != want {
+		t.Errorf("without skills: output =\n%q\nwant\n%q", out, want)
+	}
+}
+
+func TestInitNotesNameAddedTargets(t *testing.T) {
+	noTTY(t)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"init", "--with-skills"}, "targets lists what esc init found in this repo, plus what it added."},
+		{[]string{"init"}, "targets lists what esc init found in this repo. Remove an entry to stop managing that target."},
+	} {
+		root := committedRepo(t, map[string]string{"CLAUDE.md": "# P\n"})
+		if code, out := run(t, root, tc.args...); code != 0 {
+			t.Fatalf("%v: exit %d:\n%s", tc.args, code, out)
+		}
+		cfg, err := config.Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Notes != tc.want {
+			t.Errorf("%v: notes = %q, want %q", tc.args, cfg.Notes, tc.want)
+		}
+	}
+}
+
+// Ctrl-D (EOF) at the skills question ends the TTY session: init adds no
+// skills and asks no placement question.
+func TestInitEOFAtSkillsQuestionEndsSession(t *testing.T) {
+	for _, input := range []string{"", "y"} {
+		t.Run(fmt.Sprintf("%q", input), func(t *testing.T) {
+			root := committedRepo(t, map[string]string{"CLAUDE.md": "# P\n\nrules\n"})
+			fakeStdin(t, input)
+			code, out := run(t, root, "init")
+			if code != 0 {
+				t.Fatalf("exit %d:\n%s", code, out)
+			}
+			if strings.Contains(out, "Place the marker now?") {
+				t.Errorf("the placement question was asked after EOF:\n%s", out)
+			}
+			if p := loadPacks(t, root); len(p) != 0 {
+				t.Errorf("packs = %+v, want [] after EOF", p)
+			}
+			if b, _ := os.ReadFile(filepath.Join(root, "CLAUDE.md")); string(b) != "# P\n\nrules\n" {
+				t.Errorf("CLAUDE.md changed: %q", b)
+			}
+		})
+	}
+}
