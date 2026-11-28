@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -258,6 +259,7 @@ func parseSkillLines(body string) []skillLine {
 				inStop = false
 			}
 			l.prose, l.codes = splitInline(text)
+			l.prose, l.codes = splitHTMLCode(l.prose, l.codes)
 		}
 		l.section = section
 		if inStop {
@@ -269,6 +271,17 @@ func parseSkillLines(body string) []skillLine {
 		lines = append(lines, l)
 	}
 	return lines
+}
+
+var htmlCodeRe = regexp.MustCompile(`(?i)<code>(.*?)</code>`)
+
+// splitHTMLCode moves each <code>...</code> span out of prose into codes, so
+// it is checked like a backtick span.
+func splitHTMLCode(prose string, codes []string) (string, []string) {
+	for _, m := range htmlCodeRe.FindAllStringSubmatch(prose, -1) {
+		codes = append(codes, m[1])
+	}
+	return htmlCodeRe.ReplaceAllString(prose, " \x00 "), codes
 }
 
 var cmdTokenRe = regexp.MustCompile(`\|\||&&|[|;()&]|[^\s|;()&]+`)
@@ -287,23 +300,23 @@ type codeCommand struct {
 	flags []string
 }
 
-// codeCommands tokenizes a code span or fenced line. A token "esc" followed
-// by a word starts a command; after "pack" the next word joins the path.
+// codeCommands tokenizes a code span or fenced line. A token whose base name
+// is "esc" (esc, ./esc, bin/esc) followed by a word starts a command; after "pack" the next word joins the path.
 // Every following token that starts with "-" is a flag, up to a terminator.
 func codeCommands(code string) []codeCommand {
 	toks := cmdTokenRe.FindAllString(code, -1)
 	var cmds []codeCommand
 	for i := 0; i < len(toks); i++ {
-		if toks[i] != "esc" || i+1 >= len(toks) || isTerminator(toks[i+1]) {
+		if path.Base(toks[i]) != "esc" || i+1 >= len(toks) || isTerminator(toks[i+1]) {
 			continue
 		}
 		i++
-		path := toks[i]
-		if path == "pack" && i+1 < len(toks) && !isTerminator(toks[i+1]) && !strings.HasPrefix(toks[i+1], "-") {
+		cmdPath := toks[i]
+		if cmdPath == "pack" && i+1 < len(toks) && !isTerminator(toks[i+1]) && !strings.HasPrefix(toks[i+1], "-") {
 			i++
-			path += " " + toks[i]
+			cmdPath += " " + toks[i]
 		}
-		c := codeCommand{path: path}
+		c := codeCommand{path: cmdPath}
 		for i+1 < len(toks) && !isTerminator(toks[i+1]) {
 			i++
 			tok := toks[i]
@@ -329,7 +342,10 @@ func flagProblem(cli cliSurface, path, tok string) string {
 	return ""
 }
 
+// editDistance is the optimal string alignment distance: insert, delete,
+// substitute, or swap two adjacent letters, each one edit.
 func editDistance(a, b string) int {
+	prev2 := make([]int, len(b)+1)
 	prev := make([]int, len(b)+1)
 	cur := make([]int, len(b)+1)
 	for j := range prev {
@@ -343,8 +359,11 @@ func editDistance(a, b string) int {
 				cost = 0
 			}
 			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+			if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
+				cur[j] = min(cur[j], prev2[j-2]+1)
+			}
 		}
-		prev, cur = cur, prev
+		prev2, prev, cur = prev, cur, prev2
 	}
 	return prev[len(b)]
 }
@@ -355,15 +374,19 @@ var (
 	capsWordRe    = regexp.MustCompile(`[A-Za-z0-9_]+`)
 	allCapsRe     = regexp.MustCompile(`^[A-Z]{3,}$`)
 	boldRe        = regexp.MustCompile(`\*\*(.+?)\*\*|__(.+?)__`)
-	diffRenderRe  = regexp.MustCompile(`\besc (?:diff|render)\b`)
+	diffRenderRe  = regexp.MustCompile(`\besc\s+(?:diff|render)\b`)
+	statusJSONRe  = regexp.MustCompile(`\besc\s+status\s+--json\b`)
 	backtickedRe  = regexp.MustCompile("^`([^`\\s]+)`$")
 	tableSepRe    = regexp.MustCompile(`^\|[\s:|-]+\|?\s*$`)
 	trailingPunct = ".,;:!?\"')]"
 )
 
-// proseCommands finds "esc <word>" in prose. A word that is a command path
-// has its flags checked; a word within edit distance 2 of a path is a
-// misspelled command; any other word is plain prose ("esc keeps").
+// proseProblems finds "esc <word>" in prose. A word that is a command path
+// has its flags checked. A word near a path (edit distance 1 for a path of
+// four letters or fewer, 2 otherwise) is a misspelled command, but only in a
+// command context: "run" or a code span just before esc, or a flag after the
+// word. A word that starts with a path ("syncs", "updates") is a verb, and
+// any other word is plain prose ("esc keeps").
 func proseProblems(cli cliSurface, prose string) []string {
 	words := strings.Fields(prose)
 	var probs []string
@@ -385,7 +408,13 @@ func proseProblems(cli cliSurface, prose string) []string {
 		}
 		if _, ok := cli.flags[path]; ok {
 			for k := j + 1; k < len(words); k++ {
-				f := strings.TrimRight(words[k], trailingPunct)
+				// A link or a parenthesis ends the flag: in
+				// "[esc status --json](#x)" the flag is --json.
+				f, cut := words[k], false
+				if at := strings.IndexAny(f, "])"); at >= 0 {
+					f, cut = f[:at], true
+				}
+				f = strings.TrimRight(f, trailingPunct)
 				// A prose flag is dashes then a letter, so "-" and the
 				// "-->" that closes a comment end the run.
 				if !proseFlagRe.MatchString(f) {
@@ -394,11 +423,35 @@ func proseProblems(cli cliSurface, prose string) []string {
 				if p := flagProblem(cli, path, f); p != "" {
 					probs = append(probs, p)
 				}
+				if cut {
+					break
+				}
 			}
 			continue
 		}
+		prev := ""
+		if i > 0 {
+			prev = words[i-1]
+		}
+		flagAfter := j+1 < len(words) && proseFlagRe.MatchString(words[j+1])
+		if prev != "run" && prev != "Run" && prev != "\x00" && !flagAfter {
+			continue
+		}
+		verb := false
 		for known := range cli.flags {
-			if editDistance(path, known) <= 2 {
+			if !strings.Contains(known, " ") && strings.HasPrefix(path, known) {
+				verb = true
+			}
+		}
+		if verb {
+			continue
+		}
+		for known := range cli.flags {
+			limit := 2
+			if len(known) <= 4 {
+				limit = 1
+			}
+			if editDistance(path, known) <= limit {
 				probs = append(probs, fmt.Sprintf("esc %s looks like a misspelled esc %s", path, known))
 				break
 			}
@@ -507,6 +560,9 @@ func headingIndex(lines []skillLine, heading string) int {
 
 // lintSkill checks one SKILL.md body against the real CLI and the finding
 // vocabulary. Every message names the skill and the line.
+//
+// Known limit: the lint reads one line at a time, so a code span that wraps
+// across two lines is not read as code. Keep each code span on one line.
 func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []string {
 	var msgs []string
 	report := func(n int, format string, args ...any) {
@@ -522,10 +578,18 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 	lintFrontmatter(name, lines, report)
 
 	// Rules 2 and 3: commands in code and in prose (prohibited text: raw).
-	for _, l := range raw {
+	// A fenced line that ends in \ continues on the next fenced line.
+	for i := 0; i < len(raw); i++ {
+		l := raw[i]
 		var codes []string
 		if l.fenced {
-			codes = []string{l.text}
+			joined := l.text
+			for strings.HasSuffix(strings.TrimRight(joined, " \t"), "\\") &&
+				i+1 < len(raw) && raw[i+1].fenced && raw[i+1].block == l.block {
+				joined = strings.TrimSuffix(strings.TrimRight(joined, " \t"), "\\") + " " + raw[i+1].text
+				i++
+			}
+			codes = []string{joined}
 		} else {
 			codes = l.codes
 		}
@@ -546,6 +610,24 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 			for _, p := range proseProblems(cli, l.prose) {
 				report(l.n, "%s", p)
 			}
+		}
+	}
+
+	// Each required heading appears once: a second copy would let a check
+	// read one section while an agent follows the other.
+	required := []string{kindHeading, stopHeading}
+	if name == "esc-maintain" {
+		required = append(required, findingsHeading)
+	}
+	for _, h := range required {
+		var at []int
+		for _, l := range lines {
+			if !l.fenced && !l.fence && strings.TrimRight(l.text, " \t") == h {
+				at = append(at, l.n)
+			}
+		}
+		if len(at) > 1 {
+			report(at[1], "heading %q appears %d times", h, len(at))
 		}
 	}
 
@@ -570,9 +652,10 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 		}
 	}
 
-	// Rule 6: --force outside the Stop section needs the human's yes (raw).
+	// Rule 6: every line that names --force says "the human's yes" (raw),
+	// in the Stop section too.
 	for _, l := range raw {
-		if l.inStop || !strings.Contains(l.text, "--force") {
+		if !strings.Contains(l.text, "--force") {
 			continue
 		}
 		if !strings.Contains(l.text, "the human's yes") {
@@ -580,13 +663,17 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 		}
 	}
 
-	// Rule 7: esc status --json comes before esc diff and esc render.
+	// Rule 7: esc status --json comes before esc diff and esc render. The
+	// diff or render side reads raw text, so a comment that names one early
+	// fails; the status side is a required mention and ignores comments.
 	statusAt := -1
 	diffAt := -1
 	for _, l := range lines {
-		if statusAt < 0 && strings.Contains(l.text, "esc status --json") {
+		if statusAt < 0 && statusJSONRe.MatchString(l.text) {
 			statusAt = l.n
 		}
+	}
+	for _, l := range raw {
 		if diffAt < 0 && diffRenderRe.MatchString(l.text) {
 			diffAt = l.n
 		}
@@ -674,7 +761,11 @@ func lintFrontmatter(name string, lines []skillLine, report func(int, string, ..
 	if gotName != name {
 		report(1, "name: is %q, want %q", gotName, name)
 	}
-	if gotDesc == "" {
+	// The lint reads only a one-line description, so a folded (>) or literal
+	// (|) block fails rather than passing on its indicator alone.
+	if strings.HasPrefix(gotDesc, ">") || strings.HasPrefix(gotDesc, "|") {
+		report(descLine, "description: is a block scalar; write it on one line")
+	} else if gotDesc == "" {
 		report(descLine, "description: is empty")
 	} else if len(gotDesc) > maxDescBytes {
 		report(descLine, "description: is %d bytes; the limit is %d", len(gotDesc), maxDescBytes)
@@ -1142,4 +1233,91 @@ func TestSkillLintTableCellPipes(t *testing.T) {
 	wantMessages(t, lintText(t, "esc-maintain", code), 0, "")
 	escaped := mustReplace(t, good, "| local | `amended` |", "| local \\| state | `amended` |")
 	wantMessages(t, lintText(t, "esc-maintain", escaped), 0, "")
+}
+
+// Fix round 1 fixtures.
+
+func TestSkillLintJoinsContinuedFencedLines(t *testing.T) {
+	flag := withSteps("esc-setup", "```sh\nesc sync \\\n  --forse\n```")
+	wantMessages(t, lintText(t, "esc-setup", flag), 1, "esc sync has no flag --forse")
+	cmd := withSteps("esc-setup", "```sh\nesc \\\nstauts --json\n```")
+	wantMessages(t, lintText(t, "esc-setup", cmd), 1, "esc stauts is not an esc command")
+	ok := withSteps("esc-setup", "```sh\nesc sync \\\n  --json\n```")
+	wantMessages(t, lintText(t, "esc-setup", ok), 0, "")
+}
+
+func TestSkillLintCatchesDuplicateHeading(t *testing.T) {
+	good := string(goodSkill("esc-setup"))
+	wantMessages(t, lintText(t, "esc-setup", good+"\n"+kindHeading+"\n\nMore text.\n"), 1, "appears 2 times")
+	wantMessages(t, lintText(t, "esc-setup", good+"\n"+stopHeading+"\n\nMore text.\n"), 1, "appears 2 times")
+	maintain := string(goodSkill("esc-maintain"))
+	wantMessages(t, lintText(t, "esc-maintain", maintain+"\n"+findingsHeading+"\n\nMore text.\n"), 1, "appears 2 times")
+}
+
+func TestSkillLintForceInsideStopNeedsYes(t *testing.T) {
+	good := string(goodSkill("esc-setup"))
+	extra := mustReplace(t, good, requiredStopRules[0]+"\n", requiredStopRules[0]+"\n- Run `esc sync --force` when a sync skips.\n")
+	wantMessages(t, lintText(t, "esc-setup", extra), 1, "the human's yes")
+	sub := mustReplace(t, good, requiredStopRules[len(requiredStopRules)-1]+"\n",
+		requiredStopRules[len(requiredStopRules)-1]+"\n\n### Force\n\nRun `esc sync --force` now.\n")
+	wantMessages(t, lintText(t, "esc-setup", sub), 1, "the human's yes")
+}
+
+func TestSkillLintProseNearMissNeedsCommandContext(t *testing.T) {
+	for _, s := range []string{
+		"4. esc syncs the files.",
+		"4. esc updates the pin.",
+		"4. esc stays out of the way.",
+		"4. You run esc in CI.",
+		"4. esc did the work.",
+	} {
+		t.Run(s, func(t *testing.T) {
+			wantMessages(t, lintText(t, "esc-setup", withSteps("esc-setup", s)), 0, "")
+		})
+	}
+	for _, s := range []string{
+		"4. Run esc stauts now.",
+		"4. Then esc stauts --json shows it.",
+		"4. Use `cd repo &&` esc stauts here.",
+		"4. Run esc snyc now.",
+	} {
+		t.Run(s, func(t *testing.T) {
+			wantMessages(t, lintText(t, "esc-setup", withSteps("esc-setup", s)), 1, "misspelled")
+		})
+	}
+}
+
+func TestSkillLintProseFlagStopsAtLinkEnd(t *testing.T) {
+	wantMessages(t, lintText(t, "esc-setup", withSteps("esc-setup", "4. See [esc status --json](#x).")), 0, "")
+	wantMessages(t, lintText(t, "esc-setup", withSteps("esc-setup", "4. See [esc status --jsno](#x).")), 1, "no flag --jsno")
+}
+
+func TestSkillLintOrderRuleSpacingAndComments(t *testing.T) {
+	good := string(goodSkill("esc-setup"))
+	spaced := mustReplace(t, good, "Run `esc status --json` first.", "Run `esc  diff` first.")
+	wantMessages(t, lintText(t, "esc-setup", spaced), 1, "before the first esc status --json")
+	commented := mustReplace(t, good, "Run `esc status --json` first.", "<!-- Run `esc diff` first. -->")
+	wantMessages(t, lintText(t, "esc-setup", commented), 1, "before the first esc status --json")
+	statusSpaced := mustReplace(t, good, "1. Run `esc status --json` and read the result.\n", "")
+	statusSpaced = mustReplace(t, statusSpaced, "Run `esc status --json` first.", "Run `esc status  --json` first.")
+	statusSpaced = mustReplace(t, statusSpaced, "```sh\nesc status --json\n```", "```sh\nesc status  --json\n```")
+	wantMessages(t, lintText(t, "esc-setup", statusSpaced), 0, "")
+}
+
+func TestSkillLintPathedEscAndHTMLCode(t *testing.T) {
+	wantMessages(t, lintText(t, "esc-setup", withSteps("esc-setup", "4. Run `./esc sync --forse`.")), 1, "no flag --forse")
+	wantMessages(t, lintText(t, "esc-setup", withSteps("esc-setup", "4. Run `bin/esc stauts`.")), 1, "esc stauts is not an esc command")
+	wantMessages(t, lintText(t, "esc-setup", withSteps("esc-setup", "4. Run <code>esc stauts --json</code>.")), 1, "esc stauts is not an esc command")
+	wantMessages(t, lintText(t, "esc-setup", withSteps("esc-setup", "4. Run <code>esc sync --forse</code>.")), 1, "no flag --forse")
+	wantMessages(t, lintText(t, "esc-setup", withSteps("esc-setup", "4. Run <code>./esc sync --json</code>. The `./esc` file is there.")), 0, "")
+}
+
+func TestSkillLintBlockDescriptionFails(t *testing.T) {
+	good := string(goodSkill("esc-setup"))
+	for _, ind := range []string{">", "|", ">-", "|-"} {
+		t.Run(ind, func(t *testing.T) {
+			body := mustReplace(t, good, "description: Use when", "description: "+ind+"\n  Use when")
+			wantMessages(t, lintText(t, "esc-setup", body), 1, "block scalar")
+		})
+	}
 }
