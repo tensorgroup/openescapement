@@ -124,7 +124,7 @@ func TestLoadSourcesRefusesBadSubdir(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := LoadSources(dir)
-	if err == nil || !errors.Is(err, esc.ErrManifest) {
-		t.Fatalf("want ErrManifest, got %v", err)
+	if !errors.Is(err, esc.ErrManifest) || !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("want ErrManifest and ErrContainment, got %v", err)
 	}
 }

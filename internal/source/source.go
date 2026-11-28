@@ -72,24 +72,26 @@ func ParseSource(s string) (*Parsed, error) {
 // no ".." element, no backslash, and no element named .git in any case. The
 // subdir selects which bytes of the signed checkout become the pack, so a
 // subdir that leaves the checkout or reaches into git's own metadata must
-// stop here, before anything reads the disk.
+// stop here, before anything reads the disk. Every refusal is a containment
+// refusal (esc.Containmentf), so it keeps kind containment inside the
+// ErrFetch or ErrManifest wrapper of its caller.
 func ValidSubdir(s string) error {
 	switch {
 	case s == "":
-		return fmt.Errorf("pack subdirectory is empty after //")
+		return esc.Containmentf("refusing pack subdirectory: it is empty after //")
 	case strings.Contains(s, `\`):
-		return fmt.Errorf("pack subdirectory %q contains a backslash", s)
+		return esc.Containmentf("refusing pack subdirectory %q: it contains a backslash", s)
 	case path.IsAbs(s):
-		return fmt.Errorf("pack subdirectory %q is absolute", s)
+		return esc.Containmentf("refusing pack subdirectory %q: it is absolute", s)
 	case path.Clean(s) != s || s == ".":
-		return fmt.Errorf("pack subdirectory %q is not canonical", s)
+		return esc.Containmentf("refusing pack subdirectory %q: it is not canonical", s)
 	}
 	for _, el := range strings.Split(s, "/") {
 		if el == ".." {
-			return fmt.Errorf("pack subdirectory %q leaves the checkout", s)
+			return esc.Containmentf("refusing pack subdirectory %q: it leaves the checkout", s)
 		}
 		if strings.EqualFold(el, ".git") {
-			return fmt.Errorf("pack subdirectory %q reaches into .git", s)
+			return esc.Containmentf("refusing pack subdirectory %q: it reaches into .git", s)
 		}
 	}
 	return nil

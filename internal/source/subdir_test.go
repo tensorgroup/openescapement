@@ -26,8 +26,8 @@ func TestParseSourceRefusesBadSubdir(t *testing.T) {
 		"github.com/a/b//",
 		"github.com/a/b//.",
 	} {
-		if p, err := ParseSource(s); err == nil {
-			t.Errorf("%s: want an error, got %+v", s, p)
+		if p, err := ParseSource(s); !errors.Is(err, esc.ErrContainment) {
+			t.Errorf("%s: want a containment refusal, got %+v, %v", s, p, err)
 		}
 	}
 	p, err := ParseSource("github.com/a/b//org/sub")

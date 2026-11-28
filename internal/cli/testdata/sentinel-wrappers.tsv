@@ -3,7 +3,7 @@
 internal/cli/packadd.go	cmdPackAddSkill	"%w: %w"	ErrUsage	not a containment refusal: the flag package rejected the arguments of pack add-skill; no file is touched
 internal/cli/packadd.go	cmdPackAddSkill	"%w: esc pack add-skill takes exactly one URL[#subdir]"	ErrUsage	not a containment refusal: pack add-skill got the wrong number of arguments; an argument count check, no file is touched
 internal/cli/packcmd.go	fetchSkillSource	"%w: %s is a plain directory; vendoring needs a git source (use file://) so a commit can be recorded"	ErrFetch	not a containment refusal: the source string names a plain local directory, and vendoring needs a git source; a check on the source type, no file is read
-internal/cli/packcmd.go	fetchSkillSource	"%w: %w"	ErrFetch	not a containment refusal: ParseSource rejected the source string (empty or malformed); no file is touched
+internal/cli/packcmd.go	fetchSkillSource	"%w: %w"	ErrFetch	not a containment refusal: the wrapper adds ErrFetch to a ParseSource error; an empty or malformed source string is a fetch error, and a ValidSubdir refusal inside it is an esc.Containmentf error that keeps kind containment through %w
 internal/cli/packcmd.go	resolveSkillRef	"%w: %s has no resolvable HEAD"	ErrFetch	not a containment refusal: the remote answered ls-remote with no HEAD for this URL; a remote result, no local file is read
 internal/cli/packoutdated.go	cmdPackOutdated	"%w: %d vendored skill(s) behind upstream"	ErrConstraint	not a containment refusal: a drift count under --check (vendored skills behind upstream); touches no file
 internal/cli/packoutdated.go	cmdPackOutdated	"%w: %w"	ErrUsage	not a containment refusal: the flag package rejected the arguments of pack outdated; no file is touched
@@ -40,12 +40,12 @@ internal/pack/manifest.go	DecodeManifest	"%w: parsing %s: %w"	ErrManifest	not a 
 internal/pack/pack.go	(*Manifest).validate	"%w: %s"	ErrManifest	not a containment refusal: a manifest validation failure; the message is built from declared pack.json fields, and validate opens no file
 internal/pack/pack.go	Load	"%w: reading %s in %s: %w"	ErrManifest	not a containment refusal: a read failure of pack.json (os.ReadFile); an ELOOP or ENOTDIR cause stays kind containment through %w
 internal/pack/pack.go	Load	"%w: rules %q and %q both resolve to rule file %q"	ErrManifest	not a containment refusal: two declared rule paths resolve to the same rule file name; a collision of declared pack data
-internal/pack/sources.go	LoadSources	"%w: %s: skill %s: %w"	ErrManifest	not a containment refusal: a lexical check on a sources.json subdir string before any path is joined or read; Fetch refuses a symlinked subdir with esc.Containmentf
+internal/pack/sources.go	LoadSources	"%w: %s: skill %s: %w"	ErrManifest	not a containment refusal: the wrapper adds ErrManifest and the sources.json context to a ValidSubdir refusal; that cause is an esc.Containmentf error and keeps kind containment through %w
 internal/pack/sources.go	LoadSources	"%w: %s: unsupported schema %d (want 1)"	ErrManifest	not a containment refusal: sources.json decoded but its schema number is not 1; a value check on the content
 internal/pack/sources.go	LoadSources	"%w: parsing %s: %w"	ErrManifest	not a containment refusal: sources.json bytes failed strict JSON decoding; the cause is a decode error of bytes already read
 internal/render/block.go	Splice	"%w: a rule body contains the block marker %q"	ErrManifest	not a containment refusal: a rule body contains the managed block marker; a check on content in memory, no file is touched
 internal/render/block.go	Splice	"%w: the placeholder %s must be alone on its own line, start in column 0, and sit outside YAML frontmatter"	ErrConfig	not a containment refusal: the placeholder marker is not alone on its line; a check on the user's file content in memory, and Splice writes nothing
-internal/source/source.go	Fetch	"%w: %w"	ErrFetch	not a containment refusal: ParseSource rejected the pack source string; a parse error, no file is touched
+internal/source/source.go	Fetch	"%w: %w"	ErrFetch	not a containment refusal: the wrapper adds ErrFetch to a ParseSource error; an empty source string is a fetch error, and a ValidSubdir refusal inside it is an esc.Containmentf error that keeps kind containment through %w
 internal/source/source.go	Fetch	"%w: %w"	ErrFetch	not a containment refusal: os.MkdirAll of the pack cache directory failed; the cause stays in the chain through %w, so ELOOP or ENOTDIR is containment
 internal/source/source.go	Fetch	"%w: %w"	ErrFetch	not a containment refusal: git rev-parse failed; the cause is a git process error
 internal/source/source.go	Fetch	"%w: cloning %s: %w"	ErrFetch	not a containment refusal: git clone failed; the cause is a git process error
