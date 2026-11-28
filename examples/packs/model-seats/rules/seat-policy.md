@@ -49,6 +49,11 @@ Conduct rules the moderator enforces:
   own name, and the capped seat is still recorded as absent (usage cap). A capped lead
   follows the lead rotation rule (`rules/lead-rotation.md`) instead.
 - **Cost order.** Fill the default panel from the cheapest seats that do the job. The default order is the lead's default model, then the planning seat from another vendor, then the peer seats. Escalate to a reserved seat only for a deep panel or stuck debugging, because a cross-vendor check usually adds more than a more expensive model from the same vendor.
+- **Shell steps go to a helper.** When a step is only a shell command and its result (a test
+  run, a verify, a pull, a wait), and the lead's harness can start a helper on a cheaper model,
+  the lead gives that step to the helper and asks for the exit status and the lines that
+  matter. The lead keeps the judgment (reading findings, deciding, ruling), because waiting on
+  command output with the most expensive model spends its quota on nothing it is needed for.
 - **Evidence-cited policy changes.** Any change to seat assignments must cite the
   scoreboard (win share, confirmed-finding rate, unique catches) over a window, never
   one bad review, and state what would earn the role back. This block is versioned

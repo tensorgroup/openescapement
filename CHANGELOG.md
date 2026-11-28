@@ -18,6 +18,11 @@ tagged releases begin.
   to `allowed` in the pack. Gemini 3.1 Pro Preview moves to legacy, because Google now
   names Neon as its upgrade; it stays only for workloads that need explicit context
   caching. Every Google starter and the routing example now route to Neon and Hydrogen.
+- `examples/packs/model-seats` 0.7.0: a seat-policy conduct rule, "Shell steps go to a
+  helper". When a step is only a shell command and its result (a test run, a verify, a pull,
+  a wait) and the lead's harness can start a helper on a cheaper model, the lead gives the
+  step to that helper and keeps the judgment. Balancewheel's lead protocol carries the same
+  rule.
 - `examples/packs/model-seats` 0.6.0: the reference roster's metered peer seat moves from
   `glm-5.3-flash` to DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash` via pi on
   OpenRouter, thinking medium). The author's scoreboard showed DeepSeek doing the same job
