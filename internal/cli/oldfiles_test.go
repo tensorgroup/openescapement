@@ -356,3 +356,23 @@ func TestInitDoesNotWriteThroughSymlinkedSigners(t *testing.T) {
 		}
 	}
 }
+
+// TestDiffAgainstBadRefWritesNothing: `esc diff --against` validates the
+// comparison ref before the update check, so a ref that is old-format or
+// does not resolve stops with the update-check log untouched, even when
+// the check is overdue.
+func TestDiffAgainstBadRefWritesNothing(t *testing.T) {
+	repo := oldManifestRepo(t)
+	root := newGoverned(t, repo, "v2.0.0")
+	if code, out := run(t, root, "sync"); code != 0 {
+		t.Fatalf("sync at v2.0.0: %d\n%s", code, out)
+	}
+	writeFiles(t, root, map[string]string{".escapement/update-log.jsonl": overdueLog})
+	overrideMaybe(t, false, "")
+	out := expectStop(t, root, 4, []string{root, repo}, "diff", "--against", "v1.0.0")
+	if !strings.Contains(out, "pack.json") {
+		t.Errorf("diff --against an old-format ref must name pack.json:\n%s", out)
+	}
+	writeFiles(t, root, map[string]string{".escapement/update-log.jsonl": overdueLog})
+	expectStop(t, root, 4, []string{root, repo}, "diff", "--against", "v9.9.9")
+}

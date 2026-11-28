@@ -750,19 +750,37 @@ func cmdDiff(ctx context.Context, root string, args []string, stdout, stderr io.
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cur, err := planThenCheckUpdates(ctx, root, stderr)
+	// Both plans are read-only and run before the update check (Decision
+	// 11), so a comparison ref that is old-format or does not resolve stops
+	// before the check can append to the update-check log.
+	plans := func() (cur, next *engine.PlanResult, err error) {
+		if cur, err = engine.Plan(ctx, root); err != nil {
+			return nil, nil, err
+		}
+		if *against != "" {
+			if next, err = engine.PlanWithRef(ctx, root, *src, *against); err != nil {
+				return nil, nil, err
+			}
+		}
+		return cur, next, nil
+	}
+	if err := config.CheckOld(root); err != nil {
+		return exitCode(err, stderr)
+	}
+	cur, next, err := plans()
 	if err != nil {
 		return exitCode(err, stderr)
+	}
+	if checkForUpdates(ctx, root, stderr) {
+		if cur, next, err = plans(); err != nil {
+			return exitCode(err, stderr)
+		}
 	}
 	var out string
 	if *against == "" {
 		out, err = engine.DriftDiff(ctx, root, cur)
 	} else {
-		var next *engine.PlanResult
-		next, err = engine.PlanWithRef(ctx, root, *src, *against)
-		if err == nil {
-			out, err = engine.PolicyDiff(ctx, cur, next)
-		}
+		out, err = engine.PolicyDiff(ctx, cur, next)
 	}
 	if err != nil {
 		return exitCode(err, stderr)
