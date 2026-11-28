@@ -366,7 +366,11 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
     (`{?"targets": x}`).
   - A flow collection (`[` or `{`) that continues onto a later line is refused. Write it
     on one line.
-  - The first key must start at column 0.
+  - The first line must be a `key: value` line at column 0. An indented first line, a
+    first line that is a flow collection (`{a: 1}`), and node properties alone on the first
+    line (`&a`) are refused: yaml.v3 reads the rest of such frontmatter differently.
+  - A plain `paths` entry that YAML reads as a number (`0XA`, `0O7`, `1e5`) is refused.
+    Quote it.
   - The word `targets` or `paths` in the value of another key is refused until the author
     quotes the value. A line of a block scalar (`|` or `>`) that holds either word cannot
     be quoted, so rewrite that line. A block scalar line that opens a `[` or `{` and does not
