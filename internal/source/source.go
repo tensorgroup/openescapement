@@ -124,7 +124,14 @@ func Fetch(ctx context.Context, ref config.PackRef, cacheDir, repoRoot string) (
 			return nil, fmt.Errorf("%w: %w", esc.ErrFetch, err)
 		}
 		if _, err := git(ctx, "", "clone", "--quiet", "--", parsed.URL, checkout); err != nil {
-			return nil, fmt.Errorf("%w: cloning %s: %w", esc.ErrFetch, parsed.URL, err)
+			// A probe failure other than "absent" (an ENOTDIR when the cached
+			// checkout path is a regular file, say) is the real cause of the
+			// clone failure: keep it in the chain, with git's text unchanged.
+			var cause error
+			if !os.IsNotExist(statErr) {
+				cause = statErr
+			}
+			return nil, esc.WithCause(fmt.Errorf("%w: cloning %s: %w", esc.ErrFetch, parsed.URL, err), cause)
 		}
 	} else {
 		if _, err := git(ctx, checkout, "fetch", "--quiet", "--tags", "--force", "origin"); err != nil {

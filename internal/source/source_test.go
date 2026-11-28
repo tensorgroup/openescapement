@@ -196,3 +196,44 @@ func TestFetchCacheUnderFileKeepsCause(t *testing.T) {
 		t.Errorf("want ErrFetch and ENOTDIR, got %v", err)
 	}
 }
+
+// TestFetchCachedCheckoutIsFileKeepsCause: final review item 9. When the
+// cached checkout path is a regular file, the ENOTDIR from the .git probe
+// stays in the chain of the clone failure (kind containment), and the text
+// stays git's.
+func TestFetchCachedCheckoutIsFileKeepsCause(t *testing.T) {
+	tmp := t.TempDir()
+	cache := t.TempDir()
+	const url = "file:///nonexistent/repo"
+	if err := os.WriteFile(filepath.Join(cache, cacheKey(url)), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Fetch(context.Background(), config.PackRef{Source: url, Ref: "v1"}, cache, tmp)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if got := err.Error(); !strings.HasPrefix(got, "pack fetch failed: cloning "+url+": ") {
+		t.Errorf("text = %q, want the clone text unchanged", got)
+	}
+	if !errors.Is(err, esc.ErrFetch) || !errors.Is(err, syscall.ENOTDIR) {
+		t.Errorf("want ErrFetch and ENOTDIR, got %v", err)
+	}
+}
+
+// TestFetchLocalRegularFileIsFetchOnly: a regular file at the selected local
+// pack path is kind fetch, not containment (ruling on item 9): there is no
+// ENOTDIR or ELOOP in its chain.
+func TestFetchLocalRegularFileIsFetchOnly(t *testing.T) {
+	tmp := t.TempDir()
+	file := filepath.Join(tmp, "file")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Fetch(context.Background(), config.PackRef{Source: file}, t.TempDir(), tmp)
+	if !errors.Is(err, esc.ErrFetch) {
+		t.Fatalf("want ErrFetch, got %v", err)
+	}
+	if errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ELOOP) {
+		t.Errorf("a regular file at the pack path must stay fetch-only: %v", err)
+	}
+}
