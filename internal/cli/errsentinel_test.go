@@ -32,6 +32,10 @@ var sentinelKinds = map[string]struct {
 	"ErrContainment":  {esc.ErrContainment, KindContainment},
 }
 
+// Limit: the scan sees only package-level `var Err*` declarations. A sentinel
+// declared as a const or returned from a func is not seen. It would classify
+// as internal, which is a stop, so a miss is safe but silent: declare
+// sentinels as vars.
 func TestSentinelsHaveKinds(t *testing.T) {
 	dir := filepath.Join("..", "esc")
 	entries, err := os.ReadDir(dir)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"syscall"
 
 	"github.com/tensorgroup/openescapement/internal/engine"
@@ -137,7 +138,7 @@ func newErrorObject(err error) errorObject {
 	b := errorBody{Kind: kindOf(err), Exit: exitFor(err), Detail: err.Error()}
 	var fe *esc.FileError
 	if errors.As(err, &fe) {
-		b.File = fe.File
+		b.File = filepath.Base(fe.File)
 	}
 	var pe *engine.PinError
 	if errors.As(err, &pe) && pe.Ref != "" {

@@ -295,3 +295,10 @@ func TestUsageObject(t *testing.T) {
 		t.Errorf("got %+v, want %+v", o, want)
 	}
 }
+
+func TestErrorObjectFileIsBaseName(t *testing.T) {
+	err := &esc.FileError{File: "/home/u/repo/.escapement/escapement.lock", Err: errors.New("bad lock")}
+	if got := newErrorObject(err).Error.File; got != "escapement.lock" {
+		t.Fatalf("File = %q, want the base name", got)
+	}
+}
