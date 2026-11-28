@@ -81,10 +81,21 @@ func TestStatusInvalidFilesEntryShapes(t *testing.T) {
 }
 
 // TestSyncHostileFilesEntryWritesNothing: sync on a lockfile whose Files
-// entry escapes its directory exits 4 and changes nothing on disk.
+// entry escapes its directory exits 4 and changes nothing on disk. One
+// managed artifact is missing at the start, so a sync that wrote before it
+// validated the lockfile would bring it back (final review item 7).
 func TestSyncHostileFilesEntryWritesNothing(t *testing.T) {
 	root := setupGovernedRepo(t)
 	hostileFilesRepo(t, root)
+	gov := filepath.Join(root, "GOVERNANCE.md")
+	if err := os.Remove(gov); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := os.Lstat(gov); !os.IsNotExist(err) {
+			t.Errorf("GOVERNANCE.md was written by a refused sync (lstat err %v)", err)
+		}
+	}()
 	before := snapshotTree(t, root)
 	stdout, stderr, code := runSplit(t, root, "sync")
 	if code != 4 {

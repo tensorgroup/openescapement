@@ -403,16 +403,8 @@ func identicalFileContent(abs, wantHash string) bool {
 // AGENTS.md — an unowned or hostile lockfile path is not routine, self-
 // healing drift.
 func inspectOrphanFile(root string, prev lockfile.LockArtifact) (abs, actualHash string, gone bool, err error) {
-	// ownedFilePath already rejects any non-canonical path before it is
-	// compared or read.
-	if !ownedFilePath(prev.Path) {
-		return "", "", false, esc.Containmentf("not an escapement-owned file: %q", prev.Path)
-	}
-	abs, err = containedPath(root, prev.Path)
+	abs, err = orphanFilePath(root, prev.Path)
 	if err != nil {
-		return "", "", false, err
-	}
-	if err := refuseSymlinks(root, prev.Path); err != nil {
 		return "", "", false, err
 	}
 	content, err := os.ReadFile(abs)
@@ -423,6 +415,98 @@ func inspectOrphanFile(root string, prev lockfile.LockArtifact) (abs, actualHash
 		return "", "", false, err
 	}
 	return abs, esc.HashBytes(render.NormalizeEndings(content)), false, nil
+}
+
+// orphanFilePath is the read-free half of inspectOrphanFile: it refuses a
+// non-canonical or unowned lockfile KindFile path, resolves containment, and
+// refuses a symlink anywhere along the path.
+func orphanFilePath(root, rel string) (string, error) {
+	// ownedFilePath already rejects any non-canonical path before it is
+	// compared or read.
+	if !ownedFilePath(rel) {
+		return "", esc.Containmentf("not an escapement-owned file: %q", rel)
+	}
+	abs, err := containedPath(root, rel)
+	if err != nil {
+		return "", err
+	}
+	if err := refuseSymlinks(root, rel); err != nil {
+		return "", err
+	}
+	return abs, nil
+}
+
+// checkPaths runs, before anything is read or written, every containment
+// check that Apply would otherwise reach only part way through its writes:
+//
+//   - containedPath and refuseSymlinks on every planned artifact's own path;
+//   - the same on the own path of every lockfile entry the plan no longer
+//     contains (block, dir, and file; a file entry's ownership too);
+//   - validateDirEntries over the Files list of every lockfile dir entry,
+//     active or retired, whether or not the directory still exists.
+//
+// Status runs it too, so it refuses every containment condition sync
+// refuses before it reads through one, and a skill that runs
+// `esc status --json` first never sees a clean repo that sync then stops on.
+//
+// refuseUnownedDirs is Apply's choice. A retired dir entry escapement does
+// not own is a refusal there; status reports it as an orphan finding that
+// tells the user to delete the entry, so status passes false and its
+// orphan-dir pass decides.
+func checkPaths(root string, p *PlanResult, lock *lockfile.Lock, refuseUnownedDirs bool) error {
+	desired := map[[2]string]bool{}
+	for _, a := range p.Artifacts {
+		if _, err := containedPath(root, a.Path); err != nil {
+			return err
+		}
+		if err := refuseSymlinks(root, a.Path); err != nil {
+			return err
+		}
+		desired[[2]string{a.Kind, a.Path}] = true
+	}
+	if lock == nil {
+		return nil
+	}
+	for _, la := range lock.Artifacts {
+		retired := !desired[[2]string{la.Kind, la.Path}]
+		switch {
+		case la.Kind == KindFile && retired:
+			if _, err := orphanFilePath(root, la.Path); err != nil {
+				return err
+			}
+		case la.Kind == KindBlock && retired:
+			if _, err := containedPath(root, la.Path); err != nil {
+				return err
+			}
+			if err := refuseSymlinks(root, la.Path); err != nil {
+				return err
+			}
+		case la.Kind == KindDir:
+			if retired && !ownedSkillPath(la.Path) {
+				if refuseUnownedDirs {
+					return unownedDirError(la.Path)
+				}
+				continue
+			}
+			abs, err := containedPath(root, la.Path)
+			if err != nil {
+				return err
+			}
+			if err := refuseSymlinks(root, la.Path); err != nil {
+				return err
+			}
+			if err := validateDirEntries(abs, la.Path, la.Files); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// unownedDirError is the refusal for a retired lockfile dir entry whose path
+// escapement could not have written.
+func unownedDirError(rel string) error {
+	return esc.Containmentf("refusing to remove %q: not an escapement-owned directory", rel)
 }
 
 func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
@@ -436,7 +520,7 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 	// The lock save at the end refuses a symlinked .escapement directory or
 	// lockfile. Refuse both here too, before the first artifact is written,
 	// so that refusal never comes after a write.
-	if err := config.EnsureDir(root); err != nil {
+	if err := config.CheckDir(root); err != nil {
 		return nil, err
 	}
 	if fi, err := os.Lstat(lockfile.Path(root)); err == nil && fi.Mode()&os.ModeSymlink != 0 {
@@ -446,6 +530,14 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 	}
 	prevLock, err := lockfile.Load(root)
 	if err != nil {
+		return nil, err
+	}
+	// Every containment check the loops below run part way through their
+	// writes runs here first, so a refusal never comes after a write.
+	if err := checkPaths(root, p, prevLock, true); err != nil {
+		return nil, err
+	}
+	if err := config.EnsureDir(root); err != nil {
 		return nil, err
 	}
 
@@ -607,7 +699,7 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 			// (".claude/skills/brainstorming/team-notes") can never match
 			// either.
 			if !ownedSkillPath(prev.Path) {
-				return nil, esc.Containmentf("refusing to remove %q: not an escapement-owned directory", prev.Path)
+				return nil, unownedDirError(prev.Path)
 			}
 			abs, err := containedPath(root, prev.Path)
 			if err != nil {
@@ -617,6 +709,12 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 			// symlinked parent (".claude -> /etc"): without refuseSymlinks
 			// these removals reach outside the repo entirely.
 			if err := refuseSymlinks(root, prev.Path); err != nil {
+				return nil, err
+			}
+			// Containment runs over the whole manifest before anything reads
+			// it, and before the gone-directory check below: a hostile entry
+			// is a refusal whether or not the directory still exists.
+			if err := validateDirEntries(abs, prev.Path, prev.Files); err != nil {
 				return nil, err
 			}
 			// Enumerate before removing: what is left afterwards is the
@@ -658,15 +756,12 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 			// hard-erroring instead would fail a rollout over a state --force
 			// resolves.
 			//
-			// Containment runs over the whole manifest before this, and that
-			// order is load-bearing: DirHashOf READS every entry, so
-			// validating only in the removal loop below would let a symlinked
-			// entry be read through to out-of-repo content, hashed, and
-			// reported as a routine exit-0 skip rather than the containment
-			// error refuseSymlinks owes the caller.
-			if err := validateDirEntries(abs, prev.Path, prev.Files); err != nil {
-				return nil, err
-			}
+			// Containment ran over the whole manifest above, and that order
+			// is load-bearing: DirHashOf READS every entry, so validating
+			// only in the removal loop below would let a symlinked entry be
+			// read through to out-of-repo content, hashed, and reported as a
+			// routine exit-0 skip rather than the containment error
+			// refuseSymlinks owes the caller.
 			if !force && len(prev.Files) > 0 {
 				actual, herr := pack.DirHashOf(abs, prev.Files)
 				if herr != nil || actual != prev.Hash {

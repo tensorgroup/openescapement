@@ -21,9 +21,9 @@ import (
 // TestStatusOrphanBlockRefusesEscapingLockPath: the orphan-block status
 // pass read lockfile paths with no containment or symlink check, the same
 // class as the Critical fixed on the dir pass. A hostile entry must not be
-// read at all: the read-only surface skips silently, and Apply failing
-// closed on the same entry is the signal that case gets (same ruling as
-// the dir pass).
+// read at all. Status used to skip it silently; since the final phase 3
+// review it fails closed (exit 4, kind containment), as Apply does on the
+// same entry, so status never shows a clean repo that sync then refuses.
 func TestStatusOrphanBlockRefusesEscapingLockPath(t *testing.T) {
 	root := setupGovernedRepo(t)
 	runEsc(t, root, "sync")
@@ -41,12 +41,15 @@ func TestStatusOrphanBlockRefusesEscapingLockPath(t *testing.T) {
 	if err := lock.Save(root); err != nil {
 		t.Fatal(err)
 	}
-	out, code := runEscOut(t, root, "status", "--json")
-	if code != 0 && code != 1 {
-		t.Fatalf("status exit %d:\n%s", code, out)
+	stdout, stderr, code := runSplit(t, root, "status", "--json")
+	if code != 4 {
+		t.Fatalf("status exit %d, want 4:\n%s%s", code, stdout, stderr)
 	}
-	if strings.Contains(out, "victim.md") {
-		t.Errorf("status followed a lockfile path out of the repo to build a report:\n%s", out)
+	if body := errorBodyOf(t, decodeOnlyObject(t, stdout)); body["kind"] != "containment" {
+		t.Errorf("kind = %v, want containment", body["kind"])
+	}
+	if strings.Contains(stdout, "outside content") || strings.Contains(stdout, `"findings"`) {
+		t.Errorf("status followed a lockfile path out of the repo to build a report:\n%s", stdout)
 	}
 }
 
@@ -71,12 +74,15 @@ func TestStatusOrphanBlockRefusesSymlinkedPath(t *testing.T) {
 	if err := lock.Save(root); err != nil {
 		t.Fatal(err)
 	}
-	out, code := runEscOut(t, root, "status", "--json")
-	if code != 0 && code != 1 {
-		t.Fatalf("status exit %d:\n%s", code, out)
+	stdout, stderr, code := runSplit(t, root, "status", "--json")
+	if code != 4 {
+		t.Fatalf("status exit %d, want 4:\n%s%s", code, stdout, stderr)
 	}
-	if strings.Contains(out, "NOTES.md") {
-		t.Errorf("status read through a symlink to build a report:\n%s", out)
+	if body := errorBodyOf(t, decodeOnlyObject(t, stdout)); body["kind"] != "containment" {
+		t.Errorf("kind = %v, want containment", body["kind"])
+	}
+	if strings.Contains(stdout, "outside content") || strings.Contains(stdout, `"findings"`) {
+		t.Errorf("status read through a symlink to build a report:\n%s", stdout)
 	}
 }
 

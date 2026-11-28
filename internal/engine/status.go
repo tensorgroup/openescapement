@@ -135,6 +135,14 @@ func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*Status
 	if err != nil {
 		return nil, err
 	}
+	// Every containment condition sync refuses stops status first, before
+	// classify or an orphan pass reads through it (exit 4, kind
+	// containment): a symlinked or escaping artifact path, a symlinked or
+	// escaping retired entry, and a hostile Files entry of any skill
+	// directory, active or retired, present or gone.
+	if err := checkPaths(root, plan, lock, false); err != nil {
+		return nil, err
+	}
 	res := &StatusResult{Plan: plan}
 
 	// Config pin present but pack absent from lock → never synced at this pin.
@@ -207,17 +215,17 @@ func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*Status
 			if la.Kind != KindBlock || desiredBlocks[la.Path] {
 				continue
 			}
-			abs, cerr := containedPath(root, la.Path)
-			if cerr != nil {
-				continue
+			// A lockfile path escaping the repo, or reaching out of it
+			// through a symlink, stops status (exit 4), as it stops Apply on
+			// the same entry. It is never followed to build a report, and
+			// never skipped: a skip would show a clean repo that sync then
+			// refuses. checkPaths already ran this; it stays beside the read.
+			abs, err := containedPath(root, la.Path)
+			if err != nil {
+				return nil, err
 			}
-			// Read-only surface: a lockfile path reaching out of the repo
-			// through a symlink is refused rather than followed to build a
-			// report. Apply fails closed and loudly on the same entry, which
-			// is the signal that case gets. Same rule as the orphan-dir pass
-			// below; the block pass predates it and was the last bare read.
-			if refuseSymlinks(root, la.Path) != nil {
-				continue
+			if err := refuseSymlinks(root, la.Path); err != nil {
+				return nil, err
 			}
 			content, err := os.ReadFile(abs)
 			if err != nil {
@@ -289,18 +297,24 @@ func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*Status
 				})
 				continue
 			}
-			abs, cerr := containedPath(root, la.Path)
-			if cerr != nil {
-				continue
+			// The entry's own path and its whole Files list are contained
+			// before anything reads them, and before the gone-directory
+			// check: a hostile entry stops status (exit 4) whether or not the
+			// directory still exists, as it stops Apply. It is never a
+			// finding: a finding is published, and the entry is
+			// attacker-controlled text. checkPaths already ran this; it stays
+			// beside the reads.
+			abs, err := containedPath(root, la.Path)
+			if err != nil {
+				return nil, err
 			}
-			// Read-only surface: a lockfile path reaching out of the repo
-			// through a symlink is refused rather than followed to build a
-			// report. Apply fails closed and loudly on the same entry, which
-			// is the signal that case gets.
-			if refuseSymlinks(root, la.Path) != nil {
-				continue
+			if err := refuseSymlinks(root, la.Path); err != nil {
+				return nil, err
 			}
-			if info, serr := os.Stat(abs); serr != nil || !info.IsDir() {
+			if err := validateDirEntries(abs, la.Path, la.Files); err != nil {
+				return nil, err
+			}
+			if info, serr := os.Lstat(abs); serr != nil || !info.IsDir() {
 				continue // already gone
 			}
 			f := Finding{
@@ -313,20 +327,12 @@ func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*Status
 					f.Detail = "an esc skill directory for a target no longer in the effective set; `esc sync` removes the pack-provided files and keeps the directory for the files you added"
 				}
 			}
-			// la.Files is lockfile data, so containment comes before the read
-			// here for the same reason it does in Apply's orphan-dir pass:
-			// DirHashOf reads every entry, and an unvalidated entry would be
-			// read through a symlink or out of the root to produce a hash this
-			// report then publishes. A failure aborts status instead of
-			// becoming a finding.
+			// la.Files was contained above, for the same reason as in Apply's
+			// orphan-dir pass: DirHashOf reads every entry, and an
+			// unvalidated entry would be read through a symlink or out of the
+			// root to produce a hash this report then publishes.
 			if len(la.Files) > 0 {
-				if verr := validateDirEntries(abs, la.Path, la.Files); verr != nil {
-					// A hostile or non-canonical manifest entry stops status
-					// (exit 4), like an unowned orphan-file path. It is never
-					// a finding: a finding is published, and the entry is
-					// attacker-controlled text.
-					return nil, verr
-				} else if actual, herr := pack.DirHashOf(abs, la.Files); herr != nil || actual != la.Hash {
+				if actual, herr := pack.DirHashOf(abs, la.Files); herr != nil || actual != la.Hash {
 					f.Alteration = &Alteration{ExpectedHash: la.Hash, ActualHash: actual}
 					f.Detail = "an esc skill directory for a target no longer in the effective set, holding a pack-provided file that was hand-edited or is no longer readable; `esc sync` leaves it in place, `esc sync --force` removes it"
 				}

@@ -1,11 +1,13 @@
 package engine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/lockfile"
 	"github.com/tensorgroup/openescapement/internal/pack"
 )
@@ -555,7 +557,9 @@ func TestApplyOrphanDirTraversalEntryIsNotHashed(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a traversing manifest entry must fail closed, not become an exit-0 skip: %+v", res)
 	}
-	if !strings.Contains(err.Error(), "escapes the repository root") {
+	// The entry holds ".." elements, so the noncanonical-entry check refuses
+	// it first (final review item 6), before containedPath would.
+	if !errors.Is(err, esc.ErrContainment) || !strings.Contains(err.Error(), "not a canonical relative path") {
 		t.Errorf("error must come from the containment check, got %v", err)
 	}
 	if res != nil {

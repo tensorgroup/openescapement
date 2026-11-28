@@ -170,9 +170,9 @@ func TestStatusOrphanFileUnownedLockEntryFailsClosed(t *testing.T) {
 // TestStatusOrphanGovernanceSymlinkFailsClosed: (d) a retired GOVERNANCE.md
 // replaced by a symlink makes Status return an error (exit 4) rather than a
 // clean report — the whole-file orphan pass propagates a containment or
-// symlink failure instead of skipping it, unlike the block and dir passes
-// (see TestStatusOrphanBlockRefusesSymlinkedPath and
-// TestStatusOrphanDirSymlinkedPathStillContinues below).
+// symlink failure instead of skipping it, as the block and dir passes now do
+// too (see TestStatusOrphanBlockRefusesSymlinkedPath and
+// TestStatusOrphanDirSymlinkedPathFailsClosed below).
 func TestStatusOrphanGovernanceSymlinkFailsClosed(t *testing.T) {
 	root := setupGovernedRepo(t)
 	runEsc(t, root, "sync")
@@ -202,15 +202,13 @@ func TestStatusOrphanGovernanceSymlinkFailsClosed(t *testing.T) {
 	}
 }
 
-// TestStatusOrphanDirSymlinkedPathStillContinues pins the deliberate
-// divergence TestStatusOrphanGovernanceSymlinkFailsClosed relies on: unlike
-// the whole-file orphan pass, the orphan skill-directory pass is a read-only
-// advisory surface that skips a symlinked lockfile path silently (`continue`
-// in status.go) rather than propagating. Both passes now share
-// inspectOrphanFile's sibling containment logic only for the file case; this
-// guards against a future refactor accidentally making the dir pass
-// propagate too, which would be a behavior change no plan asked for.
-func TestStatusOrphanDirSymlinkedPathStillContinues(t *testing.T) {
+// TestStatusOrphanDirSymlinkedPathFailsClosed: the orphan skill-directory
+// pass used to skip a symlinked lockfile path silently (`continue` in
+// status.go) while Apply refused the same entry with exit 4. Since the final
+// phase 3 review it fails closed like the whole-file orphan pass (exit 4,
+// kind containment), so status never shows a clean repo that sync then
+// refuses.
+func TestStatusOrphanDirSymlinkedPathFailsClosed(t *testing.T) {
 	root := setupGovernedRepo(t)
 	runEsc(t, root, "sync")
 
@@ -236,8 +234,11 @@ func TestStatusOrphanDirSymlinkedPathStillContinues(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, code := runEscOut(t, root, "status", "--json")
-	if code != 0 && code != 1 {
-		t.Fatalf("the dir pass must still continue past a symlinked lockfile path (exit 0 or 1), got %d:\n%s", code, out)
+	stdout, stderr, code := runSplit(t, root, "status", "--json")
+	if code != 4 {
+		t.Fatalf("the dir pass must fail closed on a symlinked lockfile path (exit 4), got %d:\n%s%s", code, stdout, stderr)
+	}
+	if body := errorBodyOf(t, decodeOnlyObject(t, stdout)); body["kind"] != "containment" {
+		t.Errorf("kind = %v, want containment", body["kind"])
 	}
 }
