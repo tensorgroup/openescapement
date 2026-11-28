@@ -520,12 +520,19 @@ func TestListReportsOldManifestPerClone(t *testing.T) {
 	}
 }
 
-// A clone that holds an old pack.yaml beside pack.json stops Publish and
-// AddFragment before they write, instead of writing and then restoring.
+// A clone that holds an old pack.yaml beside pack.json, or an old
+// sources.yaml, stops Publish and AddFragment before they write, instead of
+// writing and then restoring. Both are author-side writes to the pack repo.
 func TestPublishStopsOnOldManifestBeforeWrite(t *testing.T) {
+	for _, old := range []string{"pack.yaml", "sources.yaml"} {
+		t.Run(old, func(t *testing.T) { publishStopsOnOldFile(t, old) })
+	}
+}
+
+func publishStopsOnOldFile(t *testing.T, old string) {
 	mgrDir := newPackClone(t)
 	dir := filepath.Join(mgrDir, "org-baseline")
-	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte("name: org-baseline\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, old), []byte("name: org-baseline\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(filepath.Join(dir, "rules/security.md"))
@@ -544,7 +551,7 @@ func TestPublishStopsOnOldManifestBeforeWrite(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "rules/new.md")); !os.IsNotExist(err) {
 		t.Fatal("AddFragment wrote a fragment")
 	}
-	if st := git(t, dir, "status", "--porcelain"); strings.TrimSpace(st) != "?? pack.yaml" {
+	if st := git(t, dir, "status", "--porcelain"); strings.TrimSpace(st) != "?? "+old {
 		t.Fatalf("working tree changed: %q", st)
 	}
 }

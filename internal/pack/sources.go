@@ -36,6 +36,17 @@ type Sources struct {
 	Skills []SourceSkill `json:"skills"`
 }
 
+// CheckOldAuthorFiles stops on an old pack.yaml or sources.yaml in the pack
+// repo at dir (ErrManifest + ErrOldFormat). Author-side writes (the portal's
+// Publish and AddFragment) run it before they write. Consumer sync, status,
+// diff, and render never read sources.yaml, so they do not check it.
+func CheckOldAuthorFiles(dir string) error {
+	if err := esc.CheckOldFile(esc.ErrManifest, dir, OldManifestFile, ManifestFile); err != nil {
+		return err
+	}
+	return esc.CheckOldFile(esc.ErrManifest, dir, oldSourcesFile, SourcesFile)
+}
+
 // LoadSources reads dir/sources.json. An old sources.yaml stops it first
 // (ErrManifest + ErrOldFormat). Returns (nil, nil) when absent: a pack
 // with no vendored skills simply has no provenance to record. A file that

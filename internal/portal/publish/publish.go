@@ -388,8 +388,8 @@ func (m *Manager) Publish(ctx context.Context, name, frag string, content []byte
 	dir := filepath.Join(m.Dir, name)
 
 	// Step 1: guards.
-	if err := esc.CheckOldFile(esc.ErrManifest, dir, pack.OldManifestFile, pack.ManifestFile); err != nil {
-		return err // an old manifest stops the publish before any write
+	if err := pack.CheckOldAuthorFiles(dir); err != nil {
+		return err // an old pack.yaml or sources.yaml stops the publish before any write
 	}
 	if !versionRE.MatchString(newVersion) {
 		return fmt.Errorf("%w: invalid version %q: must match %s", ErrBadVersion, newVersion, versionRE.String())
@@ -493,8 +493,8 @@ func (m *Manager) AddFragment(ctx context.Context, name, frag string, content []
 
 	dir := filepath.Join(m.Dir, name)
 
-	if err := esc.CheckOldFile(esc.ErrManifest, dir, pack.OldManifestFile, pack.ManifestFile); err != nil {
-		return err // an old manifest stops the publish before any write
+	if err := pack.CheckOldAuthorFiles(dir); err != nil {
+		return err // an old pack.yaml or sources.yaml stops the publish before any write
 	}
 	if !versionRE.MatchString(newVersion) {
 		return fmt.Errorf("%w: invalid version %q: must match %s", ErrBadVersion, newVersion, versionRE.String())
