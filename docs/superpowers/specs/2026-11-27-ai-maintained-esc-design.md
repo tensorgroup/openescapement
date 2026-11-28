@@ -185,22 +185,38 @@ Every call site moves in the same phase: `internal/pack`, `internal/config`,
 - Refuse trailing data after the top-level value.
 - Types with a custom `UnmarshalJSON` (the `skills` union) apply the same
   checks to their own keys.
-- Values that `esc` only copies through (MCP server entries) decode with
-  `UseNumber` into `json.RawMessage`, so they keep their exact values.
+- Values that `esc` only copies through (MCP server entries) decode into
+  `map[string]map[string]any` with `UseNumber`, so the exact digits survive.
+  `json.RawMessage` would make every consumer decode again.
 
-Rules per file:
+Rules per file (binding; this table replaces the first version):
 
-| File | Unknown keys | Duplicate keys | Error sentinel and exit |
+| Input | Unknown keys | Duplicate keys, case variants | Error and exit |
 |---|---|---|---|
-| `config.json` | refuse | refuse | `ErrConfig`, exit 2 |
-| `pack.json`, `sources.json` | refuse | refuse | `ErrManifest`, exit 4 |
-| lockfile | allow (mixed `esc` versions) | refuse | `ErrLockMismatch`, exit 3 |
-| `.mcp.json` (user-owned) | allow | keep today's behavior | unchanged |
+| `config.json` missing | n/a | n/a | plain error, exit 4 (today's behavior) |
+| `config.json` present, fails to decode or validate | refuse | refuse | `esc.ErrConfig`, exit 2 |
+| `pack.json`, `sources.json` | refuse | refuse | `esc.ErrManifest`, exit 4 |
+| lockfile | allow | refuse | plain error, exit 4 |
+| `.mcp.json` (user-owned) | allow | today's behavior | unchanged |
+| old file, repo side (`config.yaml`) | n/a | n/a | `esc.ErrConfig` + `esc.ErrOldFormat`, exit 2 |
+| old file, pack side (`pack.yaml`, `sources.yaml`) | n/a | n/a | `esc.ErrManifest` + `esc.ErrOldFormat`, exit 4 |
+| edited `models.yaml` in the guidance data dir | n/a | n/a | `esc.ErrConfig` + `esc.ErrOldFormat`, exit 2 |
+
+A lockfile decode error is a plain error with exit 4. Exit 3 stays reserved
+for pack integrity. A merge conflict in `escapement.lock` is a property of the
+local checkout. Containment refusals stay plain errors (exit 4).
 
 `schema` goes from 1 to 2 in `pack.json` and `config.json`. JSON has no
 comments. Add an optional top-level `notes` string to `pack.json` and
 `config.json`. The commented examples in today's YAML files move into
-`docs/reference.md`.
+`docs/reference.md`. `sources.json` keeps `schema: 1`. A missing `config.json`
+keeps exit 4; only a config that exists and fails to decode or validate is
+`ErrConfig` (exit 2).
+
+**Catalog `owner`.** A catalog entry gets an optional `owner` string. It must
+match `ValidName`. `esc` never renders it, never reports it, and keeps it
+through every write. A tool that writes catalog entries marks its own with
+it. Balancewheel uses `"balancewheel"`, which replaces its comment markers.
 
 **Writes.** `esc pack add-skill`, `rewriteVersion`, and `addRuleToManifest`
 decode into the typed struct and encode again with two-space indent and a
@@ -216,23 +232,40 @@ because rule files are markdown. `esc` reads two keys, `targets` and (from
 `internal/pack`:
 
 - One splitter for the whole codebase, shared with `render.frontmatterEnd`.
-  It accepts LF and CRLF, a BOM, and a closing fence at end of file.
+  It works on raw bytes. The opening fence is a first line that is exactly
+  `---` (after an optional BOM). The closing fence is the first later line
+  that is exactly `---`, with the same line ending as the opening line, and
+  it may end the file. An empty frontmatter (`---` then `---`) is closed. A
+  CRLF opening fence with an LF closing fence is unterminated. A first line
+  that is `---` plus trailing text, or `---` after leading blank lines, is an
+  error, not "no frontmatter".
 - A file that starts with `---` and has no closing fence is an error.
 - `targets` takes one form only: a one-line flow list, `targets: [a, b]`.
   Every rule file uses that form, and `ComposeFragments` writes it.
 - `paths` follows the shape rules that `parsePaths` enforces on
   `feat/rules-targets` (no null, no empty list, no scalar, no merge keys).
+  A `paths:` block list runs until a line indented less than its first item.
+  Blank and comment lines inside it are skipped. A list at indent 0 must be
+  the last key. `esc` renders `paths:` entries as double-quoted list items,
+  two spaces in, one per line.
 - A second `targets` or `paths` key is an error.
 - `targets: []` is an error. To mean "all targets", leave the key out.
-- Any line that could be a `targets` key in another form (quoted, indented,
-  `targets :`, inside `{...}`, with an anchor or alias) is an error.
+- Any line that could be a `targets` or `paths` key in another form (quoted,
+  indented, `targets :`, inside `{...}`, behind tab indentation, or behind
+  any number of node properties such as anchors and tags, in any order) is an
+  error. So is a tag on a key or a list item, an explicit `?` key, and a line
+  that starts with `: `. A `targets` or `paths` word inside the value of
+  another key is refused until the author quotes it away.
 - Other keys are ignored, because other tools put their own keys there.
 
 **Old files.** If `esc` finds any old file (`pack.yaml`, `config.yaml`,
-`sources.yaml`, or `models.yaml` in the guidance data dir) it stops and
-writes nothing. If both the old and the new file exist, it also stops. The
-error goes through the sentinel for that file and names the file and the
-fix. For a pack fetched at a pinned ref, the error names the pin and says to
+`sources.yaml`, or an edited `models.yaml` in the guidance data dir) it stops
+and writes nothing. If both the old and the new file exist, it also stops.
+Every old-file error wraps `esc.ErrOldFormat` as well as the file's own
+sentinel (table above), and names the file and the fix. Every check runs
+before any mutation, the update-check log included. An unmodified,
+esc-seeded `models.yaml` is retired silently. The portal reports an old-format
+pack clone per clone and never fails the whole list. For a pack fetched at a pinned ref, the error names the pin and says to
 move to a release that has `pack.json`.
 
 **Balancewheel.** `bw pack export` (`packs/export.py`) edits the `version:`
@@ -439,5 +472,30 @@ below was checked against the code on main (c034692).
   properties expose.
 - The old-file stop covers all four files and the both-exist case.
 - The site list for phase 2 is complete, and saves become atomic.
+
+## Review changes (2026-11-27, phase 2 build)
+
+The phase 2 build and its reviews changed section 2 as follows. The plan
+(`docs/superpowers/plans/2026-11-27-yaml-to-json.md`) holds the reasons.
+
+- A1. Lockfile decode errors are a plain error, exit 4, not `ErrLockMismatch`
+  exit 3. Exit 3 stays reserved for pack integrity.
+- A2. MCP server entries decode into `map[string]map[string]any` with
+  `UseNumber`, not into `json.RawMessage`.
+- A3. Catalog entries have an optional `owner` field, kept by every write and
+  never rendered.
+- A4. A missing `config.json` keeps exit 4. Only a config that exists and
+  fails to decode or validate is `ErrConfig`, exit 2.
+- A5. Every old-file error also wraps `esc.ErrOldFormat`. An unmodified
+  `models.yaml` is retired silently; an edited one stops with exit 2. The
+  portal reports an old clone per clone. Every check runs before any
+  mutation.
+- A6. `sources.json` keeps `schema: 1`.
+- A7. The splitter accepts a BOM and an empty frontmatter and requires the
+  opening line's ending throughout. Key recognition refuses node properties,
+  tabs, flow mappings, tags, and `?` keys. A `paths:` block list ends at a
+  line indented less than its first item.
+- A8. Rendered `paths:` entries are double-quoted, two-space indented list
+  items.
 - The Balancewheel exporter and the `feat/rules-targets` dependency are
   named.

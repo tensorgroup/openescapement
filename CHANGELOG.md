@@ -7,7 +7,45 @@ tagged releases begin.
 
 ## [Unreleased]
 
+### Upgrade note (YAML to JSON)
+
+esc moves every file it authors from YAML to JSON. v0.1.0 shipped on 2026-09-02, so
+repos can hold the old files. An old `esc` cannot read the new files, and a new `esc`
+stops on the old ones and writes nothing. Convert the files and raise the GitHub Action
+`version` input in the same commit. Run `esc sync` in the same commit too, because the
+rendered `.claude/rules` bytes change and `esc status --check` reports them stale until
+then. The steps are in `docs/reference.md`, "Converting from YAML".
+
+- Order for an org: convert and release the pack first (`pack.json`, a new version tag).
+  Then convert each governed repo and move its pin to that release. A repo that pins an
+  older tag stops with an error that names the pin.
+- A data dir for `esc serve` made by a pre-release build has no `.seeded.json` record, so
+  esc cannot prove `models.yaml` is unmodified and stops. Move `models.yaml` aside and run
+  `esc serve` again.
+
 ### Added
+- YAML to JSON. `pack.yaml`, `.escapement/config.yaml`, `sources.yaml`, and the
+  guidance `models.yaml` are now `pack.json`, `config.json`, `sources.json`, and
+  `models.json`. `schema` is `2` in `pack.json` and `config.json`; `sources.json` stays at
+  `1`. The engine now has no external dependency: `gopkg.in/yaml.v3` is gone, and only
+  the display-only `goldmark` remains.
+- An optional top-level `notes` string in `pack.json` and `config.json` replaces YAML
+  comments. esc never reads it.
+- A strict reader (`internal/strictjson`) for the four JSON files. It refuses unknown
+  keys, case variants of a key (`Trust`, `truſt`), duplicate keys at every depth, and
+  trailing data. MCP server entries keep their exact number digits.
+- An optional `owner` string on catalog entries. It must match the pack name rule. esc
+  never renders or reports it and keeps it through every write. Balancewheel will mark
+  its own entries with `"balancewheel"`.
+- An old-format stop. Any old YAML file stops `esc` before it writes anything, the
+  update-check log included, with an error that names the file and points to
+  `docs/reference.md`, "Converting from YAML". A file beside its JSON twin stops too.
+  An unmodified `models.yaml` that esc seeded is retired silently by `esc serve`. The
+  portal lists an old-format pack clone with its own problem line and no longer fails
+  the whole list.
+- Atomic saves for `config.json`, the lockfile, `pack.json`, and `sources.json`: a temp
+  file, then a rename. The file mode is kept. A symlink at the target is refused.
+  The update log and the outbox refuse a symlinked file.
 - Supply chain checks. CI pins Go 1.27.4 and exact GoReleaser, and `internal/releasecheck`
   fails the build when a pin drifts. A CI-only `tools/` module holds the `govulncheck` gate
   (`tools/vulngate`, with `govulncheck.allow` for reviewed exceptions). A weekly job runs
@@ -295,9 +333,36 @@ tagged releases begin.
   target; an older binary rejects the fragment as an unknown target (exit 1).
 
 ### Changed
-- Exit-code change: an unknown name in the `targets` list of `config.json` now exits 2
-  (`ErrConfig`), not 4. A config that fails a semantic check is the same error class
-  as one that fails to decode.
+- Exit-code changes (phase 2, YAML to JSON), each exactly:
+  - A `config.json` that exists and fails to decode or validate exits 2 (`ErrConfig`). A bad
+    `config.yaml` exited 4. This includes an unknown name in `targets`, which exited 4
+    before, and every other semantic check.
+  - A missing `config.json` still exits 4.
+  - A bad `pack.json` or `sources.json` is `ErrManifest`, exit 4, as before.
+  - A lockfile that fails to decode (bad JSON, a duplicate key, a case variant of a key)
+    is a plain error, exit 4. Exit 3 stays reserved for pack integrity.
+  - An old `config.yaml` exits 2. An old `pack.yaml` or `sources.yaml` exits 4. An edited
+    `models.yaml` in the `esc serve` data dir exits 2; a seed error exited 4 before.
+  - A broken config no longer writes an `error` entry to `.escapement/update-log.jsonl`,
+    because the plan runs before the update check.
+- Rule-file frontmatter is read by one strict reader that fails closed. It is stricter
+  than the YAML parser was:
+  - `targets` takes one form, `targets: [a, b]`, on one line at column 0. `targets: []`
+    is an error. A second `targets` or `paths` key is an error.
+  - A fence line that is not exactly `---` is an error: trailing text or a comment after
+    the dashes, or blank lines before the fence. A file that opens with `---` and has no
+    closing fence is an error. A body-only file that begins with blank lines and then
+    `---` is now an error.
+  - A tag on a key or a list item, an explicit `?` key, a line that starts with `: `, and
+    a flow key such as `{"targets"}` are refused.
+  - The word `targets` or `paths` in the value of another key is refused until the author
+    quotes the value.
+  - A `paths:` list at indent 0 must be the last key.
+  - The splitter accepts a BOM and an empty frontmatter, and needs the closing fence to
+    use the opening line's ending. A file with a CRLF opening fence and an LF closing
+    fence is unterminated.
+- Rendered `.claude/rules` files write `paths:` as double-quoted, two-space indented list
+  items. The bytes differ from the old output, so each governed repo re-syncs once.
 - Release archives now carry fixed file times, so a rebuild gives the same bytes.
 - The Homebrew cask is published only after the release is verified.
 - The GitHub Action installs a cosign-verified release. It runs on Linux and macOS
@@ -431,6 +496,8 @@ tagged releases begin.
   hash-equal short-circuit), the same as `GOVERNANCE.md` already was.
 
 ### Fixed
+- Skill entries in `pack.json` no longer escape `<`, `>`, and `&` as `\u003c` and the
+  like when esc writes them. esc-written JSON has no HTML escaping.
 - `.mcp.json`: number literals in entries you do not own are kept as written. Before,
   they went through float64, so large integers were rounded. `esc status` reads the same
   literals, so a value such as `1e400` no longer fails status after a sync. A `null` file

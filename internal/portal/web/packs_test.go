@@ -326,3 +326,38 @@ func TestPacksPageShowsOldManifestProblem(t *testing.T) {
 		t.Errorf("adopt must offer only the good clone, got %+v", infos)
 	}
 }
+
+// TestPublishOnOldFormatClone pins what a publish does against a clone that
+// still holds the old pack.yaml: pack.Load fails, the handler answers 404
+// (never 500), and nothing is written.
+func TestPublishOnOldFormatClone(t *testing.T) {
+	mgrDir := newPackClone(t)
+	dir := filepath.Join(mgrDir, "org-baseline")
+	if err := os.Rename(filepath.Join(dir, "pack.json"), filepath.Join(dir, "pack.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(st, publish.NewManager(mgrDir), "", "test").Handler()
+	form := url.Values{
+		"frag":    {"rules/security.md"},
+		"content": {"# Security\n\n- New rule.\n"},
+		"version": {"1.3.0"},
+		"action":  {"publish"},
+	}
+	req := httptest.NewRequest("POST", "/packs/org-baseline/publish", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != 404 {
+		t.Fatalf("publish on old clone: %d, want 404", rr.Code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pack.json")); err == nil {
+		t.Fatal("publish wrote pack.json")
+	}
+	if out := packGit(t, dir, "status", "--porcelain"); !strings.Contains(out, "pack") || strings.Contains(out, "security.md") {
+		t.Fatalf("clone changed unexpectedly: %q", out)
+	}
+}

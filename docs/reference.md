@@ -15,6 +15,7 @@ prints `+N lines local` (the portal says augmented), and `skipped[].cause` has a
 - [The GitHub Action](#the-github-action)
 - [Targets](#targets)
 - [Custom targets](#custom-targets)
+- [Converting from YAML](#converting-from-yaml)
 
 ## Adding `esc` to a repo that already has instruction files
 
@@ -270,3 +271,91 @@ written:
 
 The first pack is the org floor and the second adds team targets. The two allowed files are
 the org base's target and the team's target. A `targets` list is an optional filter.
+
+## Converting from YAML
+
+Every file esc writes or reads for itself is JSON now. An old YAML file makes esc stop and write nothing, until you convert it.
+
+| Old file | New file |
+|---|---|
+| `.escapement/config.yaml` | `.escapement/config.json` |
+| `pack.yaml` | `pack.json` |
+| `sources.yaml` | `sources.json` |
+| `models.yaml` (the portal's guidance data dir) | `models.json` |
+
+The key names do not change. Two things do change. `schema` is `2` in `pack.json` and `config.json`; `sources.json` stays `schema: 1`. And JSON has no comments, so a comment you want to keep goes in an optional top-level `"notes"` string. esc never reads `notes`.
+
+### Ask your agent
+
+Ask your agent to convert the files using this section. It reads the old file, writes the JSON file, deletes the old file, and runs the steps below.
+
+### In a governed repo
+
+1. Convert `.escapement/config.yaml` to `.escapement/config.json`. Set `"schema": 2`. Delete `config.yaml`.
+2. Raise the GitHub Action `version` input in the same commit, if the repo uses the action. An old `esc` cannot read `config.json`.
+3. Run `esc sync` in the same commit. The rendered `.claude/rules` files change bytes (`paths:` entries are double-quoted list items now), so `esc status --check` reports them stale until you sync.
+4. Run `esc status --check`. It exits 0 when the repo matches policy.
+
+A rule file's `targets` key takes one form only: `targets: [a, b]` on one line, at column 0. If a rule file in a pack you use fails to read, see "Frontmatter errors" below.
+
+### In a pack repo
+
+1. Convert `pack.yaml` to `pack.json` with `"schema": 2`. Convert `sources.yaml`, if the pack has one, to `sources.json` and keep `"schema": 1`. Delete the old files.
+2. Check each rule file's frontmatter (see below).
+3. Bump the pack `version` and tag a release. A governed repo that pins an older tag still holds `pack.yaml`, and the new `esc` stops on it. Tell your consumers to move their pin to the new release.
+
+### What each old-format error means
+
+| Error says | Exit | Meaning and fix |
+|---|---|---|
+| `config.yaml is the old YAML format` | 2 | Convert it to `config.json`. |
+| `pack.yaml` or `sources.yaml` is the old YAML format | 4 | Convert it to `pack.json` or `sources.json`. |
+| `Both X.yaml and X.json exist` | as above | Check that the JSON holds everything, then delete the YAML file. |
+| `pack ... pinned at ... has no pack.json` | 4 | The pinned release is old. Move the pin to a release that has `pack.json`. |
+| `models.yaml ... was edited` | 2 | Move your edits into `models.json`, delete `models.yaml`, run `esc serve` again. |
+
+`esc serve` retires an unmodified `models.yaml` by itself. A data dir made by a pre-release build has no record of what it seeded, so esc cannot prove the file is unmodified: move `models.yaml` aside and run `esc serve` again. The portal's pack list shows an old-format clone with the same fix text.
+
+### Frontmatter errors
+
+Rule-file frontmatter stays YAML-shaped, but esc reads it with a strict reader that fails closed. It stops on any form it cannot read with certainty.
+
+- The opening line must be exactly `---`, and a closing `---` line must follow with the same line ending. Text after `---`, or blank lines before it, is an error.
+- `targets` is `targets: [a, b]` on one line. `targets: []` is an error. Leave the key out to mean all targets.
+- `paths` is a list of strings. A list at indent 0 must be the last key.
+- A second `targets` or `paths` key is an error.
+- A tag (`!`), an alias, a merge key (`<<`), or an explicit key (`?`) on a key or list item is an error.
+- The word `targets` or `paths` in the value of another key is an error until you quote that value.
+- A body-only file that begins with blank lines and then `---` is an error. Remove the blank lines or the fence.
+
+### Examples the YAML files used to carry
+
+`esc init` used to scaffold `config.yaml` with a comment that showed the shape of a pack entry. A real repo points at a git source and a signed tag:
+
+```json
+{
+  "schema": 2,
+  "packs": [
+    { "source": "github.com/acme/policy-packs//org", "ref": "v1.0.0" }
+  ],
+  "allowed_signers_file": ".escapement/allowed_signers"
+}
+```
+
+A local directory needs an empty `ref` and explicit trust:
+
+```json
+{
+  "schema": 2,
+  "packs": [
+    { "source": "../local-packs/team", "ref": "", "trust": "unsigned" }
+  ],
+  "allowed_signers_file": ".escapement/allowed_signers"
+}
+```
+
+`examples/governed-service` uses the local form and says so in its `notes` field.
+
+### Catalog `owner`
+
+A catalog entry in `pack.json` may carry an optional `"owner"` string. It must match `^[a-zA-Z0-9][a-zA-Z0-9._-]*$`, the same rule as a pack name. esc never renders or reports it, and keeps it through every write. A tool that writes catalog entries marks its own with it, so a re-export replaces its own entries and leaves the rest. Balancewheel uses `"balancewheel"`.
