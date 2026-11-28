@@ -313,6 +313,11 @@ tagged releases begin.
   target; an older binary rejects the fragment as an unknown target (exit 1).
 
 ### Changed
+- `examples/packs/anthropic-models` 0.5.1 and the portal's Anthropic guidance: run Claude Fable 5.2 at
+  effort `medium` and set it explicitly, because the vendor default is `high`. Raise effort (`high`,
+  `xhigh`, `max`) only for a stated need: a very complex or high-stakes task, a stuck problem, or a
+  dispute that a `medium` run did not settle, and record the reason. The catalog note, the selection
+  rule, the guidance, the routing example, and the Fable 5.2 starter say this.
 - The whole-file occupied gate and orphan pass now cover every `KindFile`
   artifact, `GOVERNANCE.md` included: a repo that already has its own
   `GOVERNANCE.md` is reported `occupied` and is no longer overwritten silently
