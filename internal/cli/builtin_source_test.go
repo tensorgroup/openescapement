@@ -51,6 +51,11 @@ func TestUpdateBuiltinIsUsageExit4(t *testing.T) {
 func TestPackAddSkillRefusesBuiltin(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // any git call fails loudly
 	root := t.TempDir()
+	// A valid pack, so only the builtin guard stands before git.
+	writeFiles(t, root, map[string]string{
+		"pack.json":  `{"schema":2,"name":"local","version":"0.0.1","rules":["rules/a.md"]}`,
+		"rules/a.md": "## A\n",
+	})
 	var out, errb bytes.Buffer
 	code := Run(root, []string{"pack", "add-skill", "builtin:esc"}, &out, &errb)
 	if code != 2 {

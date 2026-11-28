@@ -219,7 +219,7 @@ What each field means:
 - `notes`: free text for your team. esc never acts on it.
 
 No pack yet? Copy [`examples/packs/acme-org`](examples/packs/acme-org) into a repo of your
-own and remove its fictional rules first. A local directory needs `"trust": "unsigned"` and an
+own and remove its fictional rules first. A local directory needs `"trust": "unsigned"` and
 no `ref`, as in [`examples/governed-service`](examples/governed-service/.escapement/config.json).
 
 **Add the signer's key.** Put the SSH public key of the person who signs the pack's tags into
