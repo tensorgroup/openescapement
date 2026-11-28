@@ -21,7 +21,7 @@ gh release view <tag> --repo=tensorgroup/openescapement --json isDraft,tagName,a
 git fetch origin tag <tag>
 git ls-remote origin refs/tags/<tag>
 git rev-parse <tag> <tag>^{commit}
-gh run list --workflow release.yml --branch <tag> --limit 5 --json databaseId,status,conclusion,headSha
+gh run list --repo=tensorgroup/openescapement --workflow release.yml --branch <tag> --limit 5 --json databaseId,status,conclusion,headSha
 gh release download <tag> --repo=tensorgroup/openescapement --dir <dir>
 cosign verify-blob --bundle <file>.sigstore.json --certificate-identity https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/<tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-sha <commit> <file>
 sha256sum --check checksums.txt
@@ -49,7 +49,7 @@ diff <dir>/binaries.txt <dir>/local.txt
 3. **Tag.** Run `git fetch origin tag <tag>`.
    - A `would clobber existing tag` error means the tag here and the tag on the remote differ. That is a moved tag: stop. Never force the fetch, because a forced fetch replaces the tag here and hides the move. Any other error: stop.
    - Run `git ls-remote origin refs/tags/<tag>` and `git rev-parse <tag> <tag>^{commit}`. The object id from `git ls-remote` must equal the first line of `git rev-parse`. A difference also means the tag moved: stop.
-   - The second line of `git rev-parse` is the tag's commit. Run `gh run list --workflow release.yml --branch <tag> --limit 5 --json databaseId,status,conclusion,headSha`. Use only the run whose `headSha` equals the tag's commit, because an older run can belong to another commit. Report that run's `databaseId` and `conclusion`.
+   - The second line of `git rev-parse` is the tag's commit. Run `gh run list --repo=tensorgroup/openescapement --workflow release.yml --branch <tag> --limit 5 --json databaseId,status,conclusion,headSha`. Use only the run whose `headSha` equals the tag's commit, because an older run can belong to another commit. Report that run's `databaseId` and `conclusion`.
    - If that run's `status` is not `completed`, stop and ask the human to wait until the run ends. A run that still works can still change the release.
    - If no run has that `headSha`, or the run did not succeed, report it and go on. The release files are still the thing to check.
 4. **Files and signatures.** Run `gh release download <tag> --repo=tensorgroup/openescapement --dir <dir>` to download every asset.
