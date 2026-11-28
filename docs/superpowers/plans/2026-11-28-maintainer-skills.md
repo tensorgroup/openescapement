@@ -137,7 +137,7 @@ Expected: PASS, and the same count as before the extraction.
   - `TestMaintPathRule`, table over `pathProblem` (`""` means accepted or skipped). Accepted: `tools/reproduce.sh`; `release.yml`; `govulncheck.allow`; `CHANGELOG.md`; `go.mod`; `tools/go.mod`; `docs/start/`; `<dir>/local.txt`; `github.com/tensorgroup/openescapement`; `origin/main`; `./...`; `../../cmd/esc`; `'^Fuzz'`; `checksums.txt`; `./vulngate` with cdir `tools`; `./internal/releasecheck/`. Problems: `nope.yml`; `binlist2.sh`; `nope.mod`; `docs/nostart/`; `tools/nothere.sh`; `./vulngate` with cdir `""`; `nope.dev/x` (a domain-like first element with a `/` after it is skipped only when it does not exist, so this one is skipped: `""`) and `tools.sh` (bare, checked extension, not at the root: problem) pin the R4 boundary.
   - `TestMaintLintCatchesMissingPath`: a step with `` `tools/nothere.sh` `` gives 1 message containing `does not exist`. The same path inside `<!-- -->` in a fenced block gives 1 (R9).
   - `TestMaintLintCatchesUnknownJob`: ``the `deploy` job`` gives 1 message; ``the `reproduce-compare` job`` gives 0.
-  - `TestMaintLintCatchesUnknownArtifact`: `gh run download 1 --name nope --dir <dir>` gives 1; `--name fuzz-inputs` gives 0. `TestLoadRepoFactsArtifacts`: `repo.artifacts` holds `fuzz-inputs`, `homebrew-cask`, and `binaries-ubuntu-latest`, and no job or step name such as `Rebuild and list the binaries` or `vuln` (R10).
+  - `TestMaintLintCatchesUnknownArtifact`: `gh run download 1 --name nope --dir <dir>` gives 1; `--name homebrew-cask` gives 0. `TestLoadRepoFactsArtifacts`: `repo.artifacts` holds `homebrew-cask` and `binaries-ubuntu-latest`, and no job or step name such as `Rebuild and list the binaries` or `vuln` (R10).
   - `TestMaintLintCatchesUnknownFuzzTarget`: `` `FuzzNothing` `` gives 1; `` `FuzzSafeRel` `` gives 0.
   - `TestMaintWriteCommand`, table: `git push origin x` → `git push`; `git -C <dir>/repo push origin x` → `git push`; `git -c user.name=x commit -m y` → `git commit`; `git --git-dir=.git tag -a v1.2.3 -m v1.2.3` → `git tag`; `git tag --list 'v*' --sort=-v:refname` → `""`; `git tag -n` → `""`; `git tag --sort=-v:refname` → `""`; `git tag -a v1.2.3 -m v1.2.3 abc` → `git tag`; `gh release view v1.2.3` → `""`; `gh release edit v1.2.3` → non-empty; `gh api repos/o/r` → `""`; `gh api -X PATCH repos/o/r` → non-empty; `gh api repos/o/r -f a=b` → non-empty; `gh run rerun 1 --failed` → non-empty; `gh run watch 1` → `""`.
   - `TestMaintScratchGit`, table: true for `git init <dir>/repo`, `git -C <dir>/repo add -- CLAUDE.md`, and `git -C <dir>/repo -c user.name=a -c user.email=a@invalid commit -m init`. False for `git -C <dir>/repo push origin main`, `git -C . commit -m x`, `git commit -m x`, and `gh -R <dir> pr create` (R9).
@@ -362,10 +362,10 @@ git commit -m <message>
 ```sh
 go test -list '^Fuzz' ./...
 FUZZTIME=60s tools/fuzz.sh
-go test <package> -run '^$' -fuzz '^<target>$' -fuzztime 60s
+go test <package> -run '^$' -fuzz '^<target>$' -fuzztime <time>
 go test <package> -run '^<target>/<file>$' -v
-gh run list --workflow ci.yml --event schedule --limit 5 --json databaseId,conclusion,createdAt
-gh run download <run-id> --name fuzz-inputs --dir <dir>
+gh run view <run-id> --json jobs
+gh run view <run-id> --log-failed
 gh issue list --search "Weekly fuzz run failed" --state open --json number,title,url
 git status --porcelain
 go test ./...
@@ -374,7 +374,7 @@ git commit -m <message>
 ```
 
 **Steps content:**
-1. Source. A failed weekly run: find the failed `schedule` run of `ci.yml` and download the `fuzz-inputs` artifact; copy the failing file into `<package>/testdata/fuzz/<target>/`. Else, run `tools/fuzz.sh` for every target, or one target with `-fuzz`.
+1. Source. A failed weekly run: take the run ID from the weekly issue, confirm the `fuzz` job failed (`gh run view --json jobs`), read the failing target names from `gh run view --log-failed`, and run each named target locally with `-fuzz` for 10 minutes. The `fuzz` job uploads no input: the repo is public. When the long run finds nothing, stop. Else, run `tools/fuzz.sh` for every target, or one target with `-fuzz`.
 2. Issue (R8). The `fuzz-issue` job opens a public issue with the run link for every failed weekly run. Run `gh issue list` and give the human the issue number. Open no second issue. The issue holds only the link, not the input.
 3. Reproduce. Go writes a failing input, already minimized, to `<package>/testdata/fuzz/<target>/<file>`. Run it with `-run '^<target>/<file>$'`. It must fail the same way.
 4. Classify (R8). These are the security targets: `FuzzSafeRel`, `FuzzContainedPath`, `FuzzValidateCustom`, `FuzzParseSource`, `FuzzValidRef`, `FuzzLockfileLoad`, `FuzzDecode`, `FuzzDecodeAllowUnknown`, `FuzzSpliceExtract`, and `FuzzReadRuleMeta`. A failure in one of them: stop (the esc-fuzz stop line). It can let a path escape, an option reach `git`, a reader accept a key it must refuse, or a block change user lines. Tell the human that the weekly issue is public, so the human decides what to say there. A failure in `FuzzMergeMCP`: go on.

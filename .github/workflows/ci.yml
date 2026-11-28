@@ -137,13 +137,17 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
         with:
           go-version-file: go.mod
-      - run: tools/fuzz.sh
-      - name: keep failing inputs
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
-        with:
-          name: fuzz-inputs
-          path: "**/testdata/fuzz/**"
+      # This repo is public, so the log and the artifacts of this run are public.
+      # A failing fuzz input can be a vulnerability (SECURITY.md), so the run
+      # prints only target names and uploads no input. Reproduce a failure
+      # locally with the esc-fuzz skill.
+      - name: run the fuzz targets, print only target names
+        run: |
+          log="$RUNNER_TEMP/fuzz.log"
+          if ! tools/fuzz.sh >"$log" 2>&1; then
+            grep -E '^(== |--- FAIL: Fuzz[A-Za-z0-9]+ \(|fuzz\.sh: )' "$log" || echo "fuzz: the run failed before a target ran"
+            exit 1
+          fi
 
   fuzz-issue:
     needs: fuzz

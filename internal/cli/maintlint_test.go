@@ -1177,12 +1177,12 @@ func TestMaintLintCatchesUnknownJob(t *testing.T) {
 func TestMaintLintCatchesUnknownArtifact(t *testing.T) {
 	const name = "esc-release"
 	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "2. Run `gh run download 1 --name nope --dir <dir>`.")), 1, "nope")
-	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "2. Run `gh run download 1 --name fuzz-inputs --dir <dir>`.")), 0, "")
+	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "2. Run `gh run download 1 --name homebrew-cask --dir <dir>`.")), 0, "")
 }
 
 func TestLoadRepoFactsArtifacts(t *testing.T) {
 	repo := loadRepoFacts(t)
-	for _, a := range []string{"fuzz-inputs", "homebrew-cask", "binaries-ubuntu-latest"} {
+	for _, a := range []string{"homebrew-cask", "binaries-ubuntu-latest"} {
 		if !repo.artifacts[a] {
 			t.Errorf("artifacts lack %q: %v", a, repo.artifacts)
 		}
