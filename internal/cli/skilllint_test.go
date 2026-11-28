@@ -582,40 +582,7 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 	lintFrontmatter(name, lines, report)
 
 	// Rules 2 and 3: commands in code and in prose (prohibited text: raw).
-	// A fenced line that ends in \ continues on the next fenced line.
-	for i := 0; i < len(raw); i++ {
-		l := raw[i]
-		var codes []string
-		if l.fenced {
-			joined := l.text
-			for strings.HasSuffix(strings.TrimRight(joined, " \t"), "\\") &&
-				i+1 < len(raw) && raw[i+1].fenced && raw[i+1].block == l.block {
-				joined = strings.TrimSuffix(strings.TrimRight(joined, " \t"), "\\") + " " + raw[i+1].text
-				i++
-			}
-			codes = []string{joined}
-		} else {
-			codes = l.codes
-		}
-		for _, c := range codes {
-			for _, cmd := range codeCommands(c) {
-				if _, ok := cli.flags[cmd.path]; !ok {
-					report(l.n, "esc %s is not an esc command", cmd.path)
-					continue
-				}
-				for _, f := range cmd.flags {
-					if p := flagProblem(cli, cmd.path, f); p != "" {
-						report(l.n, "%s", p)
-					}
-				}
-			}
-		}
-		if !l.fenced {
-			for _, p := range proseProblems(cli, l.prose) {
-				report(l.n, "%s", p)
-			}
-		}
-	}
+	lintCodeCommands(raw, cli, report)
 
 	// Each required heading appears once: a second copy would let a check
 	// read one section while an agent follows the other.
@@ -658,14 +625,7 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 
 	// Rule 6: every line that names --force says "the human's yes" (raw),
 	// in the Stop section too.
-	for _, l := range raw {
-		if !strings.Contains(l.text, "--force") {
-			continue
-		}
-		if !strings.Contains(l.text, "the human's yes") {
-			report(l.n, "names --force without \"the human's yes\"")
-		}
-	}
+	lintForceYes(raw, nil, report)
 
 	// Rule 7: esc status --json comes before esc diff and esc render. The
 	// diff or render side reads raw text, so a comment that names one early
@@ -687,6 +647,99 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 	}
 
 	// Rules 8, 9, and 10: dashes, caps, bold, length, install (raw).
+	lintStyle(raw, capsAllowed, report)
+
+	// Rule 11: esc-maintain has a row for every finding value.
+	if name == "esc-maintain" {
+		lintFindingsTable(lines, vocab, report)
+	}
+
+	// Rule 12: a fenced command line appears in at most one fenced block.
+	lintRepeatedFenced(lines, report)
+	return msgs
+}
+
+// codeLine is one piece of code from a skill: an inline code span, or a
+// fenced line with its \ continuations joined. n is the line it starts on.
+type codeLine struct {
+	n      int
+	code   string
+	fenced bool
+	block  int
+}
+
+// joinedCode returns every inline code span and every fenced line of raw, in
+// line order. A fenced line that ends in \ continues on the next fenced line
+// of the same block, so the two are one command.
+func joinedCode(raw []skillLine) []codeLine {
+	var out []codeLine
+	for i := 0; i < len(raw); i++ {
+		l := raw[i]
+		if !l.fenced {
+			for _, c := range l.codes {
+				out = append(out, codeLine{n: l.n, code: c})
+			}
+			continue
+		}
+		joined := l.text
+		for strings.HasSuffix(strings.TrimRight(joined, " \t"), "\\") &&
+			i+1 < len(raw) && raw[i+1].fenced && raw[i+1].block == l.block {
+			joined = strings.TrimSuffix(strings.TrimRight(joined, " \t"), "\\") + " " + raw[i+1].text
+			i++
+		}
+		out = append(out, codeLine{n: l.n, code: joined, fenced: true, block: l.block})
+	}
+	return out
+}
+
+// lintCodeCommands is rules 2 and 3: every esc command and flag in code must
+// exist, and so must every esc command in prose. It reads raw lines.
+func lintCodeCommands(raw []skillLine, cli cliSurface, report func(int, string, ...any)) {
+	codes := joinedCode(raw)
+	ci := 0
+	for _, l := range raw {
+		for ; ci < len(codes) && codes[ci].n == l.n; ci++ {
+			for _, cmd := range codeCommands(codes[ci].code) {
+				if _, ok := cli.flags[cmd.path]; !ok {
+					report(l.n, "esc %s is not an esc command", cmd.path)
+					continue
+				}
+				for _, f := range cmd.flags {
+					if p := flagProblem(cli, cmd.path, f); p != "" {
+						report(l.n, "%s", p)
+					}
+				}
+			}
+		}
+		if !l.fenced {
+			for _, p := range proseProblems(cli, l.prose) {
+				report(l.n, "%s", p)
+			}
+		}
+	}
+}
+
+// lintForceYes is rule 6: every raw line that names --force says "the
+// human's yes". A line for which exempt returns true is skipped; nil exempts
+// nothing.
+func lintForceYes(raw []skillLine, exempt func(text string) bool, report func(int, string, ...any)) {
+	for _, l := range raw {
+		if !strings.Contains(l.text, "--force") {
+			continue
+		}
+		if exempt != nil && exempt(l.text) {
+			continue
+		}
+		if !strings.Contains(l.text, "the human's yes") {
+			report(l.n, "names --force without \"the human's yes\"")
+		}
+	}
+}
+
+// lintStyle is rules 8 to 10 on raw lines: no em or en dash, no capitals for
+// emphasis (words in caps are allowed), no long bold span, a pinned install
+// line, and the length cap.
+func lintStyle(raw []skillLine, caps map[string]bool, report func(int, string, ...any)) {
 	for _, l := range raw {
 		if strings.ContainsRune(l.text, '\u2014') {
 			report(l.n, "em dash (U+2014)")
@@ -696,7 +749,7 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 		}
 		if !l.fenced && !l.fence {
 			for _, w := range capsWordRe.FindAllString(l.prose, -1) {
-				if allCapsRe.MatchString(w) && !capsAllowed[w] {
+				if allCapsRe.MatchString(w) && !caps[w] {
 					report(l.n, "%s is emphasis in capitals", w)
 				}
 			}
@@ -715,13 +768,11 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 	if len(raw) > maxSkillLines {
 		report(len(raw), "%d lines; the limit is %d", len(raw), maxSkillLines)
 	}
+}
 
-	// Rule 11: esc-maintain has a row for every finding value.
-	if name == "esc-maintain" {
-		lintFindingsTable(lines, vocab, report)
-	}
-
-	// Rule 12: a fenced command line appears in at most one fenced block.
+// lintRepeatedFenced is rule 12: a fenced command line appears in at most
+// one fenced block.
+func lintRepeatedFenced(lines []skillLine, report func(int, string, ...any)) {
 	firstBlock := map[string]int{}
 	for _, l := range lines {
 		if !l.fenced || len(codeCommands(l.text)) == 0 {
@@ -734,7 +785,6 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 			report(l.n, "fenced command %q repeats one from an earlier block", key)
 		}
 	}
-	return msgs
 }
 
 func lintFrontmatter(name string, lines []skillLine, report func(int, string, ...any)) {
