@@ -103,16 +103,7 @@ func exitCode(err error, stderr io.Writer) int {
 		return 0
 	}
 	fmt.Fprintf(stderr, "esc: %v\n", err)
-	switch {
-	case errors.Is(err, esc.ErrSignature), errors.Is(err, esc.ErrLockMismatch):
-		return 3
-	case errors.Is(err, esc.ErrConstraint):
-		return 1
-	case errors.Is(err, esc.ErrConfig), errors.Is(err, esc.ErrUsage):
-		return 2
-	default:
-		return 4
-	}
+	return exitFor(err)
 }
 
 // configTemplate builds the scaffolded config. targets, when non-empty,
