@@ -220,7 +220,7 @@ func safeFragPath(cloneDir, frag string) (string, error) {
 	}
 	clean := filepath.Clean(filepath.FromSlash(frag))
 	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return "", esc.Containmentf("fragment path %q escapes the pack clone", frag)
+		return "", fmt.Errorf("fragment path %q escapes the pack clone", frag)
 	}
 	first := clean
 	if idx := strings.IndexRune(clean, filepath.Separator); idx >= 0 {

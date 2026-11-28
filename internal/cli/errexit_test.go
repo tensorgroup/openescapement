@@ -37,6 +37,8 @@ var exitSentinelCauseWrap = map[string]string{
 
 // exitSentinelProblems reports each constructor with two or more %w that has
 // an exit-changing sentinel among its arguments and is not listed.
+//
+// Limit: a sentinel held in a local variable is not seen.
 func exitSentinelProblems(files []*parsedFile, allowed map[string]string) []string {
 	var probs []string
 	seen := map[string]bool{}
@@ -95,8 +97,10 @@ func containmentExitProblem(err error) string {
 	return ""
 }
 
-// TestContainmentKindKeepsExit4 runs the real constructors that wrap an
-// exit-changing sentinel and checks the invariant on what they return.
+// TestContainmentKindKeepsExit4 checks the invariant on the errors that
+// config.Load and source.VerifyRef really return. The ValidateCustom and
+// flag samples mimic the wrapping in engine.collectCustomTargets and the
+// pack commands, which need a full pack or command setup to reach.
 func TestContainmentKindKeepsExit4(t *testing.T) {
 	dir := t.TempDir()
 	// .escapement is a file: reading config.json under it is ENOTDIR.

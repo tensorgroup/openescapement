@@ -109,44 +109,48 @@ func funcName(fd *ast.FuncDecl) string {
 
 // scanCtors finds every errors.New and fmt.Errorf call. It skips the
 // package-level Err* variables in package esc: TestSentinelsHaveKinds covers
-// them.
+// them (the skip is per var spec, so a block keeps its other vars).
+//
+// Limit: it matches the identifiers `errors` and `fmt`, so an aliased or dot
+// import of either package is not seen.
 func scanCtors(files []*parsedFile) []ctor {
 	var out []ctor
 	for _, pf := range files {
 		pkg := pf.file.Name.Name
+		type unit struct {
+			node ast.Node
+			fn   string
+		}
+		var units []unit
 		for _, decl := range pf.file.Decls {
-			var fn string
-			skipErrVars := false
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
-				if d.Body == nil {
-					continue
+				if d.Body != nil {
+					units = append(units, unit{d, funcName(d)})
 				}
-				fn = funcName(d)
 			case *ast.GenDecl:
 				if d.Tok != token.VAR {
 					continue
 				}
-				names := ""
 				for _, s := range d.Specs {
-					for _, id := range s.(*ast.ValueSpec).Names {
-						if names != "" {
-							names += ","
-						}
-						names += id.Name
+					vs := s.(*ast.ValueSpec)
+					var names []string
+					skip := false
+					for _, id := range vs.Names {
+						names = append(names, id.Name)
 						if pkg == "esc" && strings.HasPrefix(id.Name, "Err") {
-							skipErrVars = true
+							skip = true
 						}
 					}
+					if !skip {
+						units = append(units, unit{vs, "var " + strings.Join(names, ",")})
+					}
 				}
-				fn = "var " + names
-			default:
-				continue
 			}
-			if skipErrVars {
-				continue
-			}
-			ast.Inspect(decl, func(n ast.Node) bool {
+		}
+		for _, u := range units {
+			fn := u.fn
+			ast.Inspect(u.node, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
 				if !ok || len(call.Args) == 0 {
 					return true
@@ -178,6 +182,30 @@ func scanCtors(files []*parsedFile) []ctor {
 				out = append(out, c)
 				return true
 			})
+		}
+	}
+	return out
+}
+
+// sentinelArgs returns the esc sentinels (esc.ErrX, or ErrX and the variable
+// named sentinel inside package esc) among a constructor's arguments.
+//
+// Limit: a sentinel held in any other local variable is not seen.
+func sentinelArgs(c ctor) []string {
+	var out []string
+	if len(c.call.Args) < 2 {
+		return nil
+	}
+	for _, a := range c.call.Args[1:] {
+		switch x := a.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "esc" && strings.HasPrefix(x.Sel.Name, "Err") {
+				out = append(out, x.Sel.Name)
+			}
+		case *ast.Ident:
+			if c.pkg == "esc" && (strings.HasPrefix(x.Name, "Err") || x.Name == "sentinel") {
+				out = append(out, x.Name)
+			}
 		}
 	}
 	return out

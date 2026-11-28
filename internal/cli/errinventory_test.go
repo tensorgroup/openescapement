@@ -164,3 +164,160 @@ func TestInventoryFailsByDefault(t *testing.T) {
 		}
 	})
 }
+
+var updateSentinelWrappers = flag.Bool("update-sentinel-wrappers", false, "rewrite testdata/sentinel-wrappers.tsv, keeping existing reasons")
+
+const sentinelWrappersFile = "testdata/sentinel-wrappers.tsv"
+
+const sentinelWrappersHeader = `# Each line is a fmt.Errorf whose format has %w and that wraps an esc sentinel. Every one was reviewed and is not a containment refusal: a sentinel such as ErrConfig, ErrManifest or ErrFetch would give a security refusal the wrong kind and the wrong advice to a skill. A containment refusal must use esc.Containmentf instead (see AGENTS.md).
+# Line format: <path>	<enclosing function>	<first argument as source text>	<reason>. The reason starts with "not a containment refusal:". Regenerate with: go test ./internal/cli -run TestSentinelWrappersReviewed -update-sentinel-wrappers, then replace each REVIEW reason.
+`
+
+const reviewReason = "not a containment refusal: REVIEW"
+
+func sentinelWrapperKeys(files []*parsedFile) []string {
+	var keys []string
+	for _, c := range scanCtors(files) {
+		if c.hasW && len(sentinelArgs(c)) > 0 {
+			keys = append(keys, c.key())
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// readSentinelWrappers returns the listed keys (a multiset, as lines) and
+// each line's reason.
+func readSentinelWrappers(t *testing.T) (keys, reasons []string) {
+	t.Helper()
+	b, err := os.ReadFile(sentinelWrappersFile)
+	if err != nil {
+		t.Fatalf("%v (generate it with -update-sentinel-wrappers)", err)
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		f := strings.Split(l, "\t")
+		if len(f) < 4 {
+			keys = append(keys, l)
+			reasons = append(reasons, "")
+			continue
+		}
+		keys = append(keys, strings.Join(f[:3], "\t"))
+		reasons = append(reasons, strings.Join(f[3:], "\t"))
+	}
+	return keys, reasons
+}
+
+// sentinelWrapperProblems returns one message per constructor that wraps an
+// esc sentinel and is not listed, per stale line, and per line whose reason is
+// not a "not a containment refusal: <why>" sentence.
+func sentinelWrapperProblems(files []*parsedFile, keys, reasons []string) []string {
+	var probs []string
+	have := map[string]int{}
+	for i, k := range keys {
+		have[k]++
+		r := reasons[i]
+		if !strings.HasPrefix(r, "not a containment refusal: ") || r == reviewReason {
+			probs = append(probs, fmt.Sprintf("the reason for %q must read \"not a containment refusal: <why>\", with a real why", k))
+		}
+	}
+	for _, c := range scanCtors(files) {
+		if !c.hasW || len(sentinelArgs(c)) == 0 {
+			continue
+		}
+		if have[c.key()] > 0 {
+			have[c.key()]--
+			continue
+		}
+		probs = append(probs, fmt.Sprintf("%s:%d (%s): a new constructor that wraps esc.%s. If it is a containment refusal, use esc.Containmentf: a sentinel gives it the wrong kind. If it is not, add this line to testdata/sentinel-wrappers.tsv, with a reason:\n%s\tnot a containment refusal: <why>", c.path, c.line, c.fn, strings.Join(sentinelArgs(c), ", esc."), c.key()))
+	}
+	var stale []string
+	for k, n := range have {
+		for i := 0; i < n; i++ {
+			stale = append(stale, k)
+		}
+	}
+	sort.Strings(stale)
+	for _, k := range stale {
+		probs = append(probs, "stale line in testdata/sentinel-wrappers.tsv, no sentinel wrapper matches it:\n"+k)
+	}
+	return probs
+}
+
+func TestSentinelWrappersReviewed(t *testing.T) {
+	files := walkProductGo(t)
+	if *updateSentinelWrappers {
+		old := map[string][]string{}
+		if keys, reasons := readSentinelWrappersIfAny(); keys != nil {
+			for i, k := range keys {
+				old[k] = append(old[k], reasons[i])
+			}
+		}
+		var lines []string
+		for _, k := range sentinelWrapperKeys(files) {
+			r := reviewReason
+			if rs := old[k]; len(rs) > 0 {
+				r, old[k] = rs[0], rs[1:]
+			}
+			lines = append(lines, k+"\t"+r)
+		}
+		if err := os.WriteFile(sentinelWrappersFile, []byte(sentinelWrappersHeader+strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if len(sentinelWrapperKeys(files)) < 10 {
+		t.Fatal("found almost no sentinel wrappers; the walk is broken")
+	}
+	keys, reasons := readSentinelWrappers(t)
+	for _, p := range sentinelWrapperProblems(files, keys, reasons) {
+		t.Error(p)
+	}
+}
+
+func readSentinelWrappersIfAny() (keys, reasons []string) {
+	b, err := os.ReadFile(sentinelWrappersFile)
+	if err != nil {
+		return nil, nil
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Split(l, "\t")
+		if l == "" || strings.HasPrefix(l, "#") || len(f) < 4 {
+			continue
+		}
+		keys = append(keys, strings.Join(f[:3], "\t"))
+		reasons = append(reasons, strings.Join(f[3:], "\t"))
+	}
+	return keys, reasons
+}
+
+// TestSentinelWrapperFailsByDefault proves a containment-shaped refusal under
+// a sentinel is caught whatever its wording, and that a reviewed one passes.
+func TestSentinelWrapperFailsByDefault(t *testing.T) {
+	const pre = "package engine\nimport (\"fmt\"; \"github.com/tensorgroup/openescapement/internal/esc\")\n"
+	probe := parseSnippet(t, "internal/engine/probe.go", pre+
+		`func f(p string) error { return fmt.Errorf("%w: will not follow a link out of the repository: %s", esc.ErrConfig, p) }`)
+	probs := sentinelWrapperProblems([]*parsedFile{probe}, nil, nil)
+	if len(probs) != 1 || !strings.Contains(probs[0], "wraps esc.ErrConfig") {
+		t.Fatalf("the review probe was not caught: %v", probs)
+	}
+	key := "internal/engine/probe.go\tf\t\"%w: will not follow a link out of the repository: %s\""
+	if p := sentinelWrapperProblems([]*parsedFile{probe}, []string{key}, []string{"not a containment refusal: a test"}); len(p) != 0 {
+		t.Fatalf("a reviewed wrapper should pass: %v", p)
+	}
+	if p := sentinelWrapperProblems([]*parsedFile{probe}, []string{key}, []string{reviewReason}); len(p) == 0 {
+		t.Fatal("a placeholder reason should fail")
+	}
+	if p := sentinelWrapperProblems([]*parsedFile{probe}, []string{key}, []string{"fine"}); len(p) == 0 {
+		t.Fatal("a reason without the required prefix should fail")
+	}
+	plain := parseSnippet(t, "internal/engine/probe.go", pre+`func f(err error) error { return fmt.Errorf("x: %w", err) }`)
+	if p := sentinelWrapperProblems([]*parsedFile{plain}, nil, nil); len(p) != 0 {
+		t.Fatalf("a wrapper of a plain error is not a sentinel wrapper: %v", p)
+	}
+	if p := sentinelWrapperProblems([]*parsedFile{probe}, []string{key, key}, []string{"not a containment refusal: a", "not a containment refusal: a"}); len(p) != 1 || !strings.Contains(p[0], "stale") {
+		t.Fatalf("a duplicate line should be stale: %v", p)
+	}
+}

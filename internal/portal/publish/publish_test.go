@@ -335,8 +335,17 @@ func TestPublishRejectsSymlinkedParentEscape(t *testing.T) {
 	}
 
 	good := []byte("---\ntargets: [claude]\n---\nok\n")
-	if err := m.Publish(ctx, "org-baseline", "sneaky/newfile.md", good, "1.3.0"); err == nil {
+	err := m.Publish(ctx, "org-baseline", "sneaky/newfile.md", good, "1.3.0")
+	if err == nil {
 		t.Fatal("symlinked-parent escape accepted")
+	}
+	if !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("symlink escape should be a containment refusal, got %v", err)
+	}
+	// A lexical ".." in the declared path is input validation, not a
+	// filesystem-edge refusal (the same class as pack.safeRel).
+	if _, lexErr := safeFragPath(dir, "../x.md"); lexErr == nil || errors.Is(lexErr, esc.ErrContainment) {
+		t.Fatalf("lexical escape should be a plain error, got %v", lexErr)
 	}
 	if _, err := os.Stat(filepath.Join(outside, "newfile.md")); err == nil {
 		t.Fatal("fragment was written outside the clone via a symlinked parent directory")
