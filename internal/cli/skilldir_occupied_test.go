@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,5 +104,100 @@ func TestSyncAdoptsIdenticalDirAtTarget(t *testing.T) {
 	}
 	if !strings.Contains(out, "✓ .claude/skills/brainstorming") {
 		t.Fatalf("status did not report the adopted directory in sync:\n%s", out)
+	}
+}
+
+// syncJSONReport is the part of an `esc sync --json` document these tests
+// read. Error is set only when sync failed.
+type syncJSONReport struct {
+	Packs     json.RawMessage `json:"packs"`
+	Artifacts json.RawMessage `json:"artifacts"`
+	Skipped   []struct {
+		Subject string `json:"subject"`
+		Cause   string `json:"cause"`
+	} `json:"skipped"`
+	Error json.RawMessage `json:"error"`
+}
+
+func decodeSyncJSON(t *testing.T, out string) syncJSONReport {
+	t.Helper()
+	var rep syncJSONReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("sync --json did not parse: %v\n%s", err, out)
+	}
+	return rep
+}
+
+func skipCause(rep syncJSONReport, subject string) string {
+	for _, s := range rep.Skipped {
+		if s.Subject == subject {
+			return s.Cause
+		}
+	}
+	return ""
+}
+
+// assertOccupiedSkip checks that status, status --check, diff, and sync all
+// treat subject as occupied: status --json reports it and exits 0, --check
+// gates, diff shows no change for it, sync --json skips it with cause and no error object, no lockfile entry
+// adopts it, and nothing under dir changes.
+func assertOccupiedSkip(t *testing.T, root, subject, cause string) {
+	t.Helper()
+	dir := filepath.Join(root, filepath.FromSlash(subject))
+	before := snapshotTree(t, dir)
+
+	out, code := runEscOut(t, root, "status", "--json")
+	if code != 0 {
+		t.Fatalf("status --json exited %d:\n%s", code, out)
+	}
+	f := findOrphan(t, out, subject)
+	if f == nil || f.Managed != "occupied" {
+		t.Fatalf("status --json has no occupied finding for %s: %+v\n%s", subject, f, out)
+	}
+	if out, code := runEscOut(t, root, "status", "--check"); code != 1 {
+		t.Fatalf("status --check must exit 1 on occupied, got %d:\n%s", code, out)
+	}
+
+	// diff plans what sync would do: it must not fail, and it shows no
+	// change for the occupied path.
+	for _, args := range [][]string{{"diff"}, {"diff", "--json"}} {
+		out, code := runEscOut(t, root, args...)
+		if code != 0 && code != 1 {
+			t.Fatalf("esc %v exited %d:\n%s", args, code, out)
+		}
+		if strings.Contains(out, subject) {
+			t.Fatalf("esc %v shows a change for the occupied path %s:\n%s", args, subject, out)
+		}
+	}
+
+	stdout, stderr, code := runSplit(t, root, "sync", "--json")
+	if code != 0 {
+		t.Fatalf("sync --json exited %d:\nstdout: %s\nstderr: %s", code, stdout, stderr)
+	}
+	rep := decodeSyncJSON(t, stdout)
+	if rep.Error != nil {
+		t.Fatalf("sync --json printed an error object: %s", rep.Error)
+	}
+	if got := skipCause(rep, subject); got != cause {
+		t.Fatalf("sync --json skip cause for %s = %q, want %q:\n%s", subject, got, cause, stdout)
+	}
+	if lock, err := os.ReadFile(filepath.Join(root, ".escapement", "escapement.lock")); err == nil &&
+		strings.Contains(string(lock), `"`+subject+`"`) {
+		t.Fatalf("lockfile adopted the occupied path %s:\n%s", subject, lock)
+	}
+	assertSameTree(t, "sync --json on "+subject, before, snapshotTree(t, dir))
+}
+
+// TestDirAtWholeFilePathIsOccupied: a directory the team made where a whole
+// file (GOVERNANCE.md, a rule file) goes, with no lock entry, is occupied.
+// Planning must not read it as a file, which would fail the whole run with
+// exit 4.
+func TestDirAtWholeFilePathIsOccupied(t *testing.T) {
+	for _, subject := range []string{"GOVERNANCE.md", ".claude/rules/esc-acme-api.md"} {
+		t.Run(subject, func(t *testing.T) {
+			root := governRulePack(t, "---\ntargets: [rules]\n---\nbody\n", "")
+			writeFiles(t, root, map[string]string{subject + "/notes.txt": "the team's own file\n"})
+			assertOccupiedSkip(t, root, subject, "unmanaged-file-at-target")
+		})
 	}
 }

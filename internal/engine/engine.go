@@ -590,15 +590,19 @@ func prospectiveContent(root string, a Artifact) ([]byte, error) {
 	if err := refuseSymlinks(root, a.Path); err != nil {
 		return nil, err
 	}
+	if a.Kind == KindFile {
+		// A whole file replaces what is on disk, so its content never
+		// depends on that. Do not read the path: a directory there is an
+		// occupied target, which the apply and status gates report, not a
+		// read error that fails the plan.
+		return []byte(a.Body), nil
+	}
 	existing, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(a.Path)))
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	switch a.Kind {
-	case KindBlock:
+	if a.Kind == KindBlock {
 		return render.Splice(existing, a.Body, render.BlockMeta{Packs: a.BlockPacks})
-	case KindFile:
-		return []byte(a.Body), nil
 	}
 	return existing, nil
 }
