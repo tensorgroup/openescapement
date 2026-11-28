@@ -556,7 +556,8 @@ var (
 // `""a`) is refused too: only a comment may follow it. Only a quote at the
 // start of a key or a value, after any indicators, anchors, and tags, opens
 // a quoted scalar: the quote in `note: it's fine` is text in a plain
-// scalar. Flow collections are left to flowOpenAtEnd.
+// scalar. A flow collection is left to flowOpenAtEnd, except that a flow
+// key (`[a]: "x`) is stepped past so that its value is checked here.
 func quotedValueError(line string) error {
 	q, _, _ := skipIndicatorsAndProps(line, 0)
 	if q >= len(line) {
@@ -574,7 +575,20 @@ func quotedValueError(line string) error {
 			return onlyComment(line, end) // a quoted scalar with no key
 		}
 		v = len(line) - len(r) + 1
-	case c == '[' || c == '{' || c == '#':
+	case c == '[' || c == '{':
+		// A flow collection can be a key (`[a]: "x`). Step past it to
+		// check the value. A collection left open is flowOpenAtEnd's case,
+		// and one that is not a key holds no block quoted value.
+		end, _ := scanFlow(line, q, true)
+		if end < 0 {
+			return nil
+		}
+		r := strings.TrimLeft(line[end:], " \t")
+		if !strings.HasPrefix(r, ":") || !blankAt(r, 1) {
+			return nil
+		}
+		v = len(line) - len(r) + 1
+	case c == '#':
 		return nil
 	default:
 		v = -1
@@ -627,22 +641,31 @@ func blankAt(line string, i int) bool {
 // or inside a collection), never inside a block plain scalar. A comment
 // ends the line. A block quoted scalar left open is not a flow collection.
 func flowOpenAtEnd(line string) bool {
+	_, open := scanFlow(line, 0, false)
+	return open
+}
+
+// scanFlow runs flowOpenAtEnd's token scan on line from i on. open reports
+// a flow collection left open at the end of the line. When stopAtClose is
+// set and the first flow collection closes on the line, the scan stops
+// there and end is the index just past its `]` or `}`; otherwise end is -1.
+func scanFlow(line string, i int, stopAtClose bool) (end int, open bool) {
 	depth := 0
 	atNode := true    // a node can start here
 	jsonLike := false // the last token was a quoted scalar or a closed collection
-	for i := 0; i < len(line); {
+	for i < len(line) {
 		c := line[i]
 		if c == ' ' || c == '\t' {
 			i++
 			if i < len(line) && line[i] == '#' {
-				return depth > 0
+				return -1, depth > 0
 			}
 			continue
 		}
 		if atNode {
 			switch {
 			case c == '#':
-				return depth > 0
+				return -1, depth > 0
 			case c == '[' || c == '{':
 				depth++
 				i++
@@ -650,7 +673,7 @@ func flowOpenAtEnd(line string) bool {
 			case c == '"' || c == '\'':
 				end := quotedEnd(line, i)
 				if end < 0 {
-					return depth > 0
+					return -1, depth > 0
 				}
 				i, atNode, jsonLike = end, false, true
 				continue
@@ -665,14 +688,14 @@ func flowOpenAtEnd(line string) bool {
 						i += e + 1
 						continue
 					}
-					return depth > 0
+					return -1, depth > 0
 				}
 				for i < len(line) && !blankAt(line, i) && (depth == 0 || !strings.ContainsRune(",[]{}", rune(line[i]))) {
 					i++
 				}
 				continue
 			case depth == 0 && (c == '|' || c == '>'):
-				return false // a block scalar header
+				return -1, false // a block scalar header
 			}
 		}
 		if depth > 0 {
@@ -683,6 +706,9 @@ func flowOpenAtEnd(line string) bool {
 				continue
 			case ']', '}':
 				depth--
+				if stopAtClose && depth == 0 {
+					return i + 1, false
+				}
 				i, atNode, jsonLike = i+1, false, true
 				continue
 			case ',':
@@ -705,7 +731,7 @@ func flowOpenAtEnd(line string) bool {
 		// Inside a plain scalar or an alias.
 		i, atNode, jsonLike = i+1, false, false
 	}
-	return depth > 0
+	return -1, depth > 0
 }
 
 // quotedEnd returns the index just past the quoted scalar that opens at i,

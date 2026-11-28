@@ -243,6 +243,9 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "text right after an empty quoted value", in: "---\nnote: \"\"a\ntargets: [claude]\n---\nb\n", errHas: "after a closed quoted value"},
 	{name: "single-quoted text after a closed value", in: "---\nnote: 'a' x\ntargets: [claude]\n---\nb\n", errHas: "after a closed quoted value"},
 	{name: "comment after a closed quoted value", in: "---\nnote: \"a\" # it's \"fine\ntargets: [claude]\n---\nb\n", ok: true, targets: []string{"claude"}, body: "b\n"},
+	{name: "open quote after a flow key hides paths", in: "---\nfoo: 1\n[a]: 'hello\npaths:\n  - \"src/**\"\n# '\n---\nbody\n", errHas: "unterminated quoted value"},
+	{name: "open quote after a flow map key hides targets", in: "---\nfoo: 1\n{a: 1}: \"hello\ntargets: [claude]\n# \"\n---\nbody\n", errHas: "unterminated quoted value"},
+	{name: "text after a closed quote after a flow key", in: fm("foo: 1\n[a]: \"b\" garbage\n"), errHas: "after a closed quoted value"},
 	{name: "quote inside a plain scalar opens nothing", in: "---\nnote: it's fine\ntargets: [claude]\n---\nb\n", ok: true, targets: []string{"claude"}, body: "b\n"},
 }
 
