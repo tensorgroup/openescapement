@@ -61,3 +61,27 @@ func TestPinContextCarriesPin(t *testing.T) {
 		t.Fatal("non-old-format must pass through")
 	}
 }
+
+// TestDirEntryTargetRefusesNoncanonical: final review item 6. A
+// noncanonical entry is containment before refuseSymlinks or any use, even
+// when it would resolve to a real file inside the directory.
+func TestDirEntryTargetRefusesNoncanonical(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"./a", "a/", "sub//a", "sub/../a", "/a", "../a", "sub/../../a", `sub\a`, ""} {
+		_, err := dirEntryTarget(dir, "art", f)
+		if !errors.Is(err, esc.ErrContainment) {
+			t.Errorf("%q: got %v, want containment", f, err)
+		}
+	}
+	if err := validateDirEntries(dir, "art", []string{"a", "./a"}); !errors.Is(err, esc.ErrContainment) {
+		t.Errorf("validateDirEntries: got %v, want containment", err)
+	}
+	for _, f := range []string{"a", "sub/a", "a..b", "..a"} {
+		if _, err := dirEntryTarget(dir, "art", f); err != nil {
+			t.Errorf("%q: canonical entry refused: %v", f, err)
+		}
+	}
+}

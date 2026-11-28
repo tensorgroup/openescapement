@@ -81,6 +81,13 @@ func refuseSymlinks(root, rel string) error {
 // guards, and the first pass exists because reads (hashing) happen before
 // the removal loop is reached at all.
 func dirEntryTarget(dir, artPath, f string) (string, error) {
+	// A noncanonical entry ("./a", "a//b", "sub/../a", "/a", "../a") is
+	// refused before any check or use, so validation and use always see
+	// the same path: refuseSymlinks walks the raw components, while the
+	// filesystem resolves the cleaned path.
+	if !canonicalEntry(f) {
+		return "", esc.Containmentf("lockfile entry %q for %s is not a canonical relative path; refusing it", f, artPath)
+	}
 	target, err := containedPath(dir, f)
 	if err != nil {
 		return "", fmt.Errorf("lockfile entry %q for %s: %w", f, artPath, err)
@@ -92,6 +99,21 @@ func dirEntryTarget(dir, artPath, f string) (string, error) {
 		return "", err
 	}
 	return target, nil
+}
+
+// canonicalEntry reports whether f is a canonical, slash-separated relative
+// path with no ".." element and no volume or root: canonicalRel, plus the
+// ".." and absolute-path refusals that canonicalRel leaves to its callers.
+func canonicalEntry(f string) bool {
+	if !canonicalRel(f) || filepath.IsAbs(filepath.FromSlash(f)) || filepath.VolumeName(filepath.FromSlash(f)) != "" {
+		return false
+	}
+	for _, part := range strings.Split(f, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // validateDirEntries runs dirEntryTarget over every entry and discards the
