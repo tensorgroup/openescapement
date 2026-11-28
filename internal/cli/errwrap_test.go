@@ -15,9 +15,51 @@ var verbVAllowed = map[string]string{}
 // TestNoVerbVErrorInWrap fails when a fmt.Errorf whose format has %w passes an
 // error-named argument to %v. Such a wrapper drops the cause, so a containment
 // cause (ELOOP, ENOTDIR, esc.Containmentf) would not survive it.
+//
+// The floors make an empty walk fail: a broken root path or an over-wide skip
+// would otherwise find no files and pass. TestVerbVGuardCatchesViolations is
+// the self-test that proves the check flags a real site.
 func TestNoVerbVErrorInWrap(t *testing.T) {
-	var bad []string
-	for _, pf := range walkProductGo(t) {
+	files := walkProductGo(t)
+	bad, wrappers := verbVProblems(files)
+	if len(files) < 40 {
+		t.Fatalf("walked %d product files, want at least 40: the walk is broken", len(files))
+	}
+	if wrappers < 80 {
+		t.Fatalf("checked %d %%w wrappers, want at least 80: the walk is broken", wrappers)
+	}
+	for _, b := range bad {
+		t.Error(b)
+	}
+}
+
+// TestVerbVGuardCatchesViolations: a probe file with one %v of an error in a
+// %w wrapper gives exactly one problem; the same call with %w gives none.
+func TestVerbVGuardCatchesViolations(t *testing.T) {
+	bad, n := verbVProblems([]*parsedFile{parseSnippet(t, "internal/probe/probe.go", `package probe
+
+func f(err error) error {
+	return fmt.Errorf("%w: reading x: %v", esc.ErrFetch, err)
+}
+`)})
+	if len(bad) != 1 || n != 1 {
+		t.Errorf("bad probe: problems %q, wrappers %d; want 1 and 1", bad, n)
+	}
+	bad, n = verbVProblems([]*parsedFile{parseSnippet(t, "internal/probe/probe.go", `package probe
+
+func f(err error) error {
+	return fmt.Errorf("%w: reading x: %w", esc.ErrFetch, err)
+}
+`)})
+	if len(bad) != 0 || n != 1 {
+		t.Errorf("clean probe: problems %q, wrappers %d; want 0 and 1", bad, n)
+	}
+}
+
+// verbVProblems returns one problem per %v of an error-named argument inside
+// a fmt.Errorf whose format has %w, and the number of such wrappers checked.
+func verbVProblems(files []*parsedFile) (bad []string, wrappers int) {
+	for _, pf := range files {
 		ast.Inspect(pf.file, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok || len(call.Args) < 2 {
@@ -38,6 +80,7 @@ func TestNoVerbVErrorInWrap(t *testing.T) {
 			if uerr != nil || !strings.Contains(format, "%w") {
 				return true
 			}
+			wrappers++
 			verbs := formatVerbs(format)
 			args := call.Args[1:]
 			for i, v := range verbs {
@@ -61,9 +104,7 @@ func TestNoVerbVErrorInWrap(t *testing.T) {
 			return true
 		})
 	}
-	for _, b := range bad {
-		t.Error(b)
-	}
+	return bad, wrappers
 }
 
 // formatVerbs returns the verb letter of each argument-consuming verb.

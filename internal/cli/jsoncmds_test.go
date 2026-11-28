@@ -50,10 +50,21 @@ func registersJSON(fn *ast.FuncDecl) bool {
 // checkJSONCommand applies the command guard (R6) to fn: every return has
 // one result, and that result is the literal 0, o.fail(...) or o.usage(...)
 // on the function's own *cmdOut, or exitFindings (cmdStatus only). No call
-// to exitCode appears anywhere in the body.
+// to exitCode appears anywhere in the body, and the body creates exactly one
+// newCmdOut: a second one would keep its own JSON state, so a failure
+// through it could print human text in --json mode, or a second object.
 func checkJSONCommand(fset *token.FileSet, fn *ast.FuncDecl) []string {
 	name := fn.Name.Name
 	outs := map[string]bool{}
+	var created []ast.Node
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "newCmdOut" {
+				created = append(created, call)
+			}
+		}
+		return true
+	})
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		as, ok := n.(*ast.AssignStmt)
 		if !ok || len(as.Lhs) != 1 || len(as.Rhs) != 1 {
@@ -73,6 +84,9 @@ func checkJSONCommand(fset *token.FileSet, fn *ast.FuncDecl) []string {
 	var bad []string
 	report := func(n ast.Node, what string) {
 		bad = append(bad, name+":"+strconv.Itoa(fset.Position(n.Pos()).Line)+": "+what+" without the JSON error object; use o.fail or o.usage")
+	}
+	if len(created) > 1 {
+		bad = append(bad, name+":"+strconv.Itoa(fset.Position(created[1].Pos()).Line)+": creates "+strconv.Itoa(len(created))+" newCmdOut values; a json command has exactly one")
 	}
 	allowed := func(e ast.Expr) bool {
 		switch x := e.(type) {
@@ -157,8 +171,8 @@ func TestJSONGuardCatchesViolations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) < 9 {
-		t.Fatalf("found %d fixtures, want at least 9", len(files))
+	if len(files) < 13 {
+		t.Fatalf("found %d fixtures, want at least 13", len(files))
 	}
 	for _, path := range files {
 		t.Run(filepath.Base(path), func(t *testing.T) {

@@ -1,0 +1,14 @@
+package fixture
+
+func cmdX(args []string, stdout, stderr io.Writer) int {
+	o := newCmdOut(stdout, stderr)
+	h := newCmdOut(stdout, stderr)
+	fs := flag.NewFlagSet("x", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "")
+	err := fs.Parse(args)
+	o.setJSON(err == nil, *asJSON, args)
+	if err != nil {
+		return h.usage(2, "")
+	}
+	return o.fail(err)
+}
