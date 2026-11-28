@@ -16,6 +16,12 @@ var renameFile = os.Rename
 // directory and a rename. An existing regular file keeps its mode; perm
 // applies only when the file is new. A symlink at path is refused with a
 // plain error (a containment refusal, never ErrConstraint).
+//
+// An error from the directory sync after a successful rename means the new
+// content is in place at path, but the rename may not be durable: a crash
+// before the next sync of that directory can bring back the old file. The
+// caller cannot tell that error from one before the rename by its type, so
+// it must not assume the old content is still there.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
 	mode := perm
 	fi, lerr := os.Lstat(path)
@@ -56,6 +62,8 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
 	if err = renameFile(tmp.Name(), path); err != nil {
 		return err
 	}
+	// The rename is done: the content is written, and an error from here on
+	// says only that it may not be durable yet.
 	return syncDir(filepath.Dir(path))
 }
 
