@@ -53,6 +53,7 @@ internal/pack/frontmatter.go	checkOtherLine	"a flow collection (`[` or `{`) that
 internal/pack/frontmatter.go	checkOtherLine	"a line that opens with the value indicator `:` is not supported in rule frontmatter"
 internal/pack/frontmatter.go	checkOtherLine	"explicit keys (`?`) are not supported in rule frontmatter"
 internal/pack/frontmatter.go	checkOtherLine	"the word targets or paths appears outside a quoted string; quote the value, or " + targetsForm
+internal/pack/frontmatter.go	checkOtherLine	"unterminated quoted value; a quoted value that continues onto the next line is not supported in rule frontmatter; close the quote on the same line"
 internal/pack/frontmatter.go	parseEntry	"text after the quoted paths entry %q"
 internal/pack/frontmatter.go	parsePathsBlock	"line %q inside the paths list is not a list item at the item indent"
 internal/pack/frontmatter.go	parsePathsFlow	"paths flow list is not closed with ]"

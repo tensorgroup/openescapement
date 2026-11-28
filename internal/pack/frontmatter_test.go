@@ -232,6 +232,14 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "paragraph separator", in: fm("title: a\u2029b\n")},
 	{name: "nul", in: fm("title: a\x00b\n")},
 	{name: "lone cr", in: fm("title: a\rtargets: [claude]\n")},
+
+	// Task 0 step 3: a quoted value left open at the end of its line. yaml.v3
+	// reads the next lines into the scalar, so a targets line there is text.
+	{name: "open double-quoted value", in: "---\nnote: \"a\ntargets: [claude]\n---\nb\n", errHas: "unterminated quoted value"},
+	{name: "open single-quoted value", in: "---\nnote: 'a\ntargets: [claude]\n---\nb\n", errHas: "unterminated quoted value"},
+	{name: "open quoted value after an anchor", in: "---\nnote: &a \"hello\ntargets: [claude]\n---\nb\n", errHas: "unterminated quoted value"},
+	{name: "open quoted value after a tag", in: "---\nnote: !!str 'x\ntargets: [claude]\n---\nb\n", errHas: "unterminated quoted value"},
+	{name: "quote inside a plain scalar opens nothing", in: "---\nnote: it's fine\ntargets: [claude]\n---\nb\n", ok: true, targets: []string{"claude"}, body: "b\n"},
 }
 
 func TestReadRuleMeta(t *testing.T) {

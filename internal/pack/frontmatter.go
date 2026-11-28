@@ -540,7 +540,55 @@ func checkOtherLine(line string) error {
 	if flowOpenAtEnd(line) {
 		return errors.New("a flow collection (`[` or `{`) that continues onto the next line is not supported in rule frontmatter; write it on one line")
 	}
+	if valueQuoteOpenAtEnd(line) {
+		return errors.New("unterminated quoted value; a quoted value that continues onto the next line is not supported in rule frontmatter; close the quote on the same line")
+	}
 	return nil
+}
+
+// valueQuoteOpenAtEnd reports a block line whose key or value is a quoted
+// scalar left open at the end of the line. yaml.v3 reads the lines that
+// follow into that scalar, so a column-0 `targets:` line there is text, not
+// a key. Only a quote at the start of a key or a value, after any
+// indicators, anchors, and tags, opens a quoted scalar: the quote in
+// `note: it's fine` is text in a plain scalar. Flow collections are left to
+// flowOpenAtEnd.
+func valueQuoteOpenAtEnd(line string) bool {
+	q, _, _ := skipIndicatorsAndProps(line, 0)
+	if q >= len(line) {
+		return false
+	}
+	var v int // the start of the value, after its `:`
+	switch c := line[q]; {
+	case c == '"' || c == '\'':
+		end := quotedEnd(line, q)
+		if end < 0 {
+			return true
+		}
+		r := strings.TrimLeft(line[end:], " \t")
+		if !strings.HasPrefix(r, ":") || !blankAt(r, 1) {
+			return false
+		}
+		v = len(line) - len(r) + 1
+	case c == '[' || c == '{' || c == '#':
+		return false
+	default:
+		v = -1
+		for j := q; j < len(line); j++ {
+			if line[j] == '#' && j > 0 && (line[j-1] == ' ' || line[j-1] == '\t') {
+				return false // a comment ends the line
+			}
+			if line[j] == ':' && blankAt(line, j+1) {
+				v = j + 1
+				break
+			}
+		}
+		if v < 0 {
+			return false
+		}
+	}
+	p, _, _ := skipIndicatorsAndProps(line, v)
+	return p < len(line) && (line[p] == '"' || line[p] == '\'') && quotedEnd(line, p) < 0
 }
 
 func blankAt(line string, i int) bool {
