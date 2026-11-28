@@ -49,7 +49,6 @@ var maintainerSkills = []string{"esc-release", "esc-verify-release", "esc-vuln-t
 // maintainerDrafts are the skills not written yet. The lint and the mirror
 // test skip a draft; each skill task deletes its key.
 var maintainerDrafts = map[string]bool{
-	"esc-release":     true,
 	"esc-vuln-triage": true,
 	"esc-fuzz":        true,
 	"esc-regen-docs":  true,
@@ -77,7 +76,7 @@ var maintainerSkillRules = map[string][]string{
 // maintainerSkillMust are substrings the Commands block of a skill must
 // contain: the commands whose exact form a review fixed.
 var maintainerSkillMust = map[string][]string{
-	"esc-release":        {"gh run list --workflow ci.yml --branch main --event push --limit 5"},
+	"esc-release":        {"gh run list --repo=tensorgroup/openescapement --workflow ci.yml --branch main --event push --limit 5"},
 	"esc-verify-release": {"--certificate-identity https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/<tag>"},
 	"esc-vuln-triage":    {"go -C tools build -o <dir>/vulngate ./vulngate"},
 }
