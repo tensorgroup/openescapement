@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -32,15 +33,58 @@ func readRoot(t *testing.T, rel string) (string, bool) {
 // goDirective returns the version in go.mod's go directive.
 func goDirective(t *testing.T) string {
 	t.Helper()
-	mod, ok := readRoot(t, "go.mod")
+	return goLineOf(t, "go.mod")
+}
+
+// goLineOf returns the version in the go directive of the go.mod file at rel.
+func goLineOf(t *testing.T, rel string) string {
+	t.Helper()
+	mod, ok := readRoot(t, rel)
 	if !ok {
-		t.Fatal("go.mod missing")
+		t.Fatal(rel + " missing")
 	}
-	m := regexp.MustCompile(`(?m)^go\s+(\S+)\s*$`).FindStringSubmatch(mod)
-	if m == nil {
-		t.Fatal("no go directive in go.mod")
+	v, err := parseGoLine(mod)
+	if err != nil {
+		t.Fatalf("%s: %v", rel, err)
 	}
-	return m[1]
+	return v
+}
+
+// parseGoLine returns the version in the one go directive of go.mod text.
+// A trailing // comment and CRLF line ends are accepted; no go line, a go
+// line with no version, or two go lines is an error.
+func parseGoLine(mod string) (string, error) {
+	vs := directiveValues(mod, "go")
+	if len(vs) != 1 {
+		return "", fmt.Errorf("want exactly one go directive, found %d", len(vs))
+	}
+	if vs[0] == "" || strings.Contains(vs[0], " ") {
+		return "", fmt.Errorf("go directive %q is not one version", vs[0])
+	}
+	return vs[0], nil
+}
+
+// directiveValues returns the value of each one-line directive named verb in
+// go.mod text. A line that names verb with no value, or with more than one
+// field, still counts, with its fields joined, so it can never pass as absent.
+func directiveValues(mod, verb string) []string {
+	var out []string
+	for _, line := range strings.Split(mod, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = line[:i]
+		}
+		f := strings.Fields(line)
+		if len(f) == 0 || f[0] != verb {
+			continue
+		}
+		if len(f) == 1 {
+			out = append(out, "")
+			continue
+		}
+		out = append(out, strings.Join(f[1:], " "))
+	}
+	return out
 }
 
 // workflowFiles returns path -> content for every workflow file.
@@ -120,17 +164,71 @@ func TestGoVersionAgrees(t *testing.T) {
 // tools module builds vulngate and govulncheck, so a stale go line there
 // scans with an older toolchain than the product ships with.
 func TestToolsGoModMatchesGoMod(t *testing.T) {
-	mod, ok := readRoot(t, "tools/go.mod")
-	if !ok {
-		t.Fatal("tools/go.mod missing")
+	if got, want := goLineOf(t, "tools/go.mod"), goDirective(t); got != want {
+		t.Errorf("tools/go.mod go %s, go.mod %s", got, want)
 	}
-	ms := regexp.MustCompile(`(?m)^go (\S+)$`).FindAllStringSubmatch(mod, -1)
-	if len(ms) != 1 {
-		t.Fatalf("tools/go.mod: want exactly one go line, found %d", len(ms))
+}
+
+func TestParseGoLine(t *testing.T) {
+	for name, mod := range map[string]string{
+		"plain":   "module m\n\ngo 1.27.4\n",
+		"comment": "module m\n\ngo 1.27.4 // pinned\n",
+		"crlf":    "module m\r\n\r\ngo 1.27.4\r\n",
+	} {
+		if got, err := parseGoLine(mod); err != nil || got != "1.27.4" {
+			t.Errorf("%s: parseGoLine = %q, %v, want 1.27.4", name, got, err)
+		}
 	}
-	if want := goDirective(t); ms[0][1] != want {
-		t.Errorf("tools/go.mod go %s, go.mod %s", ms[0][1], want)
+	for name, mod := range map[string]string{
+		"none":       "module m\n",
+		"two lines":  "module m\n\ngo 1.27.4\ngo 1.27.3\n",
+		"no version": "module m\n\ngo\n",
+	} {
+		if got, err := parseGoLine(mod); err == nil {
+			t.Errorf("%s: parseGoLine = %q, want an error", name, got)
+		}
 	}
+}
+
+func TestToolchainLines(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mod  string
+		want []string
+	}{
+		"none":    {"module m\n\ngo 1.27.4\n", nil},
+		"one":     {"module m\n\ngo 1.27.4\n\ntoolchain go1.27.5\n", []string{"go1.27.5"}},
+		"comment": {"go 1.27.4\ntoolchain go1.27.5 // added by go get\n", []string{"go1.27.5"}},
+		"crlf":    {"go 1.27.4\r\ntoolchain go1.27.5\r\n", []string{"go1.27.5"}},
+		"tool":    {"go 1.27.4\ntool golang.org/x/vuln/cmd/govulncheck\n", nil},
+	} {
+		if got := toolchainLines(tc.mod); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: toolchainLines = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// TestNoToolchainLine holds both go.mod files to no toolchain directive.
+// The Go version is pinned in five places that the tests above hold equal.
+// A toolchain line is a sixth version source that none of them reads: go get
+// can add one on its own, and locally it makes go switch to that toolchain,
+// so a local build or govulncheck run uses another Go than the pins say. CI
+// sets GOTOOLCHAIN, which overrides the line, so CI would never show the
+// drift. No line at all is simpler to hold than a line that must match.
+func TestNoToolchainLine(t *testing.T) {
+	for _, rel := range []string{"go.mod", "tools/go.mod"} {
+		mod, ok := readRoot(t, rel)
+		if !ok {
+			t.Fatal(rel + " missing")
+		}
+		if tl := toolchainLines(mod); len(tl) != 0 {
+			t.Errorf("%s has toolchain %v; keep the version on the go line only", rel, tl)
+		}
+	}
+}
+
+// toolchainLines returns the value of each toolchain directive in go.mod text.
+func toolchainLines(mod string) []string {
+	return directiveValues(mod, "toolchain")
 }
 
 // reproduceVar returns the value of the one top-level NAME=value line in

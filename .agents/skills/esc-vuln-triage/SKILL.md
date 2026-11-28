@@ -13,7 +13,7 @@ In the commands, `<dir>` is a new, empty directory from `mktemp -d`. `<module>` 
 
 ```sh
 go -C tools build -o <dir>/vulngate ./vulngate
-cd tools && <dir>/vulngate ..
+(cd tools && <dir>/vulngate ..)
 go -C tools tool govulncheck -C .. -show traces ./...
 go list -m all
 go get <module>@<version>
@@ -33,19 +33,20 @@ git commit -m <message>
 ## Steps
 
 1. **Gate.** Run `go -C tools build -o <dir>/vulngate ./vulngate`. A build error: stop.
-   - In the root of this repo, run `cd tools && <dir>/vulngate ..`. Run the built binary, never `go run`. `go run` turns every exit of the program into exit 1, so a tool error looks like a finding.
-   - Exit 0: the gate prints `vulngate: no reachable findings`. Report clean and stop.
+   - In the root of this repo, run `(cd tools && <dir>/vulngate ..)`. The parentheses keep the shell in the root of the repo. Run the built binary, never `go run`. `go run` turns every exit of the program into exit 1, so a tool error looks like a finding.
+   - Exit 0: the gate prints `vulngate: no reachable findings`. Report clean, then go to step 7. An open weekly issue still needs a comment.
    - Exit 2: a usage, parse, or tool error. A network error to the vulnerability database is a tool error too. Show the human the error and stop. Never retry with a changed flag or setting.
    - Exit 1: the gate prints one line for each blocked ID, with its summary. Record each ID and go on.
 2. **Traces.** In the root of this repo, run `go -C tools tool govulncheck -C .. -show traces ./...`.
    - Exit 3 means govulncheck found a vulnerability. That is expected after exit 1 in step 1. Any other non-zero exit: stop.
+   - Exit 0 here, after exit 1 in step 1: stop. The two scans do not agree. Show the human both outputs.
    - For each blocked ID, record the module, the found version, the fixed version, and the call path from this repo's code.
    - Read the advisory at `https://pkg.go.dev/vuln/<ID>`. Record what the advisory says an attacker needs.
    - Run `go list -m all` to see the module versions in the build.
 3. **Classify.** Put each blocked ID in one class:
    - Module `stdlib` or `toolchain`: a Go bump (step 4).
    - Another module with a fixed version: a module bump (step 4).
-   - No fixed version: an allow-line proposal (step 6).
+   - No fixed version: an allow-line proposal (step 6). Steps 4 and 5 do not fix these IDs. When every ID is in this class, go to step 6.
 4. **Fix.** Make one change for all the IDs of one class.
    - Go bump: set the fixed patch release in these six places:
      - the `go` line of `go.mod`
@@ -55,19 +56,22 @@ git commit -m <message>
      - `GO_VERSION` in `tools/reproduce.sh`
      - the Go version line under "Build, test, lint" in `AGENTS.md`
    - Then run `go test ./internal/releasecheck/`. It fails until the first five places agree. No test reads `AGENTS.md`, so check that line by eye.
+   - Neither `go.mod` has a `toolchain` line. `go test ./internal/releasecheck/` fails when one appears.
    - Module bump: run `go get <module>@<version>`, then `go mod tidy`. An error from either command: stop.
+   - Run `git diff` after the module bump. A `go get` that changes the `go` line or adds a `toolchain` line is a Go bump that the human did not ask for: stop and ask the human.
    - The product depends only on `github.com/yuin/goldmark` (the dependency policy in `AGENTS.md`). A bump that adds a module to `go.mod`: stop and ask the human.
 5. **Test.** Run `go vet ./...`, `go test ./...`, `go -C tools vet ./...`, and `go -C tools test ./...`. A failure: stop and show the human the output.
-   - Run the gate of step 1 again. The gate must exit 0. Exit 1 lists the IDs that are still blocked: go back to step 3 for those IDs. Exit 2: stop.
+   - Run the gate of step 1 again, as `(cd tools && <dir>/vulngate ..)`. The gate must exit 0, or exit 1 with only the IDs that step 6 proposes an allow line for. Exit 2: stop.
+   - Exit 1 with any other ID: go back to step 3 for that ID, one time. When the gate still lists such an ID after that return, stop and ask the human.
    - Run `git diff` and show the human the output.
    - Show the human a commit message that names each ID, such as `fix(deps): go1.27.5 for GO-2026-0000`.
-   - After the human's yes, run `git add -- <files>` with only the files that `git diff` showed, and then `git commit -m <message>`.
+   - After the human's yes, run `git add -- <files>` with only the files that `git diff` showed, and then `git commit -m <message>`. Stay in the root of the repo for both commands.
    - This skill never pushes. The human pushes the commit or opens a pull request.
-6. **Allow-line proposal.** For an ID with no fix, show the human one line in the format of the `govulncheck.allow` header: `<ID>  <YYYY-MM-DD>  <reason>`.
+6. **Allow-line proposal.** For each ID from step 3 with no fix, show the human one line in the format of the `govulncheck.allow` header: `<ID>  <YYYY-MM-DD>  <reason>`.
    - The date is today. The reason says why the call path is not a risk now, or which fix it waits for.
    - The human adds the line, or not. This skill never writes to `govulncheck.allow`.
 7. **Weekly issue.** Run `gh issue list --repo=tensorgroup/openescapement --search "Weekly govulncheck failed" --state open --json number,title,url`.
-   - When the list finds no open issue, skip this step.
+   - When the list finds no open issue, skip the rest of this step.
    - Run `mktemp -d` and write a comment to `<file>` in that directory. The comment says what this run found and what it did: the IDs, the fix of each, the commit, and each proposed allow line.
    - Show the human the comment. After the human's yes, run `gh issue comment <number> --repo=tensorgroup/openescapement --body-file <file>`.
    - Only the human closes the issue.
@@ -82,7 +86,8 @@ In each case, show the human what you found and ask before you go on.
 - A check that you could not run is not a pass. Report it as not checked.
 - Never add a line to `govulncheck.allow`. Propose the line to the human. Only a human accepts a finding.
 - A bump that adds a module to `go.mod`: stop. The dependency policy in `AGENTS.md` needs a human's reason for each new module.
-- An error from any command that the Steps do not name: stop. Never add a flag or an environment setting that gets a command past an error, such as `-mod=mod`, `GOFLAGS`, `GOINSECURE`, `GONOSUMDB`, or `GONOSUMCHECK`. A checksum error is a finding.
+- An error from any command that the Steps do not name: stop.
+- Never add a flag or setting, or run `go env -w`, to get past an error: `GOSUMDB`, `GONOSUMDB`, `GOPRIVATE`, `GOINSECURE`, `GOFLAGS` (such as `-mod=mod` or `-modcacherw`), `GOPROXY`, `GONOPROXY`, or `GOTOOLCHAIN`. Never edit `go.sum` by hand. A checksum error is a finding.
 
 ## Not checked here
 

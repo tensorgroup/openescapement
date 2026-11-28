@@ -628,10 +628,21 @@ func allowWrite(seg []string) string {
 // force or delete push, a release delete, a check that hides a failure, or a
 // write to govulncheck.allow. Every ban lookup reads unquoted tokens, with
 // bundled short flags split and an abbreviated long option expanded.
+// goEnvBans are the Go settings a skill must never set to get past an error:
+// each one can skip the checksum database, fetch from another source, relax
+// module checks, or swap the toolchain the pins name.
+var goEnvBans = map[string]bool{
+	"GOSUMDB": true, "GONOSUMDB": true, "GOPRIVATE": true, "GOINSECURE": true,
+	"GOFLAGS": true, "GOPROXY": true, "GONOPROXY": true, "GOTOOLCHAIN": true,
+}
+
 func forbiddenCommand(code string) string {
 	toks := cmdTokenRe.FindAllString(code, -1)
 	for i, tok := range toks {
 		tok = unquote(tok)
+		if n, _, ok := strings.Cut(tok, "="); ok && goEnvBans[n] {
+			return n + "= changes how go fetches or checks modules"
+		}
 		// Exact names only: the prefix rule is git's, and cosign's
 		// --certificate-identity is a prefix of the banned regexp form.
 		if r, ok := anyBans[flagName(tok)]; ok {
@@ -712,6 +723,15 @@ func forbiddenCommand(code string) string {
 		}
 		if g := cmdAt(seg, "go"); g != nil {
 			_, sub, rest := gitArgs(g[1:]) // go -C <v> parses like git -C <v>
+			// go env -w with an operand writes a setting. A bare `go env -w`
+			// writes nothing: it is how a stop line names the command it bans.
+			if sub == "env" {
+				for i, tok := range rest {
+					if flagName(tok) == "-w" && (strings.Contains(tok, "=") || i+1 < len(rest)) {
+						return "go env -w changes a Go setting for every later command"
+					}
+				}
+			}
 			for _, tok := range rest {
 				if sub == "run" && path.Base(tok) == "vulngate" {
 					return "go run turns every vulngate exit into 1; build it and run the binary"
@@ -1278,6 +1298,20 @@ func TestMaintForbidden(t *testing.T) {
 		"gh --repo=o/r release download v1.2.3 --skip-existing",
 		"echo x >> govulncheck.allow",
 		"tee -a govulncheck.allow",
+		"GOSUMDB=off go mod tidy",
+		"GONOSUMDB=* go get x@v1.2.3",
+		"GOPRIVATE=example.com go get x@v1.2.3",
+		"GOINSECURE=example.com go get x@v1.2.3",
+		"GOFLAGS=-mod=mod go test ./...",
+		"GOPROXY=direct go get x@v1.2.3",
+		"GONOPROXY=example.com go get x@v1.2.3",
+		"GOTOOLCHAIN=local go test ./...",
+		"env GOFLAGS=-modcacherw go build ./...",
+		"export GOSUMDB=off",
+		"go env -w GOSUMDB=off",
+		"go -C tools env -w GOFLAGS=-mod=mod",
+		"go env -w CGO_ENABLED=0",
+		"cd tools && GOFLAGS=-mod=mod go vet ./...",
 	} {
 		t.Run(code, func(t *testing.T) {
 			if forbiddenCommand(code) == "" {
@@ -1291,6 +1325,10 @@ func TestMaintForbidden(t *testing.T) {
 		"cosign verify-blob --bundle b --certificate-github-workflow-sha <commit> x",
 		"gh release download v1.2.3 --repo=o/r --dir <dir>",
 		"curl --insecure-not-cosign x",
+		"go env GOMODCACHE",
+		"go list -m all",
+		"go get golang.org/x/net@v0.40.0",
+		"go env -w",
 	} {
 		t.Run(code, func(t *testing.T) {
 			if r := forbiddenCommand(code); r != "" {
@@ -1304,6 +1342,14 @@ func TestMaintLintForbiddenInComment(t *testing.T) {
 	const name = "esc-release"
 	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "\n```sh\n<!-- git tag -d v1.2.3 -->\n```")), 1, "forbidden")
 	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "\n```sh\ngit push origin main \\\n--force\n```")), 1, "forbidden")
+}
+
+func TestMaintLintBansGoEnvBypass(t *testing.T) {
+	const name = "esc-vuln-triage"
+	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "\n1. Run `GONOSUMDB=* go get <module>@<version>`.")), 1, "forbidden")
+	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "\n```sh\ngo env -w GOFLAGS=-mod=mod\n```")), 1, "forbidden")
+	// Naming a setting to ban it is not setting it.
+	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "\n1. Never set `GOSUMDB` or `GOFLAGS`, and never run `go env -w`.")), 0, "")
 }
 
 func TestMaintLintCatchesMissingStopRule(t *testing.T) {
