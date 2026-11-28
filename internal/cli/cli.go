@@ -39,9 +39,11 @@ func init() {
 }
 
 // resolveVersion is the esc version recorded with the built-in skills. A
-// stamped Version wins. Otherwise a `go install ...@v0.3.0` build reports its
-// module version without the leading v, and a build with no module version
-// (a checkout build, or no build info at all) is "(devel)".
+// stamped Version wins. Otherwise the build info's module version is used
+// without the leading v: a `go install ...@v0.3.0` build gives 0.3.0, and a
+// build from a git checkout usually gives a Go pseudo-version. An empty or
+// "(devel)" module version, or no build info at all, gives "(devel)". A
+// pseudo-version and "(devel)" are both dev builds under Decision 3.
 func resolveVersion(stamped string, readBuildInfo func() (*debug.BuildInfo, bool)) string {
 	if stamped != devVersion {
 		return stamped

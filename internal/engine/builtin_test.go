@@ -281,6 +281,28 @@ func TestBuiltinSyncBothRoots(t *testing.T) {
 	if n != 6 {
 		t.Errorf("skill dirs = %d, want 6", n)
 	}
+	// Directories are 0o755, in the target and in the staged copy that
+	// copyDirFS makes (mergeDir copies file modes from the staged tree).
+	dirMode := func(p string) {
+		t.Helper()
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o755 {
+			t.Errorf("%s mode = %o, want 755", p, fi.Mode().Perm())
+		}
+	}
+	for _, r := range []string{".claude", ".agents"} {
+		dirMode(filepath.Join(root, r, "skills", "esc-setup"))
+		dirMode(filepath.Join(root, r, "skills", "esc-setup", "sub"))
+	}
+	staged := filepath.Join(t.TempDir(), "esc-setup")
+	if err := copyDirFS(fsys, "esc-setup", staged, []string{"SKILL.md", "sub/notes.md"}); err != nil {
+		t.Fatal(err)
+	}
+	dirMode(staged)
+	dirMode(filepath.Join(staged, "sub"))
 	lock, err := lockfile.Load(root)
 	if err != nil {
 		t.Fatal(err)
@@ -554,5 +576,115 @@ func TestBuiltinRetirement(t *testing.T) {
 	}
 	if lp := lock.Pack(config.BuiltinSource, ""); lp != nil {
 		t.Errorf("lock still has the built-in pack: %+v", lp)
+	}
+}
+
+// TestBuiltinOnlyTransition: a repo that synced a policy pack beside the
+// built-in pack, then drops the policy pack. Every policy artifact becomes an
+// orphan; sync removes each one except a hand-edited block, which it declines
+// and keeps in the lock, so status stays unclean (status --check exits 1).
+func TestBuiltinOnlyTransition(t *testing.T) {
+	withBuiltin(t, builtinMapFS("v1\n"), "1.0.0")
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	root := t.TempDir()
+
+	org := t.TempDir()
+	m := &pack.Manifest{
+		Schema: pack.Schema, Name: "org", Version: "1.0.0",
+		Rules:   []string{"rules/vault.md", "rules/api.md"},
+		Skills:  []pack.SkillEntry{{Path: "skills/demo"}},
+		Catalog: []pack.CatalogEntry{{Name: "vault", Category: "secrets", Status: "preferred"}},
+	}
+	raw, err := pack.EncodeManifest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeUnder(t, org, "pack.json", string(raw))
+	writeUnder(t, org, "rules/vault.md", "Fetch secrets from the vault.\n")
+	writeUnder(t, org, "rules/api.md", "---\ntargets: [rules]\n---\nPut authorization checks at the API layer.\n")
+	writeUnder(t, org, "skills/demo/SKILL.md", "demo\n")
+
+	both := &config.Config{Schema: config.Schema, Packs: []config.PackRef{
+		{Source: config.BuiltinSource}, {Source: org, Trust: "unsigned"}}}
+	planApply(t, root, both, false)
+
+	const rule = ".claude/rules/esc-org-api.md"
+	const orgSkill = ".claude/skills/esc-org-demo"
+	policyPaths := []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md", "GOVERNANCE.md", rule, orgSkill}
+	for _, p := range policyPaths {
+		if _, err := os.Stat(filepath.Join(root, p)); err != nil {
+			t.Fatalf("first sync did not write %s: %v", p, err)
+		}
+	}
+
+	agents := filepath.Join(root, "AGENTS.md")
+	b, err := os.ReadFile(agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(b), "Fetch secrets from the vault.", "Fetch secrets from our vault.", 1)
+	if edited == string(b) {
+		t.Fatal("AGENTS.md block does not carry the rule text")
+	}
+	if err := os.WriteFile(agents, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	only := builtinCfg()
+	st := statusOf(t, root, only)
+	for _, p := range policyPaths {
+		if f := findingFor(st, p); f == nil || f.State != Orphan {
+			t.Errorf("%s: finding = %+v, want orphan", p, f)
+		}
+	}
+
+	_, res := planApply(t, root, only, false)
+	declined := false
+	for _, s := range res.Skipped {
+		if s.Subject == "AGENTS.md" && s.Cause == SkipOrphanBlockEdited {
+			declined = true
+		}
+	}
+	if !declined {
+		t.Errorf("skipped = %+v, want AGENTS.md %s", res.Skipped, SkipOrphanBlockEdited)
+	}
+	if got, _ := os.ReadFile(agents); string(got) != edited {
+		t.Errorf("AGENTS.md changed:\n%s", got)
+	}
+	for _, p := range []string{"GOVERNANCE.md", rule, orgSkill} {
+		if _, err := os.Stat(filepath.Join(root, p)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s still exists (err %v)", p, err)
+		}
+	}
+	for _, p := range []string{"CLAUDE.md", "GEMINI.md"} {
+		// A block-only file escapement created is left empty or removed;
+		// either way no esc block remains.
+		if got, err := os.ReadFile(filepath.Join(root, p)); err == nil && strings.Contains(string(got), "escapement") {
+			t.Errorf("%s still carries an esc block:\n%s", p, got)
+		}
+	}
+
+	lock, err := lockfile.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var locked []string
+	for _, a := range lock.Artifacts {
+		locked = append(locked, a.Path)
+	}
+	want := []string{".claude/skills/esc-configure", ".claude/skills/esc-maintain", ".claude/skills/esc-setup", "AGENTS.md"}
+	if !reflect.DeepEqual(locked, want) {
+		t.Errorf("lock artifacts = %v, want %v", locked, want)
+	}
+	if lock.Pack(org, "") != nil {
+		t.Errorf("lock still has the policy pack")
+	}
+
+	after := statusOf(t, root, only)
+	if after.Clean() {
+		t.Errorf("status is clean with a declined edited block; status --check would exit 0: %+v", after.Findings)
+	}
+	if f := findingFor(after, "AGENTS.md"); f == nil || f.State != Orphan || f.Alteration == nil {
+		t.Errorf("AGENTS.md finding = %+v, want orphan with alteration", f)
 	}
 }
