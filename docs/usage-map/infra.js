@@ -63,7 +63,7 @@ window.USAGE_MAP_INFRA = {
           desc: 'The GitHub Action installs esc and runs esc status --check. Exit 1 fails the job.' },
         { id: 'p-agent', kind: 'persona', title: 'AI coding agent', sub: 'Reads the rendered files',
           wants: 'Clear, current instructions in the files it already loads each session.',
-          desc: 'Claude Code, Codex, Gemini CLI and others read CLAUDE.md, AGENTS.md, GEMINI.md, skills and .mcp.json. An agent can also run the README setup prompt, and reconciliation is agent-executed (spec §6).' },
+          desc: 'Claude Code, Codex, Gemini CLI and others read CLAUDE.md, AGENTS.md, GEMINI.md, skills and .mcp.json. An agent can also run the esc-setup skill, and reconciliation is agent-executed (spec §6).' },
         { id: 'p-auditor', kind: 'persona', title: 'Security & audit', sub: 'CISO, central IT, finance', status: 'planned',
           plannedIn: 'ai-governance-product-spec.md §5',
           wants: 'Evidence of which repos follow which policy, a shadow-IT map, SIEM events and cost attribution.',
@@ -309,7 +309,7 @@ window.USAGE_MAP_INFRA = {
       id: 'onboard', title: 'Bring a repo under policy', persona: 'p-dev',
       desc: 'Onboarding writes a config and nothing else until a human says yes. The README has a prompt an agent can run.',
       steps: [
-        { node: 'p-agent', text: 'Optionally paste the README\'s setup prompt into your agent. It reads the existing instruction files and lists what a pack would overlap with.' },
+        { node: 'p-agent', text: 'Ask your agent to run the esc-setup skill. It reads the existing instruction files and lists what a pack would overlap with.' },
         { node: 'cmd:init', text: 'init scans for existing instruction files and writes .escapement/config.json. On a terminal it offers once to place the block marker; --yes declines and writes nothing else.', command: 'esc init' },
         { node: 'gr-config', text: 'Point packs at the pack repo: a git source, a ref, and a trusted signer in allowed_signers. A local path needs trust: unsigned.' },
         { node: 'cmd:render', text: 'Preview what will land, without writing.', command: 'esc render --stdout' },

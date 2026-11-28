@@ -616,3 +616,103 @@ The phase 3 build and its reviews changed section 3 as follows. The plan
   `fetch`.
 - B16. Deferred: `wantsJSON` scans a consumed `--json=false` value, and
   `esc --json` with no subcommand gets no detail. Neither is built.
+
+## Review changes (2026-11-27, phase 4 build)
+
+The phase 4 build and its reviews changed sections 3, 4, and 6 as follows.
+The plan (`docs/superpowers/plans/2026-11-27-builtin-skills.md`) holds the
+reasons. Where an item and section 4 disagree, the item applies.
+
+- C1. The lock gets one new field, `esc_version` on `LockPack`. Only the
+  `builtin:esc` entry sets it. Its `ref` and `commit` are empty. Lock
+  artifacts get no flag (Decision 1).
+- C2. The recorded version is the version whose skills are on disk. Sync
+  keeps the locked version when the embedded hash equals the locked hash, and
+  records the running version when it differs. Two teammates on releases with
+  the same skills never rewrite the lockfile in turn (Decision 2).
+- C3. A release is `X.Y.Z` with an optional leading `v`, no pre-release, and
+  no build metadata. Every other version is a dev build: `(devel)`, a
+  pseudo-version, `+dirty`, `-rc.1`, and an empty string.
+  `source.IsRelease` and `source.CompareRelease` are the only comparison
+  helpers (Decision 3).
+- C4. An older esc refuses. When the lock's `esc_version` is a release, the
+  locked hash differs from the embedded hash, and the running esc is a dev
+  build or an older release, `esc sync` refuses with kind `constraint`,
+  exit 1, unless `--force`. `esc status` reports one finding (kind
+  `builtin-version`, state `version-behind`) in place of the built-in
+  artifacts, and `esc status --check` exits 1. A newer release, and any esc on
+  a dev lock, classifies the skills as an ordinary pack. This replaces section
+  4's "status ... reports one builtin-version note, not drift" and "the same
+  as a pack update" for an older binary (Decision 4, R1).
+- C5. The built-in pack is not policy. It is left out of `render.Compose`,
+  `render.PackLabels`, `render.Governance`, and `PolicyDiff`. A config whose
+  only pack is `builtin:esc` gets no managed block, no `GOVERNANCE.md`, no
+  rule file, and no MCP artifact. The built-in `pack.json` may carry only
+  `schema`, `name`, `version`, `description`, `notes`, and `skills`. Other
+  packs' constraints still apply to the built-in skill files. An empty
+  `packs` list keeps its existing output: empty managed blocks and a
+  `GOVERNANCE.md` that names no pack (Decision 5, R4).
+- C6. Error kinds. A `builtin:` source other than `builtin:esc` (any case),
+  `trust` or `ref` on `builtin:esc`, and `builtin:esc` listed twice are
+  `config`, exit 2. `esc update` aimed at the built-in pack, or with only the
+  built-in pack, is `usage`, exit 4. `esc pack add-skill builtin:esc` is
+  `usage`, exit 2, before any git call. A `sources.json` entry that names
+  `builtin:esc` is `manifest`. `source.Fetch` on the built-in source is a
+  plain error (Decision 6).
+- C7. Init asks the skills question on a TTY after detection and before the
+  first write, then the marker questions. `--with-skills` answers yes.
+  `--yes` takes the recommended answer, no, for every question no flag
+  answers. `--json` never prompts, and `--json --with-skills` adds the
+  skills. Yes puts `{"source": "builtin:esc"}` first in `packs`, and adds the
+  `skills` target to a non-empty `targets` list that lacks it. Init checks
+  `config.json` with `os.Lstat`: a symlink is a containment refusal. In
+  `--json` mode init prints no stderr notice (Decision 7).
+- C8. `esc init --marker above|end` writes the marker into every eligible
+  detected file with no TTY. A file is eligible, on the TTY path and the flag
+  path alike, when it is a regular file, git tracks it, and it has no
+  uncommitted changes. Any other file is skipped with a one-line reason.
+  `--marker` with another value, or where git cannot vouch for the directory,
+  is `usage`, exit 2, before any write. The TTY path outside a repository
+  keeps its no-undo warning and its explicit yes. The init result gains
+  `marked`. This amends B7 to "init --json never writes the marker without
+  `--marker`", and the AGENTS.md init rule to "Init writes a detected file
+  only on a TTY yes or an explicit `--marker` flag" (Decision 8, R5).
+- C9. `ref` in `config.json` is `omitempty`. A local pack saved by esc loses
+  its `"ref": ""` line, and both forms decode the same (Decision 11).
+- C10. The running version is the stamped version. With no stamp, it is the
+  Go build info's module version without a leading `v`, and `(devel)` when
+  that is empty, `(devel)`, or missing. `esc version` output does not change
+  (Decision 10).
+- C11. Hand-edit detection on a skill upgrade uses the previous lock entry,
+  for every skill pack: sync hashes the prior entry's `Files` against its
+  `Hash`. A file the team added at a path where the pack now puts one is
+  skipped with cause `team-file-at-pack-path`, and status reports the
+  directory `occupied` (Decision 14, R2).
+- C12. `esc diff` shows everything `esc sync --force` changes: pack files of
+  a skill directory, retired blocks, files, and skill directories, and owned
+  MCP server names. It gets `--json`, which amends B6. `--json --against` is
+  `usage`, exit 2. `esc diff` no longer shows an occupied whole file, because
+  force never writes it (Decision 15, R3).
+- C13. Fixes to phases 1 to 3 (R9). A pack subdirectory must be clean,
+  relative, and free of `..`, and must not run through a symlink. Every
+  planned skill file path is checked before status or sync reads it. The
+  obstruction rule: a regular file at an intermediate element of a planned
+  path is allowed only when the prior lock entry's `Files` lists it, and is
+  otherwise a containment refusal. A `.git` element is refused in a
+  subdirectory, and skipped in a skill directory, in any case (Astra 7, 8).
+  Frontmatter with an open quoted value is refused. The manifest `version`
+  is one token.
+- C14. Apply order: the plan-violation refusal, then `checkPaths`
+  (containment), then the version refusal, then the first write. Apply
+  rechecks the version against the lock it loads and the running binary,
+  never the version the plan recorded. The refusal is `*behindError`, whose
+  text has no `constraint violation:` prefix. The built-in lock pack advances
+  only when sync writes every built-in artifact. Two concurrent syncs in one
+  checkout are out of scope (Astra 2, 3, 5, 10).
+- C15. The team-file check runs first, whatever the hash says, and `--force`
+  never overwrites a team file. The prior entry counts only when its kind is
+  `dir`, its path equals the artifact's, and its `Files` list passes
+  validation before anything hashes it (Astra 1, 4).
+- C16. The GitHub Action `version` input pins the esc release that synced
+  the built-in skills. An older esc in CI refuses newer skills, and a newer
+  esc reports older skills as stale (Astra 6).

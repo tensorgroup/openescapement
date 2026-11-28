@@ -23,7 +23,41 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
   esc cannot prove `models.yaml` is unmodified and stops. Move `models.yaml` aside and run
   `esc serve` again.
 
+### Upgrade note (built-in skills)
+
+A repo that adds `builtin:esc` must pin the GitHub Action `version` input to the esc
+release that synced the built-in skills. Move the input in the same commit whenever a
+newer release syncs them. CI must run that same release: an older esc refuses the newer
+skills (and an esc from before the built-in pack fails on `builtin:esc`), and a newer esc reports older skills as stale. Both fail `esc status --check`.
+
 ### Added
+- The built-in pack `builtin:esc`. The esc binary embeds three skills, `esc-setup`,
+  `esc-configure`, and `esc-maintain`, that let a coding agent set up, configure, and
+  maintain esc in a repo. A repo opts in with `{"source": "builtin:esc"}` in `packs`, and
+  `esc sync` writes the skills to `.claude/skills` (and `.agents/skills` when that target
+  is on). The content is read from the binary through an `fs.FS`, never from a cache.
+  The pack takes no `ref` and no `trust`, and it is not policy: it never appears in a
+  managed block, `GOVERNANCE.md`, `esc render`, or `esc diff --against`. A config whose
+  only pack is `builtin:esc` gets no policy artifacts. The lock records the esc version
+  whose skills are on disk (`esc_version`). See `docs/reference.md`, "The built-in pack".
+- `esc init --with-skills`, `esc init --marker above|end`, and a TTY question,
+  `Add the esc skills to this repo? [y/N]`, asked before the marker question. The default
+  is no. `--with-skills` adds the built-in pack without a TTY. `--marker` writes the marker
+  into every eligible detected file without a TTY, and is a usage error (exit 2) where
+  git cannot vouch for the directory. The `init --json` result gains `skills` and
+  `marked`, which are always present.
+- `esc diff --json`, and a fuller `esc diff`. `esc diff` now shows every change that
+  `esc sync --force` would make: the files of a skill directory that it writes, adds, or
+  removes, each retired block, file, and skill directory, and each MCP server name that
+  it changes or removes. `--json` gives the same list as one object. The diff headers
+  name `actual/<path>` and `expected/<path>` only, with no temp directory in the path.
+- `builtin: true` on the `builtin:esc` entry of `packs[]` in `--json` reports.
+- A `version-behind` finding (kind `builtin-version`, subject `builtin:esc`). `esc status`
+  reports it when the esc that runs is older than the esc that wrote the built-in skills,
+  and `esc status --check` exits 1 on it.
+- A skill lint test. It checks every esc command, flag, error kind, and finding state
+  that a built-in skill names against the real CLI, so a renamed flag or a new kind fails
+  the build until the skills handle it.
 - An error object for agents. In `--json` mode, `sync`, `status`, `init`, and `update`
   print one object to stdout when they fail: `{"error": {"kind", "exit", "detail"}}`,
   with optional `file` and `pack` fields. The `kind` is one of ten fixed strings, such as
@@ -339,6 +373,38 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
   target; an older binary rejects the fragment as an unknown target (exit 1).
 
 ### Changed
+- An older esc refuses to sync different built-in skills. When the lock's `esc_version`
+  is a release and the running esc is an older release or a dev build, `esc sync` writes
+  nothing and exits 1, kind `constraint`, unless `--force`. `esc sync --force` installs
+  the running binary's skills and records its version.
+- Hand-edit detection on a skill upgrade. For a skill directory with a lock entry, sync
+  now hashes the files that the earlier pack version provided, so an upgrade that adds a
+  file no longer overwrites an edit to an old file. A file the team added where the pack
+  now puts one is skipped with the new cause `team-file-at-pack-path`, and `--force` never
+  overwrites it. This applies to the skills of every pack.
+- Marker eligibility. `esc init` writes the marker only into a regular file that git
+  tracks and that has no uncommitted changes. An ignored file and a symlink are now
+  skipped too, each with a one-line reason, and an untracked file is reported as not
+  tracked. Outside a git repository the TTY path keeps its
+  no-undo note and its explicit yes.
+- `config.json` no longer writes an empty `"ref"`. Both forms decode the same.
+  `examples/governed-service/.escapement/config.json` is now in that form.
+- `esc diff` prints less for a whole file that is `occupied` (a file escapement did not
+  write, at a path it would write): `esc sync --force` never writes it, so the diff no
+  longer shows it. `esc status` still reports it as `occupied`.
+- Fixes to phases 1 to 3 from the plan review:
+  - A pack subdirectory (`source//subdir`) must be a clean relative path with no `..`
+    element and no `.git` element in any case, and must not run through a symlink in the
+    checkout. Every refusal is kind `containment`, exit 4.
+  - `esc status` and `esc sync` check the path of every planned skill file before they
+    read it. A symlink, or a file the team added, on that path is kind `containment`,
+    exit 4. A file that the earlier pack version provided is removed before the write.
+  - Rule-file frontmatter with a quoted value left open at the end of a line is refused.
+  - A `pack.json` `version` must be one token (letters, digits, `.`, `+`, and `-`).
+  - Constraint checks and skill copies use the planned file list, and a skill directory
+    skips a `.git` entry in any case.
+  - A whitespace-only `.mcp.json` counts as empty. `esc init --json` prints no stderr
+    notice. The GitHub Action warns when the `version` input is `latest`.
 - Exit-code changes (phase 3, errors an agent can read), each exactly:
   - `esc status` exits 4 on a lockfile `Files` entry that escapes its directory, resolves
     to it, or runs through a symlink. It reported an orphan finding before.

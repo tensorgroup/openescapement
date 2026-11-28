@@ -185,8 +185,10 @@ To place the block somewhere else, put <!-- escapement:block --> where you want 
 
 The first line shows the absolute path of the config. On a terminal, `esc init` first asks
 `Add the esc skills to this repo? [y/N]`, then `Place the marker now? [y/N]`. Press Enter twice
-to keep both defaults: no skills, and the block goes below the file's title. The marker
-question covers only files git tracks with no uncommitted changes.
+to keep both defaults: no skills, and the block goes below the file's title. In a git
+repository, the marker question covers only files git tracks with no uncommitted changes.
+Outside a git repository there is no undo: `esc init` says so, and writes the marker only
+after an explicit yes.
 
 `esc init` creates `.escapement/config.json`, `.escapement/allowed_signers`, and
 `.escapement/.gitignore`. It never writes policy into your files. It lists only the
@@ -268,46 +270,23 @@ hand edit.
 
 <a id="set-up-esc-in-a-repo-with-your-agent"></a>
 <details>
-<summary><b>Let your coding agent do the setup</b> (a prompt to paste)</summary>
+<summary><b>Let your coding agent do the setup (the esc-setup skill)</b></summary>
 
-Installing the binary is the whole install; the judgment is per repo. Paste this into
-the coding agent you already use, from the root of the repo to govern (fill in the
-first line):
+Installing the binary is the whole install; the judgment is per repo. From the root of the
+repo to govern, tell the coding agent you already use:
 
 ```text
-Set up OpenEscapement (esc) in this repo. My rule-pack repo is <git url or "none yet">;
-the esc source checkout, if I have one, is at <path or "none">.
-
-0. Confirm `esc version` works. If it does not, stop and tell me; the install comes
-   first.
-1. Read the instruction files already here (CLAUDE.md, AGENTS.md, GEMINI.md,
-   .claude/skills/, .mcp.json) and tell me, section by section, what a pack would
-   overlap with. esc preserves everything outside its managed block and reports it as
-   a local amendment, so nothing of mine is lost; what I need from you is the list of
-   subjects both will speak to, and a recommendation for each: keep mine, let the
-   pack's rule stand, or take it to the pack as a PR.
-2. Run `esc init --yes`. It scaffolds `.escapement/config.json`, pre-fills `targets`
-   with the files it detected, and adds a signer-file template and a `.gitignore`
-   under `.escapement/`. It writes nothing outside `.escapement/`. If CLAUDE.md imports
-   AGENTS.md, set `targets` to `agents` plus `skills` and `mcp`, so the block lands
-   once and the pack's skills and MCP servers still render.
-3. Point the config at my pack repo: a git source with a `ref` and a trusted signer in
-   `allowed_signers`. If I have none yet, copy `examples/packs/acme-org` from the esc
-   checkout (or `git clone https://github.com/tensorgroup/openescapement`) into a pack
-   repo of my own next to this one, strip it to my rules before the first sync (its
-   rules, paved paths, skill, and MCP entry belong to a fictional org), and point at
-   it as a local path with `"trust": "unsigned"` and no ref, as
-   `examples/governed-service/.escapement/config.json` does.
-4. Run `esc render --stdout` and show me what will land before it lands. Then
-   `esc sync`, then `esc status --check`, and show me both outputs.
-5. Add the GitHub Action from the README once the pack is a git source; it installs
-   esc and runs `esc status --check` in a bare checkout, where a local sibling path
-   does not exist. Skip it until then and say so.
-6. Commit `.escapement/`, the rendered files, and the lockfile on a branch and open
-   the PR. Never delete the lockfile to "reset"; it is what lets sync recognize a
-   hand-edited block.
-7. Keep a list of everything these docs did not tell you. I will send it upstream.
+Set up esc in this repo with the esc-setup skill from github.com/tensorgroup/openescapement at tag <tag>
 ```
+
+Replace `<tag>` with an esc release tag, such as the one `esc version` prints. The skill is
+[`skills/esc-setup/SKILL.md`](skills/esc-setup/SKILL.md). It installs esc at that tag, reads
+the instruction files already in the repo, and lists what a pack would overlap with. It asks
+you before each choice, runs `esc init`, previews and runs the first sync on a branch, adds the
+CI check, and opens a pull request. When you say yes to the esc skills, it runs
+`esc init --with-skills`. After that and a sync, the three esc skills (`esc-setup`,
+`esc-configure`, and `esc-maintain`) live in the repo under `.claude/skills`, and your agent
+can use them again later.
 
 If you also run a per-user review panel, the sibling project's README carries the
 matching prompt for a brand-new project; see

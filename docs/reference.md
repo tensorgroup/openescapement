@@ -11,6 +11,7 @@ prints `+N lines local` (the portal says augmented), and `skipped[].cause` has a
 - [`esc serve` — the admin portal](#esc-serve--the-admin-portal)
 - [Local amendments](#local-amendments)
 - [Publishing to the admin portal](#publishing-to-the-admin-portal)
+- [The built-in pack](#the-built-in-pack)
 - [JSON output (`--json`)](#json-output---json)
 - [The GitHub Action](#the-github-action)
 - [Targets](#targets)
@@ -34,6 +35,10 @@ Most first contact isn't a blank repo, it's one with a hand-written `CLAUDE.md` 
   will do to each detected file: your content is preserved byte for byte and
   reported as a local amendment. A file that already carries a managed block or the
   placeholder marker is told that instead of promised an insert it won't get.
+- **Offers the esc skills**, once, on a TTY: `Add the esc skills to this repo? [y/N]`.
+  The default is no. Yes adds `{"source": "builtin:esc"}` as the first entry of
+  `packs` (see [The built-in pack](#the-built-in-pack)). This answer changes only
+  `config.json`.
 - **Offers**, once, to place the managed-block marker (`<!-- escapement:block -->`),
   on a TTY. One question, defaulting to no: say no and nothing is written, and the
   block lands at the top of each file, below any frontmatter and title, at first
@@ -47,12 +52,54 @@ to. A getting-started command shouldn't put rules into your instruction files be
 you've seen them; `esc sync` is what writes policy, later, once you've reviewed the
 pack.
 
-Guard rails: init never writes over a file with uncommitted changes, because git is
-what would restore it; that file is reported and left out of the offer, and the rest
-are still offered. In a directory that is not a git repository there is no undo at
-all, so the prompt says so and still requires an explicit yes rather than treating
-"no version control" as the safest case. A non-interactive run, including
-`esc init --yes`, never asks and never writes anything beyond the config scaffold.
+Guard rails: in a git repository, init writes the marker only into a regular file
+that git tracks and that has no uncommitted changes, because git is what would
+restore it. Any other file (untracked, ignored, edited, or a symlink) is reported
+with a one-line reason and left out, and the rest are still offered. In a directory
+that is not a git repository there is no undo at all, so on a TTY the prompt says
+so and still requires an explicit yes rather than treating "no version control" as
+the safest case:
+
+```text
+Optional: write <!-- escapement:block --> into CLAUDE.md now, to choose where the block lands.
+  CLAUDE.md
+Note: git cannot check this directory (no repository, or git refuses it), so there is no undo for that write.
+Place the marker now? [y/N]
+```
+
+A non-interactive run, including `esc init --yes`, never asks and never writes
+anything beyond the config scaffold, unless you pass a flag that answers a question:
+
+- `--with-skills` answers yes to the skills question. It changes only `config.json`.
+- `--marker above` or `--marker end` writes the marker into every eligible detected
+  file, with no TTY. Eligible is the same rule as above: a regular file that git
+  tracks, with no uncommitted changes. Any other value is a usage error (exit 2).
+  Where git cannot vouch for the directory (no repository, no `git`, or dubious
+  ownership), `--marker` is a usage error (exit 2) before any write, because git is
+  the undo. On a TTY with no repository you can still place the marker, after the
+  no-undo note and an explicit yes.
+
+`esc init --with-skills --marker end` in a repository where `CLAUDE.md` is committed
+and `AGENTS.md` is not tracked prints:
+
+```text
+Initialized /path/to/your-repo/.escapement/config.json
+Added the esc skills (builtin:esc). `esc sync` writes them to .claude/skills.
+
+Found CLAUDE.md (3 lines) and AGENTS.md (1 line).
+
+`esc sync` will:
+  - insert a managed block at the top of CLAUDE.md
+  - insert a managed block at the top of AGENTS.md
+
+Your current content is preserved byte for byte and reported as a local amendment.
+
+To place the block somewhere else, put <!-- escapement:block --> where you want it before syncing.
+  AGENTS.md: not tracked by git, skipping the marker (git could not undo a write here)
+  CLAUDE.md: wrote <!-- escapement:block -->
+```
+
+Init writes a detected file only on a TTY yes or an explicit `--marker` flag.
 
 Once a pack is synced, run its `esc-reconcile` skill, if it ships one (the seeded
 demo pack does), to compare your existing rules against the pack's for duplicates or
@@ -135,6 +182,173 @@ What leaves the repo depends on the resolved `reporting.amendments` level:
 | `metrics` | Repo identity, pack pins, and every artifact's `managed`/`local` state, counts, hashes, and item names (e.g. which `.mcp.json` keys or skill-directory files were added). Never amendment content, alteration diffs, or free-text detail/reason prose. |
 | `content` | Everything `metrics` sends, plus full amendment text and alteration diffs. |
 
+## The built-in pack
+
+The `esc` binary carries three skills: `esc-setup`, `esc-configure`, and
+`esc-maintain`. They let a coding agent set up esc in a repo, change its
+configuration, and keep it current. Together they are the built-in pack `esc`.
+
+### Add it
+
+Run `esc init --with-skills`, or answer yes to `Add the esc skills to this repo?`
+on a TTY. To add it by hand, put this entry in `packs` in
+`.escapement/config.json`:
+
+```json
+{"source": "builtin:esc"}
+```
+
+The entry takes no `ref` and no `trust`. Its content comes from the esc binary
+through an `fs.FS`, never from a cache or a temp directory, so no writable
+directory can supply the skill bytes. `esc sync` writes the skills to
+`.claude/skills/esc-setup`, `.claude/skills/esc-configure`, and
+`.claude/skills/esc-maintain`, and to the same names under `.agents/skills` when
+the `agents-skills` target is on. The files get mode `0644` and the directories
+`0755`. In `--json` reports the pack has `"builtin": true`.
+
+The skill directories follow the same rules as the skills of any pack. A file
+that you add to one survives every sync and shows as `local: amended`. A hand edit
+to a skill file makes sync skip that directory. A file that you added where a new
+esc release now puts a file is never overwritten, even with `--force` (cause
+`team-file-at-pack-path`). Remove the entry from `packs` to retire the skills: sync
+removes the pack files and keeps the files you added. When you edited a pack file,
+sync keeps the whole directory and reports it.
+
+### Config errors
+
+| Config or command | Kind | Exit |
+|---|---|---|
+| A source that starts with `builtin:` in any case and is not exactly `builtin:esc` | `config` | 2 |
+| `trust` or `ref` on `builtin:esc` | `config` | 2 |
+| `builtin:esc` listed twice | `config` | 2 |
+| `esc update` with only `builtin:esc` configured, or `--source builtin:esc` | `usage` | 4 |
+| `esc pack add-skill builtin:esc` | `usage` | 2 |
+| A `sources.json` entry whose `source` is `builtin:esc` | `manifest` | 4 |
+
+For example:
+
+```text
+esc: invalid repo config: config.json: builtin:esc takes no "ref"; it follows the esc binary version
+```
+
+### Not policy
+
+The built-in pack carries only skills. It never appears in a managed block, in
+`GOVERNANCE.md`, in `esc render`, or in `esc diff --against`. A config whose only
+pack is `builtin:esc` gets no policy artifacts at all: no managed block, no
+`GOVERNANCE.md`, no rule file, and no MCP entry. With an empty `targets` list:
+
+```text
+Synced 1 pack(s), 3 artifact(s) applied, 0 skipped:
+  dir        .claude/skills/esc-setup
+  dir        .claude/skills/esc-configure
+  dir        .claude/skills/esc-maintain
+```
+
+An empty `packs` list is different. `esc sync` then writes an empty managed
+block into each instruction-file target and a `GOVERNANCE.md` that names no pack.
+This is the existing behavior, and it is kept on purpose:
+
+```text
+Synced 0 pack(s), 4 artifact(s) applied, 0 skipped:
+  block      CLAUDE.md
+  block      AGENTS.md
+  block      GEMINI.md
+  file       GOVERNANCE.md
+```
+
+The constraints of your other packs apply to the built-in skill files too.
+
+### Versions and the lock
+
+The lock records the esc version whose skills are on disk, in `esc_version`:
+
+```json
+{
+  "source": "builtin:esc",
+  "ref": "",
+  "hash": "sha256:758c200e27806abd607588c3b871ba70926b25a84b3606d59e29ef29b977f6b8",
+  "esc_version": "0.2.0"
+}
+```
+
+When the running binary's skills are the same as the locked hash, sync keeps the
+recorded version. When they differ, sync writes the new skills and records the
+running version. So two teammates on releases with the same skills never rewrite
+the lockfile in turn. The built-in lock record moves only when sync writes every
+built-in skill directory. When sync skips one (a hand edit, a team file, an
+occupied path), the lock keeps the earlier record.
+
+A release is a version of the form `X.Y.Z`, with an optional leading `v`, no
+pre-release part, and no build metadata. Every other version is a dev build:
+`(devel)`, a Go pseudo-version, `0.3.0-rc.1`, `0.3.0+dirty`, or an empty string.
+
+The running version is the version that the release build stamped. With no stamp,
+esc uses the module version from the Go build info, without the leading `v`: a
+`go install github.com/tensorgroup/openescapement/cmd/esc@v0.3.0` build gives
+`0.3.0`. With no build info, or a module version of `(devel)`, it is `(devel)`.
+`esc version` prints what it printed before.
+
+### An older esc
+
+An esc that is older than the esc that wrote the skills refuses to sync
+different skills. This holds when the lock's `esc_version` is a release, the
+running binary's skills differ from the locked hash, and the running esc is an
+older release or a dev build. `esc sync` writes nothing and exits 1, kind
+`constraint`:
+
+```text
+esc: this repo's esc skills were written by esc 0.3.0; upgrade esc to 0.3.0 or later, or run `esc sync --force` to install this binary's skills
+```
+
+`esc status` reports one finding instead of the skill directories, and
+`esc status --check` exits 1:
+
+```text
+  ✗ builtin:esc          version-behind: this repo's esc skills were written by esc 0.3.0; upgrade esc to 0.3.0 or later, or run `esc sync --force` to install this binary's skills
+Drift detected. Run `esc diff` to inspect, `esc sync` to reconcile.
+```
+
+In `--json` the finding is `{"subject": "builtin:esc", "kind": "builtin-version",
+"managed": "version-behind", "local": "none", "detail": "..."}`. `esc sync --force`
+writes this binary's skills over the newer ones and records this binary's version.
+
+A newer release reports the older skills as `stale`, and `esc sync` updates them.
+When the skills are the same, there is no refusal and no finding.
+
+Sync checks in this order before its first write: constraint violations, then
+containment, then the esc version. A repo with a containment problem and an older
+esc gets the containment error (exit 4).
+
+The refusal does not cover every case. An older esc writes its own skills over
+newer ones, exits 0, and prints no notice in two cases:
+
+- A dev build wrote the skills. A pre-release such as `0.3.0-rc.1` is a dev build.
+- A newer release synced, but skipped one of the built-in skill directories. The
+  lock then keeps the older record, so the older esc does not see a newer version.
+
+Use one esc release across the team.
+
+### CI
+
+CI must run the same esc release that synced the skills. Set the GitHub Action
+`version` input to that release, and move it in the same commit as a sync with a
+newer release. An older esc in CI refuses the newer skills (`version-behind`), and
+a newer esc reports older skills as `stale`. Both fail `esc status --check`. A dev
+build cannot run in CI, so do not commit skills that a dev build wrote.
+
+### Updates
+
+The built-in pack has no pin to move. It changes when you install a different esc
+and run `esc sync`. `esc update` never selects it:
+
+```text
+esc: no pack with a pin to move; the built-in pack follows the esc binary version
+```
+
+The update check skips it, because there is no remote to ask. `builtin:esc` is not a
+git source, so `esc pack add-skill` refuses it and `sources.json` cannot name it.
+
 ## JSON output (`--json`)
 
 `esc status --json` and `esc sync --json` print one JSON document (schema 1)
@@ -146,14 +360,15 @@ structs:
 |---|---|---|
 | `schema` | int | Document schema version |
 | `command` | string | `"status"` or `"sync"` |
-| `packs[]` | array | One entry per pinned pack: `source`, `ref`, `pinned` (resolved content hash), `latest` (omitted if unknown), `signed` |
+| `packs[]` | array | One entry per pinned pack: `source`, `ref`, `pinned` (resolved content hash), `latest` (omitted if unknown), `signed`, and `builtin: true` for `builtin:esc` (omitted otherwise) |
 | `findings[]` | array | Every classified artifact, pack pin, or subsystem signal (see below) |
 | `collection` | object | `amendments` (`off` / `metrics` / `content`) and `source` (`default` / `pack` / `repo-override`): the resolved reporting level and where it came from |
-| `skipped[]` | array | `sync` only, always present (possibly `[]`); omitted entirely for `status`. What sync declined to write or remove: `subject`, `kind`, `cause`, `reason`, `expected_hash`, `actual_hash`. `cause` is the machine-readable discriminator (`hand-edited`, `orphan-dir-unmanaged`, `orphan-dir-edited`, `orphan-block-edited`, `unmanaged-dir-at-target`, `unmanaged-file-at-target`, `orphan-file-edited`); `reason` is prose for a human and nothing should branch on it |
+| `skipped[]` | array | `sync` only, always present (possibly `[]`); omitted entirely for `status`. What sync declined to write or remove: `subject`, `kind`, `cause`, `reason`, `expected_hash`, `actual_hash`. `cause` is the machine-readable discriminator (`hand-edited`, `orphan-dir-unmanaged`, `orphan-dir-edited`, `orphan-block-edited`, `unmanaged-dir-at-target`, `unmanaged-file-at-target`, `orphan-file-edited`, `team-file-at-pack-path`); `reason` is prose for a human and nothing should branch on it |
 
 Each `findings[]` entry carries `subject` (an artifact path, a pack source
-URL, or the literal `"update-check"`), `kind` (`block` / `file` / `dir` /
-`json-keys` for artifacts, or `pack` / `update-check` / `constraint`),
+URL, `builtin:esc`, or the literal `"update-check"`), `kind` (`block` / `file` /
+`dir` / `json-keys` for artifacts, or `pack` / `update-check` / `constraint` /
+`builtin-version`),
 `managed` (the drift state), `local` (`none` / `amended`), `detail`, and
 optional `amendment` / `alteration` objects.
 
@@ -184,15 +399,19 @@ for the full field-level rationale.
 ### `init` and `update`
 
 `esc init --json` and `esc update --json` print a small result object
-instead of human text. `esc init --json` never prompts and never writes the
-placement marker to a detected file: it behaves as a non-interactive run.
-`esc update --json` skips the update check.
+instead of human text. `esc init --json` never prompts: it behaves as a
+non-interactive run. It writes the marker into a detected file only with
+`--marker`, and it adds the esc skills only with `--with-skills`. It prints no
+notice on stderr. `esc update --json` skips the update check.
 
-`esc init --json` prints:
+`esc init --json --with-skills --marker above`, in a repo where `CLAUDE.md` is
+committed and `AGENTS.md` is not tracked, prints:
 
 ```json
 {"schema": 1, "command": "init", "config": ".escapement/config.json",
- "targets": ["claude", "rules"], "detected": [{"target": "claude", "path": "CLAUDE.md"}]}
+ "targets": ["claude", "agents", "skills", "rules"],
+ "detected": [{"target": "claude", "path": "CLAUDE.md"}, {"target": "agents", "path": "AGENTS.md"}],
+ "skills": true, "marked": ["CLAUDE.md"]}
 ```
 
 `esc update --json` prints:
@@ -204,14 +423,26 @@ placement marker to a detected file: it behaves as a non-interactive run.
 
 For `init`, `targets` is the list that init wrote into `config.json`. An empty
 list (`[]`) means all targets. `detected` lists the instruction files that init
-found. Both arrays are always present.
+found. `skills` is `true` when init added `builtin:esc` to `packs`. `marked`
+lists the files that init wrote the marker into. A detected file that is not in
+`marked` was not eligible: it is not a regular file, git does not track it, or it
+has uncommitted changes. All five fields are always present.
+
+`--marker` where git cannot vouch for the directory gives a usage error (exit 2)
+and writes nothing:
+
+```json
+{"error": {"kind": "usage", "exit": 2,
+ "detail": "usage: --marker needs git to undo its writes, and git cannot use /path/to/dir: it is not a git repository, or git refuses it (for example for dubious ownership); run esc init without --marker"}}
+```
 
 ### `diff`
 
 `esc diff --json` prints every change that `esc sync --force` would make, as
-one object. It writes nothing and skips the update check. It exits 1 when
-`changes` is not empty and 0 when it is empty (`[]`). `--json` with
-`--against` is a usage error (exit 2).
+one object. It writes nothing, publishes nothing, and skips the update check. It
+exits 1 when `changes` is not empty and 0 when it is empty (`[]`). Exit 1 with a
+change list is not a failure: stdout holds the change object, not an error object.
+`--json` with `--against` is a usage error (exit 2).
 
 ```json
 {"schema": 1, "command": "diff", "changes": [
@@ -235,10 +466,11 @@ A change `action` is one of these:
 - `create`: nothing is on disk at the path yet.
 - `update`: sync writes over what is on disk.
 - `remove`: the pack no longer provides it, and sync removes it. A retired
-  skill directory lists the pack files that it removes. When no pack file is
-  left, sync removes the empty directory.
-- `untrack`: a retired skill directory that holds only files the team added.
-  Sync keeps those files and drops the lock entry.
+  skill directory lists the pack files that it removes, and only those. When the
+  directory also holds files the team added, those files stay, and sync drops the
+  lock entry. When no file is left, sync removes the empty directory.
+- `untrack`: a retired skill directory that holds only files the team added (its
+  pack files are already gone). Sync keeps those files and drops the lock entry.
 
 A file or server `action` is `add`, `update`, or `remove`.
 
@@ -291,10 +523,10 @@ gives a usage object, not the flag listing.
 
 | Kind | Comes from | Exit |
 |---|---|---|
-| `usage` | `esc.ErrUsage`; a flag parse failure; a positional argument to `init`; an unknown command with `--json`; `diff --json` with `--against`; `update` without `--ref`, an `update` flag error, `update` source selection, and `init` over an existing `config.json` | 2, or 4 for the `update` and `init` paths |
-| `config` | `esc.ErrConfig` (includes `esc.ErrServerData`) | 2 |
-| `manifest` | `esc.ErrManifest` | 4 |
-| `constraint` | `esc.ErrConstraint` | 1 |
+| `usage` | `esc.ErrUsage`; a flag parse failure; a positional argument to `init`; an unknown command with `--json`; `diff --json` with `--against`; `init --marker` with a value other than `above` or `end`, or where git cannot vouch for the directory (exit 2); `update` without `--ref`, an `update` flag error, `update` source selection (the built-in pack included), and `init` over an existing `config.json` | 2, or 4 for the `update` and `init` paths |
+| `config` | `esc.ErrConfig` (includes `esc.ErrServerData`); a `builtin:` source other than `builtin:esc`; `trust` or `ref` on `builtin:esc`; `builtin:esc` listed twice | 2 |
+| `manifest` | `esc.ErrManifest`; a `pack.json` `version` that is not one token; a built-in `pack.json` with a field other than `schema`, `name`, `version`, `description`, `notes`, and `skills`; a `sources.json` entry that names `builtin:esc` | 4 |
+| `constraint` | `esc.ErrConstraint`; `esc sync` on an older esc than the esc that wrote the built-in skills (see [An older esc](#an-older-esc)) | 1 |
 | `signature` | `esc.ErrSignature` | 3 |
 | `lock-mismatch` | `esc.ErrLockMismatch` | 3 |
 | `containment` | `esc.ErrContainment` (`esc.Containmentf`); `syscall.ELOOP`; `syscall.ENOTDIR` | 4 |
@@ -337,6 +569,13 @@ stops on. These conditions are:
   the retired directory is already gone, too.
 - A retired lockfile skill-directory entry whose path escapement does not
   own (not exactly one element below `.claude/skills` or `.agents/skills`).
+- A planned skill file whose path runs through a symlink, or through a file
+  that escapement does not own (a file the team added where the pack now puts
+  a directory). A file that the earlier version of the pack provided is not an
+  obstruction: sync removes it before it writes.
+- A pack subdirectory (`source//subdir`) that is not a clean relative path,
+  holds a `..` element or a `.git` element in any case, or runs through a
+  symlink in the checkout.
 
 `esc sync` checks all of these before it writes anything, so a refused sync
 leaves the repository as it found it.
@@ -355,6 +594,11 @@ There's also a GitHub Action:
 ```
 
 The action installs a cosign-verified release of `esc`. It runs on Linux and macOS runners only, and `version` must be a release tag. Without `version`, a SHA or branch ref installs the latest release with a warning.
+
+A repo with `builtin:esc` must pin `version` to the esc release that synced the
+built-in skills, and move it whenever a newer release syncs them. An older esc
+in CI refuses newer skills, and a newer esc reports older skills as stale. See
+[CI](#ci) under the built-in pack.
 
 
 

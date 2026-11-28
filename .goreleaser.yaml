@@ -91,9 +91,8 @@ homebrew_casks:
     description: Deterministic governance for AI usage
     license: Apache-2.0
     caveats: |
-      Next: cd into a repo and run `esc init`, or paste the setup prompt from
+      Next: cd into a repo and run `esc init`, or ask your coding agent to run the esc-setup skill; see
       https://github.com/tensorgroup/openescapement#set-up-esc-in-a-repo-with-your-agent
-      into your coding agent.
     hooks:
       post:
         # Binaries are cosign-signed but not Apple-notarized; clear quarantine.
