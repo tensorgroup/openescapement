@@ -252,14 +252,15 @@ const oldRegistry = "models.yaml"
 // checkOldRegistry looks for a models.yaml left by an earlier esc. A file the
 // manifest proves unmodified is retired by Seed (retire is true). An edited
 // file, or one with no record (a pre-manifest dir), stops the seed with
-// ErrConfig + ErrOldFormat before anything is written.
+// ErrServerData (which matches ErrConfig) + ErrOldFormat before anything is
+// written.
 func checkOldRegistry(root string, recorded map[string]string) (retire bool, err error) {
 	path := filepath.Join(root, oldRegistry)
 	// Lstat first: ReadFile reads a dangling symlink as absent and a live one
 	// as its target's bytes, and neither is a file esc seeded. Any symlink
 	// at models.yaml is a stop.
 	if fi, lerr := os.Lstat(path); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return false, esc.OldFileError(esc.ErrConfig, path, "models.json",
+		return false, esc.OldFileError(esc.ErrServerData, path, "models.json",
 			"It is a symlink, which esc never seeds. Move any edits into models.json (same fields, as JSON), "+
 				"delete models.yaml, then run esc serve again.")
 	}
@@ -273,7 +274,7 @@ func checkOldRegistry(root string, recorded map[string]string) (retire bool, err
 	if rec, ok := recorded[oldRegistry]; ok && rec == sha256Hex(disk) {
 		return true, nil
 	}
-	return false, esc.OldFileError(esc.ErrConfig, filepath.Join(root, oldRegistry), "models.json",
+	return false, esc.OldFileError(esc.ErrServerData, filepath.Join(root, oldRegistry), "models.json",
 		"It was edited, or esc cannot prove it unmodified. Move your edits into models.json (same fields, as JSON), "+
 			"delete models.yaml, then run esc serve again.")
 }

@@ -2,6 +2,7 @@ package esc_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,5 +114,18 @@ func TestReadFileNoFollow(t *testing.T) {
 	}
 	if _, err := esc.ReadFileNoFollow(link); err == nil || !strings.Contains(err.Error(), "symlink") || os.IsNotExist(err) {
 		t.Fatalf("want a symlink refusal, got %v", err)
+	}
+}
+
+func TestErrServerDataIsConfig(t *testing.T) {
+	err := fmt.Errorf("%w: x", esc.ErrServerData)
+	if !errors.Is(err, esc.ErrServerData) || !errors.Is(err, esc.ErrConfig) {
+		t.Fatalf("ErrServerData must match itself and ErrConfig: %v", err)
+	}
+	if errors.Is(fmt.Errorf("%w", esc.ErrConfig), esc.ErrServerData) {
+		t.Fatal("ErrConfig must not match ErrServerData")
+	}
+	if got := esc.ErrServerData.Error(); got != "invalid server data" {
+		t.Fatalf("message = %q", got)
 	}
 }

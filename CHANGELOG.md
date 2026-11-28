@@ -342,22 +342,36 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
   - A lockfile that fails to decode (bad JSON, a duplicate key, a case variant of a key)
     is a plain error, exit 4. Exit 3 stays reserved for pack integrity.
   - An old `config.yaml` exits 2. An old `pack.yaml` or `sources.yaml` exits 4. An edited
-    `models.yaml` in the `esc serve` data dir exits 2; a seed error exited 4 before.
+    `models.yaml` in the `esc serve` data dir exits 2; a seed error exited 4 before. Its
+    message starts `invalid server data`, not `invalid repo config`: the file is server
+    data. A symlink at `models.yaml` is the same stop.
+  - `sources.yaml` is author provenance. Consumer `sync`, `status`, `diff`, and `render`
+    never read it. The author commands and the portal's publish and add-fragment actions
+    stop on it before they write.
   - A broken config no longer writes an `error` entry to `.escapement/update-log.jsonl`,
     because the plan runs before the update check.
 - Rule-file frontmatter is read by one strict reader that fails closed. It is stricter
   than the YAML parser was:
   - `targets` takes one form, `targets: [a, b]`, on one line at column 0. `targets: []`
-    is an error. A second `targets` or `paths` key is an error.
+    is an error. A second `targets` or `paths` key is an error. A trailing comment on the
+    `targets` line (`targets: [claude] # c`) and quoted target names
+    (`targets: ["claude"]`) are refused.
   - A fence line that is not exactly `---` is an error: trailing text or a comment after
     the dashes, or blank lines before the fence. A file that opens with `---` and has no
     closing fence is an error. A body-only file that begins with blank lines and then
     `---` is now an error.
   - A tag on a key or a list item, an explicit `?` key, a line that starts with `: `, an
     alias at a key position, a merge key (`<<`), and a flow key such as `{"targets"}` are
-    refused.
+    refused. A `?` at any key position is refused, with or without a space after it
+    (`{?"targets": x}`).
+  - A flow collection (`[` or `{`) that continues onto a later line is refused. Write it
+    on one line.
+  - The first key must start at column 0.
   - The word `targets` or `paths` in the value of another key is refused until the author
-    quotes the value.
+    quotes the value. A line of a block scalar (`|` or `>`) that holds either word cannot
+    be quoted, so rewrite that line. A block scalar line that opens a `[` or `{` and does not
+    close it on that line is refused too.
+  - Extra spaces after `- ` in a `paths:` item are dropped, as YAML drops them.
   - A `paths:` list at indent 0 must be the last key.
   - The splitter accepts a BOM and an empty frontmatter, and needs the closing fence to
     use the opening line's ending. A file with a CRLF opening fence and an LF closing
@@ -498,7 +512,9 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
 
 ### Fixed
 - Skill entries in `pack.json` no longer escape `<`, `>`, and `&` as `\u003c` and the
-  like when esc writes them. esc-written JSON has no HTML escaping.
+  like when esc writes them. `pack.json`, `config.json`, and `sources.json` have no HTML
+  escaping. The lockfile keeps `json.MarshalIndent`, which escapes them, by design, so its
+  bytes do not churn.
 - `.mcp.json`: number literals in entries you do not own are kept as written. Before,
   they went through float64, so large integers were rounded. `esc status` reads the same
   literals, so a value such as `1e400` no longer fails status after a sync. A `null` file

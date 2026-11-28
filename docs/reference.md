@@ -316,6 +316,9 @@ A rule file's `targets` key takes one form only: `targets: [a, b]` on one line, 
 | `pack ... pinned at ... has no pack.json` | 4 | The pinned release is old. Move the pin to a release that has `pack.json`. |
 | `pack ... pinned at ... has both pack.yaml and pack.json` | 4 | The pinned release holds both files. Move the pin to a release that has only `pack.json`. |
 | `models.yaml ... was edited` | 2 | Move your edits into `models.json`, delete `models.yaml`, run `esc serve` again. |
+| `models.yaml ... is a symlink` | 2 | esc never seeds a symlink. Move any edits into `models.json`, delete `models.yaml`, run `esc serve` again. |
+
+A `models.yaml` error starts with `invalid server data`, not `invalid repo config`, because the file is in the `esc serve` data dir, not in a repo. The exit is 2 for both.
 
 `esc serve` retires an unmodified `models.yaml` by itself. A data dir made by a pre-release build has no record of what it seeded, so esc cannot prove the file is unmodified: move `models.yaml` aside and run `esc serve` again. The portal's pack list shows an old-format clone with the same fix text.
 
@@ -325,10 +328,13 @@ Rule-file frontmatter stays YAML-shaped, but esc reads it with a strict reader t
 
 - The opening line must be exactly `---`, and a closing `---` line must follow with the same line ending. Text after `---`, or blank lines before it, is an error.
 - `targets` is `targets: [a, b]` on one line. `targets: []` is an error. Leave the key out to mean all targets.
+- A trailing comment on the `targets` line (`targets: [claude] # c`) is an error. Quoted target names (`targets: ["claude"]`) are an error. Write the names plain.
 - `paths` is a list of strings. A list at indent 0 must be the last key.
 - A second `targets` or `paths` key is an error.
-- A tag (`!`), an alias, a merge key (`<<`), or an explicit key (`?`) on a key or list item is an error.
-- The word `targets` or `paths` in the value of another key is an error until you quote that value.
+- A tag (`!`), an alias, a merge key (`<<`), or an explicit key (`?`) on a key or list item is an error. A `?` is an error at any key position, with or without a space after it.
+- A flow collection (`[` or `{`) that continues onto the next line is an error. Write it on one line.
+- The first key must start at column 0.
+- The word `targets` or `paths` in the value of another key is an error until you quote that value. A line of a block scalar (`|` or `>`) cannot be quoted, so rewrite a line there that holds either word. A block scalar line that opens a `[` or `{` and does not close it on that line is an error too.
 - A body-only file that begins with blank lines and then `---` is an error. Remove the blank lines or the fence.
 
 ### Examples the YAML files used to carry

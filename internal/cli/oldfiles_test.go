@@ -311,6 +311,10 @@ func TestServeStopsOnEditedModels(t *testing.T) {
 			if !strings.Contains(out, "models.yaml") {
 				t.Errorf("serve must name models.yaml:\n%s", out)
 			}
+			// The file is server data, not repo config.
+			if !strings.Contains(out, "esc: invalid server data: ") || strings.Contains(out, "invalid repo config") {
+				t.Errorf("serve must say invalid server data, not invalid repo config:\n%s", out)
+			}
 			if strings.Contains(out, "demo data reset") {
 				t.Errorf("serve reset the demo data before the check:\n%s", out)
 			}

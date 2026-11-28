@@ -184,6 +184,8 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "multi-line nested flow", in: fm("x: {a: [1,\n  2]}\n"), errHas: "one line"},
 	{name: "multi-line flow open quote", in: fm("x: {a: \"b\n  c\"}\n"), errHas: "one line"},
 	{name: "multi-line flow at line start", in: fm("{\n}\n"), errHas: "one line"},
+	{name: "block scalar line opens a flow", in: fm("description: |\n  [see below\ntargets: [claude]\n"), errHas: "one line"},
+	{name: "block scalar line with closed brackets", in: fm("description: |\n  [x] and {y}\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
 	{name: "multi-line flow behind a plain colon", in: fm("x: {a:\"[\" }\ntargets: [claude]\n"), errHas: "one line"},
 	// Refused: an indented first line. yaml.v3 reads a top-level mapping at
 	// that indent and drops a later column-0 line without an error.
