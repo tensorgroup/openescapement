@@ -86,15 +86,14 @@ ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
 - Supply chain checks. CI pins Go 1.27.4 and exact GoReleaser, and `internal/releasecheck`
   fails the build when a pin drifts. A CI-only `tools/` module holds the `govulncheck` gate
   (`tools/vulngate`, with `govulncheck.allow` for reviewed exceptions). A weekly job runs
-  the fuzz targets (`tools/fuzz.sh`).
+  the fuzz targets (`tools/fuzz.sh`). It prints only target names and uploads no input,
+  because a public repo must not publish an input that may show a vulnerability.
+  Reproduce a failure locally with `esc-fuzz`.
 - Maintainer skills in `.claude/skills` and `.agents/skills`: `esc-release`,
   `esc-verify-release`, `esc-vuln-triage`, `esc-fuzz`, and `esc-regen-docs`. A lint test
   checks each skill against the real repo, and a mirror test checks that each `.agents`
   copy is a regular file with the same bytes. `TestToolsGoModMatchesGoMod` and
-  `TestNoToolchainLine` keep `tools/go.mod` in step with `go.mod`. The weekly fuzz job
-  now prints only the names of the failing targets and uploads no failing input, because
-  a public repo must not publish an input that may show a vulnerability. Reproduce a
-  failure locally with `esc-fuzz`.
+  `TestNoToolchainLine` keep `tools/go.mod` in step with `go.mod`.
 - Reproducible releases. The release workflow builds into a draft, rebuilds every binary
   on a second runner with `tools/reproduce.sh`, and publishes only when the hashes match.
   The release gains `binaries.txt`, a signed list of binary hashes. `VERIFYING.md` shows

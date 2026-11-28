@@ -9,7 +9,7 @@ These are the canonical instructions for any coding agent working in this repo. 
 - Go 1.27.4, module `github.com/tensorgroup/openescapement`, binary `esc` (`cmd/esc`)
 - `go test ./...` — integration tests build real temp git repos, no mocks. `ESC_CACHE_DIR` overrides the pack cache; tests rely on it.
 - `go vet ./...` and `gofmt -w .` before claiming work done
-- `go -C tools test ./...` tests the CI-only `tools/` module; `go -C tools run ./vulngate ..` runs the govulncheck gate
+- `go -C tools test ./...` tests the CI-only `tools/` module; `go -C tools run ./vulngate ..` runs the govulncheck gate (CI uses this form). `go run` turns every non-zero exit into 1, so to tell a finding (exit 1) from a tool error (exit 2), build the binary: `go -C tools build -o <dir>/vulngate ./vulngate`, then `(cd tools && <dir>/vulngate ..)`
 - `tools/fuzz.sh` runs the fuzz targets (the weekly CI job); `tools/reproduce.sh <ref> <out>` rebuilds a ref's binaries and lists their hashes
 - `internal/releasecheck` fails when a Go, GoReleaser, or action pin drifts; update the pins and the guard together
 
@@ -62,7 +62,7 @@ The skills for working on this repo are in `.claude/skills/`, each with a copy i
 
 - `esc-release`: check that main is green, write the CHANGELOG entry, and tag and push only after the human's yes.
 - `esc-verify-release`: check the signatures, checksums, provenance, and a local rebuild for one tag.
-- `esc-vuln-triage`: find whether a `govulncheck` finding is reachable, bump the module, and draft the commit.
+- `esc-vuln-triage`: find whether a `govulncheck` finding is reachable, bump the module or Go, and draft the commit.
 - `esc-fuzz`: run the fuzz targets, reproduce a failure, and keep the minimized input as a seed.
 - `esc-regen-docs`: regenerate the usage map and update each output block that the docs show.
 - `sweep-sources`: sweep the vendor guidance sources and log the result.
