@@ -62,7 +62,7 @@ gh pr create
    - Kind `usage` with exit 4: `.escapement/config.json` exists. Stop this skill and use esc-configure.
    - Kind `usage` with exit 2 after you passed `--marker`: git cannot undo the marker here. Tell the human. Run init again without `--marker` only after a yes.
    - On success, show the human `targets`, `detected`, `skills`, and `marked`.
-   - With `--marker`, compare `marked` with the paths in `detected`. Report each detected file that is not in `marked`, with its reason. The reasons are: a directory or `.mcp.json` (no marker), `GOVERNANCE.md`, a block or marker is already there, not a regular file, not tracked by git, or uncommitted changes.
+   - With `--marker`, compare `marked` with the paths in `detected`. Report each detected file that is not in `marked`, with its reason. A directory, `.mcp.json`, and `GOVERNANCE.md` never take a marker. A file that already has a block or marker gets no second one. The other reasons are: not a regular file, not tracked by git, or uncommitted changes.
    - To tell the last two apart, run `git ls-files --error-unmatch <path>`. A non-zero exit means git does not track the file, because it is new or ignored. Exit 0 means the file has uncommitted changes.
 
 7. **Targets.** When `CLAUDE.md` imports `AGENTS.md` (it has a line `@AGENTS.md`), set `targets` in `.escapement/config.json` to `["agents", "skills", "mcp"]`. The block then lands once, in `AGENTS.md`.
@@ -106,7 +106,7 @@ gh pr create
 | `error.kind` | Exit | What to do |
 |---|---|---|
 | `usage` | 2, or 4 | Fix your own command and run it again. If `esc init` fails with exit 4, `.escapement/config.json` exists: use esc-configure. |
-| `config` | 2 | Show the human the detail. Fix the file that the detail names. Edit `config.json` only when the detail names `config.json`. Trust, signers, and `allow_custom_target_files` are the human's decision: stop and ask. |
+| `config` | 2 | Stop. Show the human the detail, and ask. A config error object has no `file` field, so do not pick a file to edit from the detail text. Trust, signers, and `allow_custom_target_files` are the human's decision. |
 | `manifest` | 4 | Stop. The pack is broken. Tell the human, who tells the pack author. |
 | `constraint` | 1 | Stop. Show the human the detail. Run `esc status --json`. A finding with kind `builtin-version` means a newer esc wrote the esc skills. Tell the human the version in that finding, and offer to install it with step 2. |
 | `signature` | 3 | Stop. Never set `"trust": "unsigned"`, edit the signers file, or change the pin. |
@@ -114,7 +114,7 @@ gh pr create
 | `containment` | 4 | Stop. It is a security event. |
 | `fetch` | 4 | Retry once. Some fetch refusals, such as bad ref characters, never clear on a retry. If the retry fails, show the human the source and the ref, and ask. |
 | `old-format` | 2 or 4 | `file` names the old file. With `pack` set, the fix is a new pin: ask the human. Without `pack`, convert the file with [Converting from YAML](https://github.com/tensorgroup/openescapement/blob/<tag>/docs/reference.md#converting-from-yaml). A local pack converts its own `pack.yaml`. |
-| `internal` | 4 | Stop and show the human the detail. With `file` set to `escapement.lock`, show the human `git restore .escapement/escapement.lock`. Run it only after the human's yes. |
+| `internal` | 4 | Stop and show the human the detail. With `file` set to `escapement.lock`, show the human `git restore .escapement/escapement.lock` and run it only after the human's yes. If git does not track the lockfile, stop and ask. |
 
 ## Stop for the human
 
@@ -128,8 +128,8 @@ In each case, show the human what you found and ask before you go on.
 - Never change a pin or the lockfile to make an error go away. That change hides the event the error reports.
 - Never set `ESC_SKIP_VERIFY`. It turns off the signature check on the esc download.
 - Never delete or edit `.escapement/escapement.lock`. Sync uses it to recognize a hand edit.
-- If the lockfile is broken, restore it from git.
-- Never delete `.escapement/config.json`. If `esc init` fails with kind `usage` because that file exists, escapement is already set up here: use esc-configure.
+- If the lockfile is broken, show the human `git restore .escapement/escapement.lock` and run it only after the human's yes. If git does not track the lockfile, stop and ask.
+- Never delete `.escapement/config.json`. If `esc init` fails with kind `usage` with exit 4, that file exists and escapement is already set up here: use esc-configure.
 - Never run `esc sync --force` without the human's yes. Before you ask, run `esc diff --json` and show the human every change it lists.
 - If `esc diff --json` fails, do not ask for force. Stop.
 - Never move or delete an occupied file or directory. escapement did not create it, so it is not yours to remove.
