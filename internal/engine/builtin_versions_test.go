@@ -407,3 +407,49 @@ func TestBuiltinBehind(t *testing.T) {
 		t.Errorf("behindDetail = %q, want %q", behindDetail("1.2.3"), want)
 	}
 }
+
+// TestBuiltinNoSkillsTargetRecordsNothing (E4): builtin:esc with a targets
+// list that has no skills target plans no built-in artifact. A newer esc's
+// sync then records no new built-in version, so an older esc's status is
+// clean and its sync does not refuse.
+func TestBuiltinNoSkillsTargetRecordsNothing(t *testing.T) {
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	org := config.PackRef{Source: orgPack(t, pack.Constraints{}), Trust: "unsigned"}
+	cfg := &config.Config{Schema: config.Schema, Packs: []config.PackRef{{Source: config.BuiltinSource}, org}, Targets: []string{"claude"}}
+
+	t.Run("no prior record", func(t *testing.T) {
+		root := t.TempDir()
+		withBuiltin(t, builtinMapFS("v2\n"), "1.1.0")
+		planApply(t, root, cfg, false)
+		if lp := mustLock(t, root).Pack(config.BuiltinSource, ""); lp != nil {
+			t.Errorf("lock records builtin:esc %+v, want no record", lp)
+		}
+		withBuiltin(t, builtinMapFS("v1\n"), "1.0.0")
+		if st := statusOf(t, root, cfg); !st.Clean() {
+			t.Errorf("older esc: status = %+v, want clean", st.Findings)
+		}
+		if err := applyErr(t, root, cfg, false); err != nil {
+			t.Errorf("older esc: sync = %v, want no refusal", err)
+		}
+	})
+
+	t.Run("prior record kept", func(t *testing.T) {
+		root := t.TempDir()
+		withBuiltin(t, builtinMapFS("v1\n"), "1.0.0")
+		withSkills := &config.Config{Schema: config.Schema, Packs: cfg.Packs, Targets: []string{"claude", "skills"}}
+		planApply(t, root, withSkills, false)
+		prior := *mustLock(t, root).Pack(config.BuiltinSource, "")
+		withBuiltin(t, builtinMapFS("v2\n"), "1.1.0")
+		planApply(t, root, cfg, false)
+		if lp := mustLock(t, root).Pack(config.BuiltinSource, ""); lp == nil || *lp != prior {
+			t.Errorf("lock builtin:esc = %+v, want the prior record %+v", lp, prior)
+		}
+		withBuiltin(t, builtinMapFS("v0\n"), "0.9.0")
+		if st := statusOf(t, root, cfg); !st.Clean() {
+			t.Errorf("older esc: status = %+v, want clean", st.Findings)
+		}
+		if err := applyErr(t, root, cfg, false); err != nil {
+			t.Errorf("older esc: sync = %v, want no refusal", err)
+		}
+	})
+}

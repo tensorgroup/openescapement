@@ -300,6 +300,68 @@ func parityCases() []parityCase {
 				})
 				return root, nil
 			}},
+		// E5b: a lock entry path that is not canonical is containment in
+		// status, sync, and diff. path.Join cleans "x/../CLAUDE.md" to
+		// CLAUDE.md, and diff once built scratch file names from it.
+		{name: "non-canonical retired block path", detail: `lockfile entry "x/../CLAUDE.md" is not a canonical relative path`,
+			extra: [][]string{{"diff"}, {"diff", "--json"}},
+			setup: func(t *testing.T) (string, []string) {
+				root := setupGovernedRepo(t)
+				runEsc(t, root, "sync")
+				editLock(t, root, func(l *lockfile.Lock) {
+					l.Artifacts = append(l.Artifacts, lockfile.LockArtifact{Path: "x/../CLAUDE.md", Kind: engine.KindBlock, Hash: "irrelevant"})
+				})
+				return root, nil
+			}},
+		{name: "non-canonical block path that names the repo from above", detail: "is not a canonical relative path",
+			extra: [][]string{{"diff"}, {"diff", "--json"}},
+			setup: func(t *testing.T) (string, []string) {
+				root := setupGovernedRepo(t)
+				runEsc(t, root, "sync")
+				// Inside the repo, but three elements up from the diff
+				// scratch file it once named.
+				up := "x/../../../" + filepath.Base(filepath.Dir(root)) + "/" + filepath.Base(root) + "/CLAUDE.md"
+				editLock(t, root, func(l *lockfile.Lock) {
+					l.Artifacts = append(l.Artifacts, lockfile.LockArtifact{Path: up, Kind: engine.KindBlock, Hash: "irrelevant"})
+				})
+				return root, nil
+			}},
+		{name: "non-canonical json-keys lock path", detail: `not an escapement-owned file: "a/../.mcp.json"`,
+			extra: [][]string{{"diff"}, {"diff", "--json"}},
+			setup: func(t *testing.T) (string, []string) {
+				root := setupGovernedRepo(t)
+				runEsc(t, root, "sync")
+				editLock(t, root, func(l *lockfile.Lock) {
+					l.Artifacts = append(l.Artifacts, lockfile.LockArtifact{Path: "a/../.mcp.json", Kind: engine.KindJSONKeys, Hash: "irrelevant", Keys: []string{"x"}})
+				})
+				return root, nil
+			}},
+		// E7: a lock entry of another kind at a planned skill directory's
+		// path is no manifest. Its Files once reached mergeDir.
+		{name: "wrong-kind lock entry at a skill directory", detail: `lockfile entry "` + vaultSkill + `" has kind block, but escapement writes that path as kind dir`,
+			extra: [][]string{{"diff"}, {"diff", "--json"}},
+			setup: func(t *testing.T) (string, []string) {
+				root := setupGovernedRepo(t)
+				runEsc(t, root, "sync")
+				writeFiles(t, root, map[string]string{vaultSkill + "/team.md": "ours\n"})
+				editLock(t, root, func(l *lockfile.Lock) {
+					e := lockDir(t, l, vaultSkill)
+					e.Kind = engine.KindBlock
+					e.Files = append(e.Files, "team.md")
+				})
+				return root, nil
+			}},
+		// E1: a retired json-keys entry is owned only at .mcp.json.
+		{name: "retired json-keys entry at another path", detail: `not an escapement-owned file: "notes.json"`,
+			extra: [][]string{{"diff"}, {"diff", "--json"}},
+			setup: func(t *testing.T) (string, []string) {
+				root := setupGovernedRepo(t)
+				runEsc(t, root, "sync")
+				editLock(t, root, func(l *lockfile.Lock) {
+					l.Artifacts = append(l.Artifacts, lockfile.LockArtifact{Path: "notes.json", Kind: engine.KindJSONKeys, Hash: "irrelevant", Keys: []string{"x"}})
+				})
+				return root, nil
+			}},
 		// Task 0 step 2: every planned skill file path is checked, not only
 		// the paths the prior lock entry recorded.
 		{name: "new planned skill file is a symlink", detail: vaultSkill + "/extra.md: refusing to read or write through a symlink",
@@ -314,12 +376,6 @@ func parityCases() []parityCase {
 			setup: func(t *testing.T) (string, []string) {
 				root, _ := upgradedVaultRepo(t, nil, map[string]string{"guide/index.md": "guide\n"})
 				writeFiles(t, root, map[string]string{vaultSkill + "/guide": "team notes\n"})
-				return root, nil
-			}},
-		{name: "planned skill file is a team directory", detail: "refusing to write " + vaultSkill + "/extra.md: it is a directory escapement does not own",
-			setup: func(t *testing.T) (string, []string) {
-				root, _ := upgradedVaultRepo(t, nil, map[string]string{"a-first.md": "first\n", "extra.md": "extra\n"})
-				writeFiles(t, root, map[string]string{vaultSkill + "/extra.md/team.txt": "ours\n"})
 				return root, nil
 			}},
 		{name: "planned skill file under a symlink", detail: vaultSkill + "/guide/index.md: refusing to read or write through a symlink",
@@ -352,6 +408,33 @@ func TestPackFileBecomesDirectory(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(vaultSkill), "guide", "index.md"))
 	if err != nil || string(got) != "guide\n" {
 		t.Fatalf("guide/index.md: %q, %v", got, err)
+	}
+}
+
+// TestTeamDirAtPackPathIsOccupied (E8): a team directory at a new pack file
+// path was a containment refusal (exit 4). It is team content, the directory
+// form of team-file-at-pack-path: status reports occupied, and sync, plain
+// or forced, skips the directory, exits 0, and keeps the team file.
+func TestTeamDirAtPackPathIsOccupied(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	overrideMaybe(t, false, "")
+	root, _ := upgradedVaultRepo(t, nil, map[string]string{"a-first.md": "first\n", "extra.md": "extra\n"})
+	writeFiles(t, root, map[string]string{vaultSkill + "/extra.md/team.txt": "ours\n"})
+	stdout, stderr, code := runSplit(t, root, "status", "--json")
+	if code != 0 || !strings.Contains(stdout, `"managed": "occupied"`) {
+		t.Fatalf("esc status --json: exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	for _, args := range [][]string{{"sync", "--json"}, {"sync", "--force", "--json"}} {
+		stdout, stderr, code := runSplit(t, root, args...)
+		if code != 0 || !strings.Contains(stdout, `"cause": "team-file-at-pack-path"`) {
+			t.Errorf("esc %s: exit %d\nstdout:\n%s\nstderr:\n%s", strings.Join(args, " "), code, stdout, stderr)
+		}
+	}
+	if got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(vaultSkill), "extra.md", "team.txt")); err != nil || string(got) != "ours\n" {
+		t.Errorf("team.txt = %q, %v; want kept", got, err)
+	}
+	if _, _, code := runSplit(t, root, "status", "--check"); code != 1 {
+		t.Errorf("esc status --check: exit %d, want 1", code)
 	}
 }
 

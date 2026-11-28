@@ -11,13 +11,15 @@ import (
 
 	"github.com/tensorgroup/openescapement/internal/config"
 	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/updatecheck"
 )
 
 const (
 	// outboxFileName names the per-clone outbox file. Kept as its own
-	// unexported copy here rather than importing internal/updatecheck for
-	// the constant — see identity.go for why this package keeps its own
-	// copies instead of reaching into a sibling package for small pieces.
+	// unexported copy here — see identity.go for why this package keeps its
+	// own copies of small pieces. The .gitignore list is the one exception:
+	// updatecheck.EnsureGitignore owns it, so the two writers never keep
+	// two partial lists.
 	outboxFileName = "outbox.jsonl"
 
 	// OutboxCap is the maximum number of queued envelopes AppendOutbox
@@ -83,6 +85,10 @@ func appendOutboxLine(root string, e outboxEntry) error {
 	if err := config.EnsureDir(root); err != nil {
 		return err
 	}
+	// The outbox is per-clone and can hold report content: keep it out of
+	// git before the first byte is written (E10). The update log's helper
+	// and list, so the two writers never disagree on .gitignore.
+	updatecheck.EnsureGitignore(root)
 	data, err := json.Marshal(e)
 	if err != nil {
 		return err
@@ -105,6 +111,7 @@ func atomicWriteOutbox(root string, entries []outboxEntry) error {
 	if err := config.EnsureDir(root); err != nil {
 		return err
 	}
+	updatecheck.EnsureGitignore(root)
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	for _, e := range entries {

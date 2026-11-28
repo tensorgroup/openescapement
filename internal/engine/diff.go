@@ -120,8 +120,9 @@ func DriftChanges(ctx context.Context, root string, plan *PlanResult, lock *lock
 	for _, a := range plan.Artifacts {
 		desired[[2]string{a.Kind, a.Path}] = true
 	}
-	// Apply's order: the dir pass, then the block pass, then the file pass.
-	for _, kind := range []string{KindDir, KindBlock, KindFile} {
+	// Apply's order: the dir pass, the block pass, the file pass, then the
+	// .mcp.json pass.
+	for _, kind := range []string{KindDir, KindBlock, KindFile, KindJSONKeys} {
 		for _, prev := range lock.Artifacts {
 			if prev.Kind != kind || desired[[2]string{prev.Kind, prev.Path}] {
 				continue
@@ -315,7 +316,10 @@ func mcpServerChanges(abs string, a Artifact, prevOwned []string) ([]ServerChang
 
 // mcpServers returns each server entry of a .mcp.json document as compact
 // JSON, keyed by name. Numbers keep their exact digits. A missing or blank
-// document has none.
+// document has none. The document is decoded into a map and the key
+// mcpServers is read exactly, as MergeMCP reads it (E9): a struct decode
+// folds case, so a user key such as MCPServers would merge into the list or
+// fail the preview of a document sync accepts.
 func mcpServers(doc []byte) (map[string]string, error) {
 	out := map[string]string{}
 	if len(bytes.TrimSpace(doc)) == 0 {
@@ -323,13 +327,12 @@ func mcpServers(doc []byte) (map[string]string, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(doc))
 	dec.UseNumber()
-	var parsed struct {
-		Servers map[string]any `json:"mcpServers"`
-	}
+	var parsed map[string]any
 	if err := dec.Decode(&parsed); err != nil {
 		return nil, err
 	}
-	for k, v := range parsed.Servers {
+	servers, _ := parsed["mcpServers"].(map[string]any)
+	for k, v := range servers {
 		b, err := json.Marshal(v)
 		if err != nil {
 			return nil, err
@@ -403,6 +406,15 @@ func retiredChange(ctx context.Context, root string, prev lockfile.LockArtifact)
 		_, _, gone, err := inspectOrphanFile(root, prev)
 		if err != nil || gone {
 			return nil, err
+		}
+	case KindJSONKeys:
+		// The owned servers still in the file. The file itself stays.
+		o, err := inspectOrphanMCP(root, prev)
+		if err != nil || o == nil {
+			return nil, err
+		}
+		for _, k := range o.present {
+			c.Servers = append(c.Servers, ServerChange{Name: k, Action: actionRemove})
 		}
 	default:
 		return nil, nil
@@ -675,18 +687,19 @@ func SelectSource(cfg *config.Config, filter string) (int, error) {
 }
 
 // gitDiff shells out to `git diff --no-index` for readable unified output.
+//
+// The two scratch files have fixed names (actual/f and expected/f) inside
+// gitDiff's own temp directory. label never reaches a file name: it can be
+// a lockfile path, and path.Join would clean a ".." in it, so a label could
+// name a file outside the temp directory or make both names one file. label
+// goes only into the header lines, which relabel rewrites.
 func gitDiff(ctx context.Context, a, b []byte, label string) (string, error) {
 	dir, err := os.MkdirTemp("", "esc-diff-*")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	// Relative paths from dir, so the headers name actual/<label> and
-	// expected/<label> and never the temp directory: the --json diff
-	// strings are part of the contract.
-	ra := path.Join("actual", label)
-	rb := path.Join("expected", label)
-	for rel, content := range map[string][]byte{ra: a, rb: b} {
+	for rel, content := range map[string][]byte{scratchActual: a, scratchExpected: b} {
 		f := filepath.Join(dir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
 			return "", err
@@ -695,7 +708,7 @@ func gitDiff(ctx context.Context, a, b []byte, label string) (string, error) {
 			return "", err
 		}
 	}
-	cmd := exec.CommandContext(ctx, "git", "-c", "core.pager=cat", "diff", "--no-index", "--no-prefix", "--", ra, rb)
+	cmd := exec.CommandContext(ctx, "git", "-c", "core.pager=cat", "diff", "--no-index", "--no-prefix", "--", scratchActual, scratchExpected)
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
@@ -706,5 +719,91 @@ func gitDiff(ctx context.Context, a, b []byte, label string) (string, error) {
 			return "", fmt.Errorf("git diff: %v", err)
 		}
 	}
-	return string(out), nil
+	return relabel(string(out), label), nil
+}
+
+// The fixed scratch names gitDiff writes and diffs.
+const (
+	scratchActual   = "actual/f"
+	scratchExpected = "expected/f"
+)
+
+// relabel puts label into the header lines of a gitDiff output in place of
+// the scratch names, so the headers name actual/<label> and
+// expected/<label> and never the temp directory: the --json diff strings
+// are part of the contract. Only the lines before the first hunk change. A
+// name is quoted the way git quotes it, and a name with a space gets git's
+// trailing tab on the --- and +++ lines.
+func relabel(out, label string) string {
+	a, b := "actual/"+label, "expected/"+label
+	qa, qb := gitQuote(a), gitQuote(b)
+	tab := ""
+	if strings.Contains(a, " ") && qa == a {
+		tab = "\t"
+	}
+	lines := strings.SplitAfter(out, "\n")
+	for i, l := range lines {
+		if strings.HasPrefix(l, "@@") {
+			break
+		}
+		switch l {
+		case "diff --git " + scratchActual + " " + scratchExpected + "\n":
+			lines[i] = "diff --git " + qa + " " + qb + "\n"
+		case "--- " + scratchActual + "\n":
+			lines[i] = "--- " + qa + tab + "\n"
+		case "+++ " + scratchExpected + "\n":
+			lines[i] = "+++ " + qb + tab + "\n"
+		case "Binary files " + scratchActual + " and " + scratchExpected + " differ\n":
+			lines[i] = "Binary files " + qa + " and " + qb + " differ\n"
+		}
+	}
+	return strings.Join(lines, "")
+}
+
+// gitQuote returns name as git prints it in a diff header with its default
+// core.quotePath: unchanged when it holds no control byte, double quote,
+// backslash, or non-ASCII byte, else C-quoted with octal escapes.
+func gitQuote(name string) string {
+	plain := true
+	for i := 0; i < len(name); i++ {
+		if c := name[i]; c < 0x20 || c == '"' || c == '\\' || c >= 0x7f {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return name
+	}
+	var q strings.Builder
+	q.WriteByte('"')
+	for i := 0; i < len(name); i++ {
+		switch c := name[i]; c {
+		case '\a':
+			q.WriteString(`\a`)
+		case '\b':
+			q.WriteString(`\b`)
+		case '\t':
+			q.WriteString(`\t`)
+		case '\n':
+			q.WriteString(`\n`)
+		case '\v':
+			q.WriteString(`\v`)
+		case '\f':
+			q.WriteString(`\f`)
+		case '\r':
+			q.WriteString(`\r`)
+		case '"':
+			q.WriteString(`\"`)
+		case '\\':
+			q.WriteString(`\\`)
+		default:
+			if c < 0x20 || c >= 0x7f {
+				fmt.Fprintf(&q, "\\%03o", c)
+			} else {
+				q.WriteByte(c)
+			}
+		}
+	}
+	q.WriteByte('"')
+	return q.String()
 }

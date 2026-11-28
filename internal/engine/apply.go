@@ -203,6 +203,12 @@ const (
 	// prior lock entry is carried forward. force does NOT override this
 	// cause: the file was never escapement's content.
 	SkipTeamFileAtPackPath SkipCause = "team-file-at-pack-path"
+	// SkipOrphanMCPEdited: the effective set no longer contains .mcp.json
+	// (no pack declares a server, or the mcp target was dropped), and an
+	// owned server entry was hand-edited or removed since the last sync. The
+	// file was left as found and the lock entry carried forward. force
+	// removes the owned entries.
+	SkipOrphanMCPEdited SkipCause = "orphan-mcp-edited"
 )
 
 // SyncResult reports what a sync wrote and what it declined to write.
@@ -450,6 +456,81 @@ func orphanFilePath(root, rel string) (string, error) {
 	return abs, nil
 }
 
+// ownedMCPPath reports whether a lockfile json-keys entry is one escapement
+// could have written: .mcp.json at the repo root, exactly. Decided on the
+// repo-relative path, as ownedFilePath is.
+func ownedMCPPath(rel string) bool {
+	return rel == ".mcp.json"
+}
+
+// orphanMCPPath is orphanFilePath for a retired json-keys entry: it refuses
+// a path escapement could not have written, resolves containment, and
+// refuses a symlink anywhere along the path.
+func orphanMCPPath(root, rel string) (string, error) {
+	if !ownedMCPPath(rel) {
+		return "", esc.Containmentf("not an escapement-owned file: %q", rel)
+	}
+	abs, err := containedPath(root, rel)
+	if err != nil {
+		return "", err
+	}
+	if err := refuseSymlinks(root, rel); err != nil {
+		return "", err
+	}
+	return abs, nil
+}
+
+// orphanMCP is the read-only state of one retired json-keys lock entry,
+// shared by Apply's orphan-MCP pass, Status's orphan finding, and diff.
+type orphanMCP struct {
+	abs     string
+	content []byte
+	// present is the sorted owned keys (prev.Keys) still in the file.
+	present []string
+	// actual is the owned-subset hash over prev.Keys, compared with
+	// prev.Hash to see a hand edit.
+	actual string
+}
+
+// inspectOrphanMCP resolves and reads the retired json-keys entry prev. It
+// returns nil when there is nothing left to remove: the file is gone, or no
+// owned key is in it. A parse error of the file is returned as is: Apply's
+// MergeMCP would stop on it too.
+func inspectOrphanMCP(root string, prev lockfile.LockArtifact) (*orphanMCP, error) {
+	abs, err := orphanMCPPath(root, prev.Path)
+	if err != nil {
+		return nil, err
+	}
+	content, err := os.ReadFile(abs)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	all, err := render.UnownedMCPServers(content, nil)
+	if err != nil {
+		return nil, err
+	}
+	owned := make(map[string]bool, len(prev.Keys))
+	for _, k := range prev.Keys {
+		owned[k] = true
+	}
+	o := &orphanMCP{abs: abs, content: content}
+	for _, name := range all {
+		if owned[name] {
+			o.present = append(o.present, name)
+		}
+	}
+	if len(o.present) == 0 {
+		return nil, nil
+	}
+	if o.actual, err = render.OwnedMCPHash(content, prev.Keys); err != nil {
+		return nil, err
+	}
+	return o, nil
+}
+
 // checkPaths runs, before anything is read or written, every containment
 // check that Apply would otherwise reach only part way through its writes:
 //
@@ -457,7 +538,9 @@ func orphanFilePath(root, rel string) (string, error) {
 //   - the same on the own path of every lockfile entry the plan no longer
 //     contains (block, dir, and file; a file entry's ownership too);
 //   - validateDirEntries over the Files list of every lockfile dir entry,
-//     active or retired, whether or not the directory still exists.
+//     active or retired, whether or not the directory still exists;
+//   - a lockfile entry at a planned path with another kind is refused;
+//   - every lockfile entry path is canonical (canonicalEntry).
 //
 // Status runs it too, so it refuses every containment condition sync
 // refuses before it reads through one, and a skill that runs
@@ -466,6 +549,7 @@ func orphanFilePath(root, rel string) (string, error) {
 // refusal in both commands.
 func checkPaths(root string, p *PlanResult, lock *lockfile.Lock) error {
 	desired := map[[2]string]bool{}
+	plannedKind := map[string]string{}
 	for _, a := range p.Artifacts {
 		if _, err := containedPath(root, a.Path); err != nil {
 			return err
@@ -479,15 +563,28 @@ func checkPaths(root string, p *PlanResult, lock *lockfile.Lock) error {
 			}
 		}
 		desired[[2]string{a.Kind, a.Path}] = true
+		plannedKind[a.Path] = a.Kind
 	}
 	if lock == nil {
 		return nil
 	}
 	for _, la := range lock.Artifacts {
+		// A lock entry at a planned path, of another kind than the plan's,
+		// records content escapement did not write there: a manifest of a
+		// block or a json-keys entry at a skill directory, say. Its fields
+		// would be read as the wrong thing, so it is refused before the
+		// retired-entry checks below read it as a retired artifact.
+		if k, ok := plannedKind[la.Path]; ok && k != la.Kind {
+			return esc.Containmentf("lockfile entry %q has kind %s, but escapement writes that path as kind %s; restore the lockfile from git", la.Path, la.Kind, k)
+		}
 		retired := !desired[[2]string{la.Kind, la.Path}]
 		switch {
 		case la.Kind == KindFile && retired:
 			if _, err := orphanFilePath(root, la.Path); err != nil {
+				return err
+			}
+		case la.Kind == KindJSONKeys && retired:
+			if _, err := orphanMCPPath(root, la.Path); err != nil {
 				return err
 			}
 		case la.Kind == KindBlock && retired:
@@ -512,6 +609,16 @@ func checkPaths(root string, p *PlanResult, lock *lockfile.Lock) error {
 				return err
 			}
 		}
+		// Every lock entry path, of any kind, active or retired, is
+		// canonical: slash form, no "." or ".." element, no "//", no leading
+		// slash. A planned path is canonical by construction, so a
+		// non-canonical entry never names a planned artifact, and a path that
+		// path.Join or filepath.Join would clean ("x/../CLAUDE.md") would
+		// make two names one file. Checked after the kind checks above, so
+		// their more specific refusals keep their text.
+		if !canonicalEntry(la.Path) {
+			return esc.Containmentf("lockfile entry %q is not a canonical relative path; refusing it", la.Path)
+		}
 	}
 	return nil
 }
@@ -527,10 +634,17 @@ func checkPaths(root string, p *PlanResult, lock *lockfile.Lock) error {
 // directory at the planned file's own path is refused too.
 func checkPlannedFiles(root string, a Artifact, lock *lockfile.Lock) error {
 	owned := map[string]bool{}
-	if prev := lock.Artifact(a.Path); prev != nil && prev.Kind == a.Kind {
+	prev := lock.Artifact(a.Path)
+	if prev != nil && prev.Kind == a.Kind {
 		for _, f := range prev.Files {
 			owned[f] = true
 		}
+	} else if fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(a.Path))); err == nil && !fi.IsDir() {
+		// A file (not a directory) at a new skill directory's own path is
+		// team content (E8): the occupied gate skips the artifact, and no
+		// file under it is ever read or written. A symlink there was
+		// already refused (refuseSymlinks on a.Path).
+		return nil
 	}
 	for _, f := range a.Files {
 		rel := path.Join(a.Path, f)
@@ -560,6 +674,13 @@ func checkPlannedFiles(root string, a Artifact, lock *lockfile.Lock) error {
 				// it is in the prior lock entry's Files. mergeDir removes
 				// them and the emptied directories before the write.
 				if fi.IsDir() && !ownedTree(cur, sub, owned) {
+					if !owned[sub] {
+						// A new pack path where the team has a directory
+						// (E8): the directory form of team-file-at-pack-path.
+						// classify reports it occupied and sync skips the
+						// artifact, so nothing reads or writes under it.
+						continue
+					}
 					return esc.Containmentf("refusing to write %s: it is a directory escapement does not own", rel)
 				}
 				continue
@@ -787,11 +908,7 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 				return nil, err
 			}
 		case KindDir:
-			var prevFiles []string
-			if prev := prevLock.Artifact(a.Path); prev != nil {
-				prevFiles = prev.Files
-			}
-			files, err := mergeDir(root, a.Path, a.SrcDir, a.SrcFS, abs, a.Files, prevFiles)
+			files, err := mergeDir(root, a.Path, a.SrcDir, a.SrcFS, abs, a.Files, priorDirFiles(a, prevLock.Artifact(a.Path)))
 			if err != nil {
 				return nil, err
 			}
@@ -1099,8 +1216,57 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 		}
 	}
 
+	// Remove the owned .mcp.json server entries when the effective set no
+	// longer contains .mcp.json at all: no pack declares a server, or the
+	// mcp target was dropped. (A server dropped while others remain is
+	// MergeMCP's prevOwned removal above.) Only the keys the lock entry
+	// records are removed; a server escapement does not own is never
+	// touched. The file stays, in MergeMCP's layout, even when no server is
+	// left: escapement cannot tell whether it created the file. The same
+	// carry-forward rule as the other orphan passes applies to a hand edit.
+	desiredMCP := map[string]bool{}
+	for _, a := range p.Artifacts {
+		if a.Kind == KindJSONKeys {
+			desiredMCP[a.Path] = true
+		}
+	}
+	if prevLock != nil {
+		for _, prev := range prevLock.Artifacts {
+			if prev.Kind != KindJSONKeys || desiredMCP[prev.Path] {
+				continue
+			}
+			o, err := inspectOrphanMCP(root, prev)
+			if err != nil {
+				return nil, err
+			}
+			if o == nil {
+				continue // nothing owned is left: the entry has nothing to describe
+			}
+			if !force && o.actual != prev.Hash {
+				res.Skipped = append(res.Skipped, Skipped{
+					Subject: prev.Path, Kind: prev.Kind, Cause: SkipOrphanMCPEdited,
+					Reason:       "no pack provides these MCP servers any more, but an owned server entry was hand-edited since the last sync; left in place instead of being removed",
+					ExpectedHash: prev.Hash, ActualHash: o.actual,
+				})
+				arts = append(arts, prev) // carry forward, like the orphan-file pass
+				continue
+			}
+			merged, _, err := render.MergeMCP(o.content, nil, prev.Keys)
+			if err != nil {
+				return nil, err
+			}
+			if err := atomicWrite(o.abs, merged); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	// A plan with no built-in artifact (builtin:esc with no skills target)
+	// wrote no esc skill, so it keeps the prior record too (E4): recording
+	// this binary's version would make an older teammate's sync refuse over
+	// skills that are not on disk.
 	packs := p.Packs
-	if builtinSkipped {
+	if builtinSkipped || !plansBuiltinArtifact(p) {
 		packs = WithPriorBuiltin(p.Packs, prevLock)
 	}
 	lock := &lockfile.Lock{Schema: 1, Packs: packs, Artifacts: arts}
@@ -1282,6 +1448,19 @@ func mergeDir(root, artPath, src string, srcFS fs.FS, dst string, files, prevFil
 		}
 	}
 	return written, nil
+}
+
+// priorDirFiles is the manifest mergeDir may remove from: the Files of
+// prev, the lock entry at a's path, only when prev is of kind dir at that
+// exact path (the rule priorDirEntry applies for classify). The Files of an
+// entry of another kind are never a manifest: mergeDir would remove every
+// path they name. checkPaths already refuses such an entry; this keeps the
+// write path safe on its own.
+func priorDirFiles(a Artifact, prev *lockfile.LockArtifact) []string {
+	if prev == nil || prev.Kind != KindDir || prev.Path != a.Path {
+		return nil
+	}
+	return prev.Files
 }
 
 // removeEmptyDirs removes dir and every directory under it, deepest first,

@@ -513,3 +513,22 @@ func TestSymlinkedLockfileStatusExitsFour(t *testing.T) {
 		t.Fatalf("stderr %q want %q", out, want)
 	}
 }
+
+// TestInitGitignoreListsOutbox (E10): init's .escapement/.gitignore lists the
+// update log and the telemetry outbox, from the one list the update-log and
+// outbox writers use, so a setup commit of .escapement never carries queued
+// reports.
+func TestInitGitignoreListsOutbox(t *testing.T) {
+	root := t.TempDir()
+	var out, errb bytes.Buffer
+	if code := Run(root, []string{"init", "--yes"}, &out, &errb); code != 0 {
+		t.Fatalf("init exit %d:\n%s%s", code, out.String(), errb.String())
+	}
+	got, err := os.ReadFile(filepath.Join(root, ".escapement", ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "update-log.jsonl\noutbox.jsonl\n" {
+		t.Errorf(".gitignore = %q, want both per-clone files", got)
+	}
+}

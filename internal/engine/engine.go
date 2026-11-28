@@ -510,12 +510,25 @@ func plannedBuiltinHash(p *PlanResult) (string, bool) {
 	return "", false
 }
 
+// plansBuiltinArtifact reports whether p writes at least one built-in skill
+// directory. builtin:esc with no skills or agents-skills target writes
+// nothing (E4): its version is then never recorded and never compared.
+func plansBuiltinArtifact(p *PlanResult) bool {
+	for _, a := range p.Artifacts {
+		if a.Builtin {
+			return true
+		}
+	}
+	return false
+}
+
 // planBehind reports whether p, against lock, is an older esc on newer
 // skills, and the locked version when it is. It reads the running EscVersion,
-// never the version the plan recorded.
+// never the version the plan recorded. A plan with no built-in artifact is
+// never behind: it writes no esc skill.
 func planBehind(p *PlanResult, lock *lockfile.Lock) (string, bool) {
 	hash, ok := plannedBuiltinHash(p)
-	if !ok {
+	if !ok || !plansBuiltinArtifact(p) {
 		return "", false
 	}
 	locked := lock.Pack(config.BuiltinSource, "")

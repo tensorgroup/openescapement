@@ -324,7 +324,8 @@ func TestUpgradeUnreadablePriorFileRestores(t *testing.T) {
 
 // TestUpgradeDirBecomesFile: a pack directory x/ that becomes a file x is
 // allowed when every file under x/ is pack-owned (the prior lock Files), the
-// mirror of the file-to-dir rule. A team file under x/ is still refused.
+// mirror of the file-to-dir rule. A team file under x/ makes it occupied
+// (E8): sync skips the directory, force too, and the team file stays.
 func TestUpgradeDirBecomesFile(t *testing.T) {
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 	packDir := filepath.Join(t.TempDir(), "org")
@@ -359,8 +360,15 @@ func TestUpgradeDirBecomesFile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Apply(root, plan, true); !errors.Is(err, esc.ErrContainment) {
-			t.Errorf("apply err = %v, want containment", err)
+		if f := findingFor(statusOf(t, root, cfg), upgradeArt); f == nil || f.State != Occupied {
+			t.Errorf("finding = %+v, want occupied", f)
+		}
+		res, err := Apply(root, plan, true)
+		if err != nil {
+			t.Fatalf("apply err = %v", err)
+		}
+		if s := skipFor(res, upgradeArt); s == nil || s.Cause != SkipTeamFileAtPackPath {
+			t.Errorf("skipped = %+v, want %s", res.Skipped, SkipTeamFileAtPackPath)
 		}
 		if got := readRel(t, root, upgradeArt+"/guide/team.md"); got != "ours\n" {
 			t.Errorf("team.md = %q", got)
@@ -531,5 +539,117 @@ func TestUpgradeInterruptedAfterRemovalConverges(t *testing.T) {
 	}
 	if st := statusOf(t, root, cfg); !st.Clean() {
 		t.Errorf("status = %+v, want clean", st.Findings)
+	}
+}
+
+// TestUpgradePartlyInterruptedConverges (E2): pack v2 adds aaa.md and
+// changes zzz.md. mergeDir writes in sorted order, so a sync that stopped
+// after aaa.md leaves aaa.md on disk, zzz.md at v1, and the v1 lock entry.
+// aaa.md holds exactly the planned pack bytes, so it is pack content, not a
+// team file: the directory is stale, and both a plain and a forced sync
+// converge.
+func TestUpgradePartlyInterruptedConverges(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(map[bool]string{false: "plain", true: "force"}[force], func(t *testing.T) {
+			t.Setenv("ESC_CACHE_DIR", t.TempDir())
+			packDir := filepath.Join(t.TempDir(), "org")
+			cfg := skillPackCfg(packDir)
+			root := t.TempDir()
+			writeDemoPack(t, packDir, map[string]string{"SKILL.md": "s\n", "zzz.md": "z1\n"})
+			planApply(t, root, cfg, false)
+			writeDemoPack(t, packDir, map[string]string{"SKILL.md": "s\n", "aaa.md": "pack a\n", "zzz.md": "z2\n"})
+			// The interrupted write: aaa.md only.
+			writeUnder(t, root, upgradeArt+"/aaa.md", "pack a\n")
+
+			f := findingFor(statusOf(t, root, cfg), upgradeArt)
+			if f == nil || f.State != Stale || f.Local != LocalNone {
+				t.Fatalf("finding = %+v, want stale with local none", f)
+			}
+			plan := statusOf(t, root, cfg).Plan
+			if c := changeFor(driftChanges(t, root, plan), upgradeArt); c == nil {
+				t.Errorf("diff lists no change for %s, want zzz.md", upgradeArt)
+			}
+			_, res := planApply(t, root, cfg, force)
+			if s := skipFor(res, upgradeArt); s != nil {
+				t.Fatalf("skipped = %+v, want converged", s)
+			}
+			if got := readRel(t, root, upgradeArt+"/zzz.md"); got != "z2\n" {
+				t.Errorf("zzz.md = %q, want z2", got)
+			}
+			la := mustLock(t, root).Artifact(upgradeArt)
+			if la == nil || strings.Join(la.Files, ",") != "SKILL.md,aaa.md,zzz.md" {
+				t.Errorf("lock entry = %+v, want Files [SKILL.md aaa.md zzz.md]", la)
+			}
+			if st := statusOf(t, root, cfg); !st.Clean() {
+				t.Errorf("status = %+v, want clean", st.Findings)
+			}
+		})
+	}
+}
+
+// TestUpgradeTeamFileDifferentBytesStaysOccupied (E2): a file at a new pack
+// path whose bytes differ from the pack file is still the team's.
+func TestUpgradeTeamFileDifferentBytesStaysOccupied(t *testing.T) {
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	packDir := filepath.Join(t.TempDir(), "org")
+	cfg := skillPackCfg(packDir)
+	root := t.TempDir()
+	writeDemoPack(t, packDir, map[string]string{"SKILL.md": "s\n", "zzz.md": "z1\n"})
+	planApply(t, root, cfg, false)
+	writeDemoPack(t, packDir, map[string]string{"SKILL.md": "s\n", "aaa.md": "pack a\n", "zzz.md": "z2\n"})
+	writeUnder(t, root, upgradeArt+"/aaa.md", "team a\n")
+	if f := findingFor(statusOf(t, root, cfg), upgradeArt); f == nil || f.State != Occupied {
+		t.Fatalf("finding = %+v, want occupied", f)
+	}
+	for _, force := range []bool{false, true} {
+		_, res := planApply(t, root, cfg, force)
+		if s := skipFor(res, upgradeArt); s == nil || s.Cause != SkipTeamFileAtPackPath {
+			t.Errorf("force=%v: skipped = %+v, want %s", force, res.Skipped, SkipTeamFileAtPackPath)
+		}
+	}
+	if got := readRel(t, root, upgradeArt+"/aaa.md"); got != "team a\n" {
+		t.Errorf("aaa.md = %q, want the team file kept", got)
+	}
+}
+
+// TestMissingPriorFileOtherEdited (E3): of two pack files, the team removed
+// one and edited the other. Neither the prior hash nor the incoming hash can
+// be computed, and the edit cannot be seen. Status fails closed: altered with
+// an Alteration, so plain sync skips the directory and keeps the lock entry.
+// --force restores both files.
+func TestMissingPriorFileOtherEdited(t *testing.T) {
+	for _, c := range upgradeCases(t) {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			c.v2() // two files: SKILL.md and ref.md
+			planApply(t, root, c.cfg, false)
+			if err := os.Remove(filepath.Join(root, c.art, "ref.md")); err != nil {
+				t.Fatal(err)
+			}
+			writeUnder(t, root, c.art+"/SKILL.md", "our edit\n")
+			lockBefore := lockArtifactJSON(t, mustLock(t, root), c.art)
+
+			f := findingFor(statusOf(t, root, c.cfg), c.art)
+			if f == nil || f.State != Altered || f.Alteration == nil {
+				t.Fatalf("finding = %+v, want altered with an Alteration", f)
+			}
+			_, res := planApply(t, root, c.cfg, false)
+			if s := skipFor(res, c.art); s == nil || s.Cause != SkipHandEdited {
+				t.Fatalf("skipped = %+v, want %s", res.Skipped, SkipHandEdited)
+			}
+			if got := readRel(t, root, c.art+"/SKILL.md"); got != "our edit\n" {
+				t.Errorf("SKILL.md = %q, want the edit kept", got)
+			}
+			if got := lockArtifactJSON(t, mustLock(t, root), c.art); got != lockBefore {
+				t.Errorf("lock entry = %s, want %s", got, lockBefore)
+			}
+			planApply(t, root, c.cfg, true)
+			if got := readRel(t, root, c.art+"/ref.md"); got != "pack ref\n" {
+				t.Errorf("force: ref.md = %q, want restored", got)
+			}
+			if st := statusOf(t, root, c.cfg); !st.Clean() {
+				t.Errorf("after force: status = %+v, want clean", st.Findings)
+			}
+		})
 	}
 }

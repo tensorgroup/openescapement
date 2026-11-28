@@ -120,6 +120,17 @@ func appendLog(root string, e Entry) error {
 // place, rather than each writer maintaining its own partial list.
 var gitignoreEntries = []string{logFileName, outboxFileName}
 
+// GitignoreBody is the content of a new .escapement/.gitignore: one line
+// per entry of gitignoreEntries. esc init scaffolds it, so the one list
+// stays in this package.
+func GitignoreBody() string {
+	return strings.Join(gitignoreEntries, "\n") + "\n"
+}
+
+// EnsureGitignore is ensureGitignore for the other writers of a per-clone
+// file: the telemetry outbox (internal/publisher) calls it before each write.
+func EnsureGitignore(root string) { ensureGitignore(root) }
+
 // ensureGitignore makes .escapement/.gitignore ignore the update log and
 // the telemetry outbox. It is best-effort: a failure here must never fail
 // the invoking command. It never writes through a symlink: a symlinked
@@ -163,5 +174,5 @@ func ensureGitignore(root string) {
 	if !os.IsNotExist(err) {
 		return // real read error: don't clobber an existing .gitignore
 	}
-	_ = esc.CreateNew(p, []byte(strings.Join(gitignoreEntries, "\n")+"\n"), 0o644)
+	_ = esc.CreateNew(p, []byte(GitignoreBody()), 0o644)
 }

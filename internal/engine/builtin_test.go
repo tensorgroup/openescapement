@@ -595,6 +595,9 @@ func TestBuiltinOnlyTransition(t *testing.T) {
 		Skills:  []pack.SkillEntry{{Path: "skills/demo"}},
 		Catalog: []pack.CatalogEntry{{Name: "vault", Category: "secrets", Status: "preferred"}},
 	}
+	// The org pack declares an MCP server too (E1): its retirement must
+	// remove the owned entry, not leave it while the lock entry drops.
+	m.MCP.Servers = map[string]map[string]any{"org-vault": {"command": "vault-mcp"}}
 	raw, err := pack.EncodeManifest(m)
 	if err != nil {
 		t.Fatal(err)
@@ -610,7 +613,7 @@ func TestBuiltinOnlyTransition(t *testing.T) {
 
 	const rule = ".claude/rules/esc-org-api.md"
 	const orgSkill = ".claude/skills/esc-org-demo"
-	policyPaths := []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md", "GOVERNANCE.md", rule, orgSkill}
+	policyPaths := []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md", "GOVERNANCE.md", rule, orgSkill, ".mcp.json"}
 	for _, p := range policyPaths {
 		if _, err := os.Stat(filepath.Join(root, p)); err != nil {
 			t.Fatalf("first sync did not write %s: %v", p, err)
@@ -655,6 +658,9 @@ func TestBuiltinOnlyTransition(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, p)); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s still exists (err %v)", p, err)
 		}
+	}
+	if got := readRel(t, root, ".mcp.json"); strings.Contains(got, "org-vault") {
+		t.Errorf(".mcp.json still carries the retired server:\n%s", got)
 	}
 	for _, p := range []string{"CLAUDE.md", "GEMINI.md"} {
 		// A block-only file escapement created is left empty or removed;

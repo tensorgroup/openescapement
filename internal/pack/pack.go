@@ -114,7 +114,10 @@ var validCatalogStatus = map[string]bool{
 var ValidName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 
 // safeRel rejects manifest path entries that could escape the pack dir:
-// absolute paths and any path containing a ".." segment.
+// absolute paths and any path containing a ".." segment. It also rejects a
+// path with an element named .git in any case: the pack hash walk
+// (collectFiles) skips every such entry, so content under it would reach an
+// agent without the verified hash covering it.
 func safeRel(entry string) error {
 	clean := filepath.Clean(filepath.FromSlash(entry))
 	if filepath.IsAbs(clean) {
@@ -122,6 +125,11 @@ func safeRel(entry string) error {
 	}
 	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("path %q escapes the pack directory", entry)
+	}
+	for _, part := range strings.Split(filepath.ToSlash(clean), "/") {
+		if strings.EqualFold(part, ".git") {
+			return fmt.Errorf("path %q has a .git element, and the pack hash does not cover what is under .git; move the file", entry)
+		}
 	}
 	return nil
 }

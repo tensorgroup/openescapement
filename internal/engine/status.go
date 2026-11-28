@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -154,6 +156,11 @@ func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*Status
 
 	// Config pin present but pack absent from lock → never synced at this pin.
 	for _, lp := range plan.Packs {
+		// builtin:esc with no built-in artifact is never recorded (E4), so
+		// its absence from the lockfile is not drift.
+		if lp.Source == config.BuiltinSource && !plansBuiltinArtifact(plan) {
+			continue
+		}
 		if lock.Pack(lp.Source, lp.Ref) == nil {
 			detail := fmt.Sprintf("pack pin %s not in lockfile — run `esc sync`", lp.Ref)
 			if lp.Source == config.BuiltinSource {
@@ -398,6 +405,52 @@ func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*Status
 		}
 	}
 
+	// Orphan .mcp.json server entries: a json-keys entry the lockfile records
+	// that the effective set no longer contains. Same shape as the other
+	// orphan passes, and Apply's orphan-MCP pass decides the same way: an
+	// unedited entry is removed, an edited one is left in place.
+	desiredMCP := map[string]bool{}
+	for _, a := range plan.Artifacts {
+		if a.Kind == KindJSONKeys {
+			desiredMCP[a.Path] = true
+		}
+	}
+	if lock != nil {
+		for _, la := range lock.Artifacts {
+			if la.Kind != KindJSONKeys || desiredMCP[la.Path] {
+				continue
+			}
+			f := Finding{
+				Subject: la.Path, Kind: la.Kind, State: Orphan, Local: LocalNone,
+				Detail: "MCP server entries escapement wrote for a target no longer in the effective set — run `esc sync` to remove them",
+			}
+			o, err := inspectOrphanMCP(root, la)
+			if err != nil {
+				if !errors.Is(err, esc.ErrContainment) {
+					// The file does not parse: sync stops on it too. Report
+					// it, with no alteration, rather than read it as clean.
+					f.Detail = err.Error()
+					res.Findings = append(res.Findings, f)
+					continue
+				}
+				return nil, err
+			}
+			if o == nil {
+				continue // already gone
+			}
+			if team, uerr := render.UnownedMCPServers(o.content, la.Keys); uerr == nil {
+				if am := newAmendment("", team); am != nil {
+					f.Local, f.Amendment = LocalAmended, am
+				}
+			}
+			if o.actual != la.Hash {
+				f.Alteration = &Alteration{ExpectedHash: la.Hash, ActualHash: o.actual}
+				f.Detail = "hand-edited MCP server entries escapement wrote for a target no longer in the effective set; `esc sync` leaves them in place, `esc sync --force` removes them"
+			}
+			res.Findings = append(res.Findings, f)
+		}
+	}
+
 	for _, v := range plan.Violations {
 		res.Findings = append(res.Findings, Finding{Subject: v.Path, Kind: KindConstraint, State: ConstraintViolated, Local: LocalNone, Detail: v.Rule})
 	}
@@ -544,9 +597,14 @@ func classify(root string, a Artifact, lock *lockfile.Lock) Finding {
 		// entry's Files) when there is one: a file the team added where the
 		// pack now puts one is still the team's, and a file the pack
 		// dropped is still escapement's until the next sync removes it.
+		//
+		// A file at a new pack path that holds exactly the planned pack bytes
+		// is escapement's too (E2): an upgrade that stopped part way through
+		// its writes left it, and the never-adopt-unless-identical rule says
+		// there is nothing of the team's to destroy.
 		owned := a.Files
 		if prior != nil {
-			owned = prior.Files
+			owned = append(append([]string(nil), prior.Files...), packIdenticalNewFiles(abs, a, prior.Files)...)
 		}
 		unmanaged, err := unmanagedDirFiles(abs, owned)
 		if err != nil {
@@ -578,9 +636,14 @@ func classify(root string, a Artifact, lock *lockfile.Lock) Finding {
 			// where the team already put a file. A directory there is not a
 			// team file: checkPlannedFiles allows one only when every file
 			// under it is pack-owned (a pack directory that became a file).
-			if team := teamFileAtPackPath(abs, a.Files, prior.Files); team != "" {
+			if team := teamFileAtPackPath(abs, a, prior.Files); team != "" {
 				f.State = Occupied
 				f.Detail = fmt.Sprintf("a file the team added (%s) is where the pack now puts one; move it aside, then run `esc sync` (`--force` does not override this)", team)
+				return f
+			}
+			if team := teamDirAtPackPath(abs, a.Files, prior.Files); team != "" {
+				f.State = Occupied
+				f.Detail = fmt.Sprintf("a directory that holds files the team added (%s) is where the pack now puts a file; move it aside, then run `esc sync` (`--force` does not override this)", team)
 				return f
 			}
 		}
@@ -598,7 +661,7 @@ func classify(root string, a Artifact, lock *lockfile.Lock) Finding {
 			// escapement last wrote, not the incoming file list: a file the
 			// pack adds is not on disk yet, so hashing a.Files errors and an
 			// edited SKILL.md would be overwritten. A read error of a prior
-			// file keeps today's handling below (the files are restored).
+			// file is handled after this.
 			if priorActual, perr := pack.DirHashOf(abs, prior.Files); perr == nil {
 				if priorActual != prior.Hash {
 					f.State, f.Detail = Altered, "skill directory was modified"
@@ -614,6 +677,19 @@ func classify(root string, a Artifact, lock *lockfile.Lock) Finding {
 				// keeps the lock entry); --force resolves it.
 				f.State = Altered
 				f.Detail = fmt.Sprintf("a file the pack no longer provides is still here, and the edit check cannot run (%v); `esc sync` leaves the directory as it is, `esc sync --force` overwrites it", perr)
+				f.Alteration = &Alteration{ExpectedHash: prior.Hash}
+				return f
+			} else if err != nil && priorFilePresent(abs, prior.Files) {
+				// Fail closed (E3, which reverses the Task 4 M3 ruling): a
+				// prior file is missing or unreadable, so neither hash can
+				// be computed, and another prior file is still here. An edit
+				// in it cannot be seen, and sync would overwrite it. So it is
+				// altered with an Alteration: sync skips it (exit 0) and
+				// keeps the lock entry; --force restores the files. With no
+				// prior file left at all there is nothing to destroy, and
+				// the branch below restores the files.
+				f.State = Altered
+				f.Detail = fmt.Sprintf("a file esc wrote is missing or unreadable, so an edit to the other files cannot be checked (%v); `esc sync` leaves the directory as it is, `esc sync --force` restores it", perr)
 				f.Alteration = &Alteration{ExpectedHash: prior.Hash}
 				return f
 			}
@@ -638,10 +714,11 @@ func classify(root string, a Artifact, lock *lockfile.Lock) Finding {
 		}
 		f := Finding{Subject: a.Path, Kind: a.Kind, Local: LocalNone}
 		// A server the pack no longer declares is still escapement's own
-		// content until the next sync removes it (that gap shows up as
-		// Stale, below, not Altered). Union the plan's desired keys with the
-		// lockfile's last-synced keys so a dropped-but-not-yet-reconciled
-		// server is never misattributed to the team as a local amendment.
+		// content until the next sync removes it. Union the plan's desired
+		// keys with the lockfile's last-synced keys so a
+		// dropped-but-not-yet-reconciled server is never misattributed to
+		// the team as a local amendment. The managed axis checks it below,
+		// against the prior lock keys.
 		owned := a.Keys
 		if locked != nil && len(locked.Keys) > 0 {
 			seen := make(map[string]bool, len(a.Keys)+len(locked.Keys))
@@ -663,6 +740,25 @@ func classify(root string, a Artifact, lock *lockfile.Lock) Finding {
 			if am := newAmendment("", names); am != nil {
 				f.Local, f.Amendment = LocalAmended, am
 			}
+		}
+		// A server the pack dropped is still on disk: sync removes it, so
+		// the file is not in sync. Like a skill directory upgrade, the edit
+		// check compares against what escapement last wrote (the prior lock
+		// keys and hash), so a hand edit to the dropped server is altered
+		// and plain sync leaves the file as found.
+		if locked != nil && locked.Kind == KindJSONKeys && droppedServerPresent(content, a.Keys, locked.Keys) {
+			priorActual, perr := render.OwnedMCPHash(content, locked.Keys)
+			if perr != nil {
+				f.State, f.Detail = Altered, perr.Error()
+				return f
+			}
+			if priorActual != locked.Hash {
+				f.State, f.Detail = Altered, "managed mcp server entries were modified, and the pack no longer provides one of them"
+				f.Alteration = &Alteration{ExpectedHash: locked.Hash, ActualHash: priorActual}
+				return f
+			}
+			f.State, f.Detail = Stale, "rendered from an older pack state — run `esc sync`"
+			return f
 		}
 		actual, err := render.OwnedMCPHash(content, a.Keys)
 		if err != nil {
@@ -698,19 +794,19 @@ func priorDirEntry(abs string, a Artifact, locked *lockfile.LockArtifact) *lockf
 	return locked
 }
 
-// teamFileAtPackPath returns the first path in files (the pack's new list)
+// teamFileAtPackPath returns the first path in a.Files (the pack's new list)
 // that is not in prior (what escapement last wrote) and exists on disk as
-// something other than a directory: a file the team added where the pack now
-// puts one. "" when there is none.
-func teamFileAtPackPath(abs string, files, prior []string) string {
-	had := make(map[string]bool, len(prior))
-	for _, p := range prior {
-		had[p] = true
+// something other than a directory, with bytes other than the planned pack
+// file's: a file the team added where the pack now puts one. A file with the
+// pack's exact bytes is pack content (packIdenticalNewFiles). "" when there
+// is none.
+func teamFileAtPackPath(abs string, a Artifact, prior []string) string {
+	identical := map[string]bool{}
+	for _, f := range packIdenticalNewFiles(abs, a, prior) {
+		identical[f] = true
 	}
-	sorted := append([]string(nil), files...)
-	sort.Strings(sorted)
-	for _, f := range sorted {
-		if had[f] {
+	for _, f := range newPackPaths(a.Files, prior) {
+		if identical[f] {
 			continue
 		}
 		if fi, err := os.Lstat(filepath.Join(abs, filepath.FromSlash(f))); err == nil && !fi.IsDir() {
@@ -718,6 +814,79 @@ func teamFileAtPackPath(abs string, files, prior []string) string {
 		}
 	}
 	return ""
+}
+
+// teamDirAtPackPath returns the first new pack path (in files, not in
+// prior) where a directory stands that holds something other than files in
+// prior: a directory the team added where the pack now puts a file (E8). A
+// directory whose every file is in prior is a pack directory that became a
+// file, which mergeDir converts. "" when there is none.
+func teamDirAtPackPath(abs string, files, prior []string) string {
+	owned := make(map[string]bool, len(prior))
+	for _, p := range prior {
+		owned[p] = true
+	}
+	for _, f := range newPackPaths(files, prior) {
+		target := filepath.Join(abs, filepath.FromSlash(f))
+		if fi, err := os.Lstat(target); err == nil && fi.IsDir() && !ownedTree(target, f, owned) {
+			return f
+		}
+	}
+	return ""
+}
+
+// newPackPaths returns the sorted paths in files that are not in prior.
+func newPackPaths(files, prior []string) []string {
+	had := make(map[string]bool, len(prior))
+	for _, p := range prior {
+		had[p] = true
+	}
+	var out []string
+	for _, f := range files {
+		if !had[f] {
+			out = append(out, f)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// packIdenticalNewFiles returns the sorted new pack paths of the skill
+// directory a (in a.Files, not in prior) where a regular file on disk holds
+// exactly the planned pack file's bytes. Such a file is pack content: an
+// upgrade interrupted part way through its writes leaves it, and there is
+// nothing of the team's in it to destroy. A symlink, a read error, or other
+// bytes are not identical.
+func packIdenticalNewFiles(abs string, a Artifact, prior []string) []string {
+	var out []string
+	for _, f := range newPackPaths(a.Files, prior) {
+		target := filepath.Join(abs, filepath.FromSlash(f))
+		fi, err := os.Lstat(target)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		got, err := os.ReadFile(target)
+		if err != nil {
+			continue
+		}
+		want, err := packFile(a, f)
+		if err != nil || !bytes.Equal(got, want) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// priorFilePresent reports whether any path in prior (what escapement last
+// wrote) still exists on disk under abs.
+func priorFilePresent(abs string, prior []string) bool {
+	for _, p := range prior {
+		if _, err := os.Lstat(filepath.Join(abs, filepath.FromSlash(p))); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // droppedFilePresent reports whether a path in prior (what escapement last
@@ -734,6 +903,27 @@ func droppedFilePresent(abs string, files, prior []string) bool {
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(abs, filepath.FromSlash(p))); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// droppedServerPresent reports whether a key in prior (the servers
+// escapement last wrote) that is not in keys (the servers the plan now
+// declares) is still a server in the .mcp.json content. A file that does
+// not parse has none: the hash checks report that error.
+func droppedServerPresent(content []byte, keys, prior []string) bool {
+	names, err := render.UnownedMCPServers(content, keys)
+	if err != nil {
+		return false
+	}
+	was := make(map[string]bool, len(prior))
+	for _, k := range prior {
+		was[k] = true
+	}
+	for _, n := range names {
+		if was[n] {
 			return true
 		}
 	}

@@ -317,7 +317,7 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 	// one) as present, and CreateNew's O_EXCL never writes through a link.
 	for _, f := range []struct{ name, body string }{
 		{"allowed_signers", signersTemplate},
-		{".gitignore", "update-log.jsonl\n"},
+		{".gitignore", updatecheck.GitignoreBody()},
 	} {
 		p := filepath.Join(root, config.Dir, f.name)
 		fi, err := os.Lstat(p)
