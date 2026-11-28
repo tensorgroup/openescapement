@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/tensorgroup/openescapement/internal/config"
+	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
@@ -131,7 +132,7 @@ func writePackVersion(dir, version, fragBody string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, pack.ManifestFile), manifest, 0o644); err != nil {
+	if err := esc.WriteFileAtomic(filepath.Join(dir, pack.ManifestFile), manifest, 0o644); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "rules", "security.md"), []byte(fragBody), 0o644)

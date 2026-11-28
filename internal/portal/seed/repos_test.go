@@ -78,3 +78,25 @@ func TestReposIdempotent(t *testing.T) {
 		}
 	}
 }
+
+// writePackVersion saves pack.json through esc.WriteFileAtomic, so a
+// symlink at pack.json is refused and its target is never written.
+func TestWritePackVersionRefusesSymlinkedManifest(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "rules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "elsewhere.json")
+	if err := os.WriteFile(target, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "pack.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePackVersion(dir, "1.0.0", "# body\n"); err == nil {
+		t.Fatal("want a refusal for a symlinked pack.json")
+	}
+	if b, _ := os.ReadFile(target); string(b) != "keep" {
+		t.Fatalf("wrote through the symlink: %q", b)
+	}
+}
