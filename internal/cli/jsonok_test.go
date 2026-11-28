@@ -114,7 +114,9 @@ func TestUpdateJSON(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &gotV); err != nil {
 		t.Fatalf("stdout is not JSON: %v\n%s", err, out.String())
 	}
-	json.Unmarshal(want, &wantV)
+	if err := json.Unmarshal(want, &wantV); err != nil {
+		t.Fatal(err)
+	}
 	if string(mustJSON(t, gotV)) != string(mustJSON(t, wantV)) {
 		t.Errorf("stdout = %s, want %s", out.String(), want)
 	}

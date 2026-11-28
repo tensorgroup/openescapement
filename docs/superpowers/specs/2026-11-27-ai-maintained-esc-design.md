@@ -297,6 +297,39 @@ do not change. `init` and `update` get `--json` too. Each sentinel and each
 containment refusal maps to one kind, and a test checks that every error
 path in `internal/cli` has one. The skills branch on `kind`, never on prose.
 
+The phase 3 build made these rules binding:
+
+- The error object has `kind`, `exit`, and `detail` always. It has `file` (a
+  base name) for an old-file error and a lockfile decode error. It has `pack`
+  (`source`, `ref`) for an old-format pack manifest at a pin.
+- `kind` is the first match in this order: `signature`, `lock-mismatch`,
+  `containment`, `old-format`, `constraint`, `usage`, `config`, `manifest`,
+  `fetch`, `internal`. An error that is both old-format and signature is
+  `signature`, exit 3.
+- `esc.ErrContainment` is an exit-neutral marker. `esc.Containmentf` keeps the
+  error text. `syscall.ELOOP` and `syscall.ENOTDIR` are containment too.
+- Four paths keep exit 4 and are kind `usage`: `update` without `--ref`, an
+  `update` flag error, `update` source selection, and `init` over an existing
+  `config.json`.
+- In `--json` mode the error goes to stdout only. stderr gets no `esc:` line.
+  `detail` is the human text, except for an unknown command.
+- `--json` exists on `sync`, `status`, `init`, and `update`. `diff` and
+  `render` have none. Skills run `esc status --json` before `diff` or
+  `render`, and stop on a later failure that `status` did not explain. An
+  ordinary `diff` with changes keeps exit 1.
+- `init --json` never prompts and never writes the placement marker.
+  `update --json` skips the update check.
+- `detail` never reaches the publisher. No error path publishes.
+- Exit changes in this phase, and no others:
+  - `esc status` exits 4, kind `containment`, on an invalid lockfile `Files`
+    entry. It was an orphan finding, exit 0 or 1.
+  - Any command exits 4, kind `containment`, on a lockfile that is itself a
+    symlink. It read through the link before.
+  - `esc status` exits 4, kind `containment`, on a `.escapement` directory
+    that is a symlink. It exited 0 before.
+  - `esc init` exits 4, kind `containment`, on a `.escapement` that is a
+    symlink or not a directory. It reported that `config.json` exists.
+
 ### 4. Built-in pack
 
 `esc` embeds the adopter skills as a built-in pack named `esc`.
@@ -500,3 +533,25 @@ The phase 2 build and its reviews changed section 2 as follows. The plan
   line indented less than its first item.
 - A8. Rendered `paths:` entries are double-quoted, two-space indented list
   items.
+
+## Review changes (2026-11-27, phase 3 build)
+
+The phase 3 build and its reviews changed section 3 as follows. The plan
+(`docs/superpowers/plans/2026-11-27-json-errors.md`) holds the reasons.
+
+- B1. The error object has `kind`, `exit`, `detail`, plus optional `file` and
+  `pack`.
+- B2. Kind precedence: signature, lock-mismatch, containment, old-format,
+  constraint, usage, config, manifest, fetch, internal.
+- B3. `esc.ErrContainment` is an exit-neutral marker. `ELOOP` and `ENOTDIR`
+  are containment.
+- B4. The four exit-4 usage paths are kind `usage`, exit 4.
+- B5. In `--json` mode the error goes to stdout only.
+- B6. `--json` exists on `sync`, `status`, `init`, and `update`. Skills run
+  `status --json` before `diff` or `render`.
+- B7. `init --json` never prompts. `update --json` skips the update check.
+- B8. `detail` never reaches the publisher.
+- B9. `status` exits 4, kind `containment`, on an invalid `Files` entry and on
+  a symlinked lockfile.
+- B10. Two more exit changes: `status` on a symlinked `.escapement` (0 to 4)
+  and `init` on a symlinked or non-directory `.escapement` (4, containment).

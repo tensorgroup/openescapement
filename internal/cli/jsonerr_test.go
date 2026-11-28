@@ -210,6 +210,15 @@ func TestJSONErrorObject(t *testing.T) {
 			})
 			return root
 		}, args: []string{"update", "--ref", "v2", "--json"}, kind: "usage", exit: 4},
+		{name: "update signature", setup: func(t *testing.T) string {
+			repo := newPackRepo(t, "1.0.0")
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{
+				".escapement/config.json": testConfig(t, config.Config{Packs: []config.PackRef{{Source: "file://" + repo + "//org", Ref: "v1.0.0"}}}),
+			})
+			t.Setenv("ESC_CACHE_DIR", t.TempDir())
+			return root
+		}, args: []string{"update", "--ref", "v1.0.0", "--json"}, kind: "signature", exit: 3},
 		{name: "update missing ref", setup: setupGovernedRepo, args: []string{"update", "--ref", "v9.9.9", "--json"}, kind: "fetch", exit: 4},
 		{name: "update to old pack", setup: func(t *testing.T) string {
 			repo := oldManifestRepo(t)

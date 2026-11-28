@@ -282,10 +282,7 @@ func writeJSONValue(w io.Writer, v any) error {
 // writeErrorObject writes o with two-space indent, no HTML escaping, and one
 // final newline, like the status report.
 func writeErrorObject(w io.Writer, o errorObject) error {
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(o); err != nil {
+	if err := writeJSONValue(w, o); err != nil {
 		return fmt.Errorf("writing error object: %w", err)
 	}
 	return nil

@@ -197,12 +197,6 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 		o.json = wantsJSON(args)
 		return o.usage(2, fmt.Sprintf("esc init takes no arguments (got %q); run it from the repository root, or use `cd`\n", fs.Arg(0)))
 	}
-	// Human text goes through hout: nowhere in JSON mode, where stdout holds
-	// only the result object.
-	hout := o.stdout
-	if o.json {
-		hout = io.Discard
-	}
 	// An old config.yaml stops init before it writes anything: scaffolding
 	// config.json beside it would leave two configs that disagree.
 	if err := config.CheckOld(root); err != nil {
@@ -252,18 +246,18 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 		return o.fail(writeInitResult(o.stdout, targets, detected))
 	}
 	if len(detected) == 0 {
-		fmt.Fprintf(hout, "Initialized %s\nAdd pack sources to the config, then run `esc sync`.\n", cfgPath)
+		fmt.Fprintf(o.stdout, "Initialized %s\nAdd pack sources to the config, then run `esc sync`.\n", cfgPath)
 		return 0
 	}
-	fmt.Fprintf(hout, "Initialized %s\n\n", cfgPath)
-	explainDetection(hout, detected)
+	fmt.Fprintf(o.stdout, "Initialized %s\n\n", cfgPath)
+	explainDetection(o.stdout, detected)
 	// Offer comes last: everything above it is config scaffolding that a
 	// user who declines every offer still ends up with, working. A failure
 	// here (as opposed to a routine dirty-file skip, which offerPlacement
 	// only prints) still leaves that scaffolding in place, but must not
 	// exit 0: a script relying on the exit code needs to be able to tell a
 	// placement write actually failed.
-	return o.fail(offerPlacement(ctx, root, hout, detected, *yes))
+	return o.fail(offerPlacement(ctx, root, o.stdout, detected, *yes))
 }
 
 // writeInitResult writes the init success object. targets is exactly what

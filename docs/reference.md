@@ -188,9 +188,16 @@ instead of human text. `esc init --json` never prompts and never writes the
 placement marker to a detected file: it behaves as a non-interactive run.
 `esc update --json` skips the update check.
 
+`esc init --json` prints:
+
 ```json
 {"schema": 1, "command": "init", "config": ".escapement/config.json",
  "targets": ["claude", "rules"], "detected": [{"target": "claude", "path": "CLAUDE.md"}]}
+```
+
+`esc update --json` prints:
+
+```json
 {"schema": 1, "command": "update", "source": "github.com/your-org/policy-packs//org",
  "from": "v1.0.0", "to": "v2.0.0"}
 ```

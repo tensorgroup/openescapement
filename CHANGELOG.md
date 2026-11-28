@@ -24,6 +24,12 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
   `esc serve` again.
 
 ### Added
+- An error object for agents. In `--json` mode, `sync`, `status`, `init`, and `update`
+  print one object to stdout when they fail: `{"error": {"kind", "exit", "detail"}}`,
+  with optional `file` and `pack` fields. The `kind` is one of ten fixed strings, such as
+  `containment`, `signature`, or `fetch`. A skill branches on `kind`, never on prose.
+  `init` and `update` get `--json` and print a small result object. Exit codes and human
+  output do not change, apart from the exit changes under Changed.
 - YAML to JSON. `pack.yaml`, `.escapement/config.yaml`, `sources.yaml`, and the
   guidance `models.yaml` are now `pack.json`, `config.json`, `sources.json`, and
   `models.json`. `schema` is `2` in `pack.json` and `config.json`; `sources.json` stays at
@@ -333,6 +339,15 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
   target; an older binary rejects the fragment as an unknown target (exit 1).
 
 ### Changed
+- Exit-code changes (phase 3, errors an agent can read), each exactly:
+  - `esc status` exits 4 on a lockfile `Files` entry that escapes its directory, resolves
+    to it, or runs through a symlink. It reported an orphan finding before.
+  - Any command that reads a lockfile that is itself a symlink exits 4. It read through
+    the link before.
+  - `esc status` exits 4 when `.escapement` is a symlink. It exited 0 before. `esc sync`
+    already refused this.
+  - `esc init` on a symlinked or non-directory `.escapement` exits 4 (containment). It
+    reported that `config.json` already exists.
 - Exit-code changes (phase 2, YAML to JSON), each exactly:
   - A `config.json` that exists and fails to decode or validate exits 2 (`ErrConfig`). A bad
     `config.yaml` exited 4. This includes an unknown name in `targets`, which exited 4

@@ -158,7 +158,7 @@ func TestJSONGuardCatchesViolations(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(files) < 9 {
-		t.Fatalf("found %d fixtures, want at least 8", len(files))
+		t.Fatalf("found %d fixtures, want at least 9", len(files))
 	}
 	for _, path := range files {
 		t.Run(filepath.Base(path), func(t *testing.T) {
