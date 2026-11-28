@@ -197,10 +197,12 @@ func yamlLines(body string) []yamlLine {
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
+		// The indent comes from raw before the comment strip shortens trimmed.
+		indent := len(raw) - len(trimmed)
 		if i := strings.Index(trimmed, " #"); i >= 0 {
 			trimmed = trimmed[:i]
 		}
-		out = append(out, yamlLine{len(raw) - len(trimmed), strings.TrimSpace(trimmed)})
+		out = append(out, yamlLine{indent, strings.TrimSpace(trimmed)})
 	}
 	return out
 }
@@ -383,6 +385,23 @@ func TestReleaseGateChecksCatchMutations(t *testing.T) {
 		if len(checkReleaseNeedsReproduce(body)) == 0 {
 			t.Errorf("%s: checkReleaseNeedsReproduce found no problem", name)
 		}
+	}
+	// Inline comments change no indent: the correct files with a comment on
+	// every checked line still pass, and a mutation behind a comment is
+	// still caught.
+	commented := mutate(t, mutate(t, gr, "  draft: true\n", "  draft: true # keep a draft\n"), "    skip_upload: true\n", "    skip_upload: true # never push\n")
+	if p := checkDraftUntilChecked(commented); len(p) != 0 {
+		t.Errorf("commented draft and skip_upload: unexpected problems %v", p)
+	}
+	if p := checkDraftUntilChecked(mutate(t, commented, "  draft: true # keep a draft\n", "  draft: false # keep a draft\n")); len(p) == 0 {
+		t.Error("commented draft false: checkDraftUntilChecked found no problem")
+	}
+	wfCommented := mutate(t, wf, "needs: [test, reproduce, reproduce-compare]", "needs: [test, reproduce, reproduce-compare] # the gate")
+	if p := checkReleaseNeedsReproduce(wfCommented); len(p) != 0 {
+		t.Errorf("commented needs: unexpected problems %v", p)
+	}
+	if p := checkReleaseNeedsReproduce(mutate(t, wfCommented, "needs: [test, reproduce, reproduce-compare] # the gate", "needs: [test, reproduce-compare] # the gate")); len(p) == 0 {
+		t.Error("commented no reproduce: checkReleaseNeedsReproduce found no problem")
 	}
 	block := mutate(t, wf, "needs: [test, reproduce, reproduce-compare]", "needs:\n      - test\n      - reproduce\n      - reproduce-compare")
 	if p := checkReleaseNeedsReproduce(block); len(p) != 0 {
