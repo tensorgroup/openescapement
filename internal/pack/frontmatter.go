@@ -599,18 +599,22 @@ func closingDouble(s string) int {
 	return -1
 }
 
-// skipIndicatorsAndProps skips spaces, tabs, block indicators (`- `, `? `,
-// `: `), and node properties (`&anchor`, `!tag`, `!!tag`, `!<uri>`), in any
-// order and any number, from p. It reports whether it passed a `?` indicator
-// or a tag, which the caller refuses.
+// skipIndicatorsAndProps skips spaces, tabs, block indicators (`- `, `: `),
+// any `?` (followed by a space or not), and node properties (`&anchor`,
+// `!tag`, `!!tag`, `!<uri>`), in any order and any number, from p. It
+// reports whether it passed a `?` or a tag, which the caller refuses.
 func skipIndicatorsAndProps(line string, p int) (q int, explicit, tagged bool) {
 	for p < len(line) {
 		c := line[p]
 		switch {
 		case c == ' ' || c == '\t':
 			p++
-		case (c == '-' || c == '?' || c == ':') && (p+1 == len(line) || line[p+1] == ' ' || line[p+1] == '\t'):
-			explicit = explicit || c == '?'
+		case c == '?':
+			// In a flow collection `?` is the key indicator whatever follows
+			// it (`{?"t\x61rgets": x}`), so any `?` at a key position counts.
+			explicit = true
+			p++
+		case (c == '-' || c == ':') && (p+1 == len(line) || line[p+1] == ' ' || line[p+1] == '\t'):
 			p++
 		case c == '!' && strings.HasPrefix(line[p:], "!<"):
 			tagged = true

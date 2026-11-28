@@ -153,6 +153,17 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "multi-line flow key with no value", in: fm("{\n\"targets\"\n}\n")},
 	{name: "flow sequence pair key", in: fm("[\"paths\" , x]\n")},
 	{name: "escaped flow key with no value", in: fm("{\"t\\x61rgets\"}\n")},
+	// Refused: final review. A `?` in a flow collection is the key indicator
+	// whatever follows it.
+	{name: "flow explicit key no space escaped", in: fm("{?\"t\\x61rgets\": [claude]}\n")},
+	{name: "flow explicit key no space double", in: fm("{?\"targets\": [claude]}\n")},
+	{name: "flow explicit key no space single", in: fm("{?'targets': [claude]}\n")},
+	{name: "flow explicit key no space plain", in: fm("{?targets: [claude]}\n")},
+	{name: "flow explicit key no space bracket", in: fm("{?[a]: [claude]}\n")},
+	{name: "flow explicit key no space brace", in: fm("{?{a: 1}: [claude]}\n")},
+	{name: "flow explicit key after pair no space", in: fm("{a: 1,?\"t\\x61rgets\": [claude]}\n")},
+	{name: "flow explicit key in sequence no space", in: fm("x: [?\"t\\x61rgets\": [claude]]\n")},
+	{name: "flow explicit key after anchor no space", in: fm("{&a ?\"t\\x61rgets\": [claude]}\n")},
 	{name: "fence with trailing space", in: "--- \ntargets: [c]\n---\nb\n"},
 	{name: "fence with trailing tab", in: "---\t\ntargets: [c]\n---\nb\n"},
 	{name: "blank line before fence", in: "\n---\ntargets: [c]\n---\nb\n"},
