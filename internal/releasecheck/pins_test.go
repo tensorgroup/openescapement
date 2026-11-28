@@ -389,3 +389,54 @@ func TestReleaseGateChecksCatchMutations(t *testing.T) {
 		t.Errorf("block-list needs: unexpected problems %v", p)
 	}
 }
+
+// requiredModules returns the module paths named by require directives in
+// go.mod text, in single-line and block form. Comments are ignored.
+func requiredModules(mod string) []string {
+	var out []string
+	inBlock := false
+	for _, line := range strings.Split(mod, "\n") {
+		line = strings.TrimSpace(line)
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = strings.TrimSpace(line[:i])
+		}
+		switch {
+		case inBlock && line == ")":
+			inBlock = false
+		case inBlock:
+			if f := strings.Fields(line); len(f) > 0 {
+				out = append(out, f[0])
+			}
+		case strings.HasPrefix(line, "require ("):
+			inBlock = true
+		case strings.HasPrefix(line, "require "):
+			if f := strings.Fields(line); len(f) > 1 {
+				out = append(out, f[1])
+			}
+		}
+	}
+	return out
+}
+
+// TestGoModRequiresOnlyGoldmark guards the dependency policy in AGENTS.md:
+// the only module the product requires is goldmark (portal display). A new
+// dependency needs a deliberate edit here, with the justification AGENTS.md asks for.
+func TestGoModRequiresOnlyGoldmark(t *testing.T) {
+	mod, ok := readRoot(t, "go.mod")
+	if !ok {
+		t.Fatal("go.mod missing")
+	}
+	got := requiredModules(mod)
+	if len(got) != 1 || got[0] != "github.com/yuin/goldmark" {
+		t.Errorf("go.mod requires %v, want only github.com/yuin/goldmark", got)
+	}
+	sum, ok := readRoot(t, "go.sum")
+	if !ok {
+		t.Fatal("go.sum missing")
+	}
+	for _, line := range strings.Split(sum, "\n") {
+		if strings.HasPrefix(line, "gopkg.in/yaml.v3") {
+			t.Errorf("go.sum still lists yaml.v3: %q", line)
+		}
+	}
+}
