@@ -101,8 +101,8 @@ func TestLoadSourcesInvalidNameIsPlainError(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := LoadSources(dir)
-	if err == nil || errors.Is(err, esc.ErrManifest) {
-		t.Fatalf("want a plain error, got %v", err)
+	if err == nil || errors.Is(err, esc.ErrManifest) || !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("want a containment refusal, got %v", err)
 	}
 }
 

@@ -196,3 +196,24 @@ func TestJSONHelpIsUsageObject(t *testing.T) {
 		}
 	}
 }
+
+// TestInitJSONSymlinkNoticeQuiet: in --json mode the scaffold symlink notice
+// does not go to stderr; stderr stays empty.
+func TestInitJSONSymlinkNoticeQuiet(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".escapement"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(t.TempDir(), "signers"), filepath.Join(root, ".escapement", "allowed_signers")); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+	stdout, stderr, code := runSplit(t, root, "init", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	decodeOnlyObject(t, stdout)
+	if stderr != "" {
+		t.Errorf("stderr is not empty in --json mode:\n%s", stderr)
+	}
+}

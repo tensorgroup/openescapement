@@ -236,7 +236,9 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 			if err := esc.CreateNew(p, []byte(f.body), 0o644); err != nil {
 				return o.fail(err)
 			}
-		case err == nil && fi.Mode()&os.ModeSymlink != 0:
+		case err == nil && fi.Mode()&os.ModeSymlink != 0 && !o.json:
+			// --json keeps stderr empty on success; the notice is human
+			// output only.
 			fmt.Fprintf(stderr, "esc: notice: %s is a symlink; left as is, nothing written through it\n", filepath.Join(config.Dir, f.name))
 		}
 	}

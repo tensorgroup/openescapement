@@ -80,7 +80,7 @@ func LoadSources(dir string) (*Sources, error) {
 	// content error: a plain error (exit 4), never esc.ErrConstraint.
 	for _, sk := range s.Skills {
 		if !ValidName.MatchString(sk.Name) {
-			return nil, fmt.Errorf("%s: skill name %q must match %s (it becomes a filesystem path component)", SourcesFile, sk.Name, ValidName)
+			return nil, esc.Containmentf("%s: skill name %q must match %s (it becomes a filesystem path component)", SourcesFile, sk.Name, ValidName)
 		}
 		// Subdir is joined under a checkout by update-skill: the same lexical
 		// rule as a config source's //subdir applies.

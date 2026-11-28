@@ -92,7 +92,8 @@ func decodeMCPNumbers(file []byte) (map[string]any, error) {
 // every synced lockfile byte-identical (TestOwnedMCPHashUnchanged).
 func OwnedMCPHash(merged []byte, owned []string) (string, error) {
 	doc := map[string]any{}
-	if len(merged) > 0 {
+	// A whitespace-only file is empty, as MergeMCP reads it.
+	if len(bytes.TrimSpace(merged)) > 0 {
 		var err error
 		if doc, err = decodeMCPNumbers(merged); err != nil {
 			return "", err

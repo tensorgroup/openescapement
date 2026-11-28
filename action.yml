@@ -32,6 +32,8 @@ runs:
               echo "::warning::escapement-check installs the latest release because the action ref ($ACTION_REF) is not a version tag. Set 'with: version: vX.Y.Z' for a repeatable install."
               v=latest ;;
           esac
+        elif [ "$v" = latest ]; then
+          echo "::warning::escapement-check installs the latest release because the version input is latest. Set 'with: version: vX.Y.Z' for a repeatable install."
         fi
         # install.sh treats an empty ESC_VERSION as "resolve the latest tag".
         [ "$v" = latest ] && v=""

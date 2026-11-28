@@ -159,3 +159,16 @@ func TestMCPReadersRefuseTrailingData(t *testing.T) {
 		t.Error("UnownedMCPServers accepted trailing data")
 	}
 }
+
+// TestOwnedMCPHashWhitespaceIsEmpty: a whitespace-only .mcp.json hashes as
+// an absent one, as MergeMCP treats it.
+func TestOwnedMCPHashWhitespaceIsEmpty(t *testing.T) {
+	empty, err := OwnedMCPHash(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := OwnedMCPHash([]byte(" \n"), nil)
+	if err != nil || ws != empty {
+		t.Fatalf("OwnedMCPHash(\" \\n\") = %q, %v; want %q", ws, err, empty)
+	}
+}
