@@ -81,16 +81,18 @@ func refuseSymlinks(root, rel string) error {
 // guards, and the first pass exists because reads (hashing) happen before
 // the removal loop is reached at all.
 func dirEntryTarget(dir, artPath, f string) (string, error) {
-	// A noncanonical entry ("./a", "a//b", "sub/../a", "/a", "../a") is
-	// refused before any check or use, so validation and use always see
+	// containedPath is lexical (it touches nothing on disk), so an entry
+	// that escapes keeps its "escapes the repository root" text.
+	target, err := containedPath(dir, f)
+	if err != nil {
+		return "", fmt.Errorf("lockfile entry %q for %s: %w", f, artPath, err)
+	}
+	// A noncanonical entry ("./a", "a//b", "sub/../a", "/a") is refused
+	// before refuseSymlinks or any use, so validation and use always see
 	// the same path: refuseSymlinks walks the raw components, while the
 	// filesystem resolves the cleaned path.
 	if !canonicalEntry(f) {
 		return "", esc.Containmentf("lockfile entry %q for %s is not a canonical relative path; refusing it", f, artPath)
-	}
-	target, err := containedPath(dir, f)
-	if err != nil {
-		return "", fmt.Errorf("lockfile entry %q for %s: %w", f, artPath, err)
 	}
 	if target == dir {
 		return "", esc.Containmentf("lockfile entry %q for %s resolves to the skill directory itself; refusing to remove it", f, artPath)
