@@ -30,6 +30,8 @@ func (r diskReader) stat(rel string) (fs.FileInfo, error) {
 // path.Clean fails inside the fs package, so no path escapes the FS root.
 type fsReader struct{ fsys fs.FS }
 
+// path.Clean need not catch a backslash name: safeRel (pack.go) already
+// refuses manifest paths that escape, and a backslash is an ordinary byte here.
 func (r fsReader) readFile(rel string) ([]byte, error) {
 	return fs.ReadFile(r.fsys, path.Clean(filepath.ToSlash(rel)))
 }

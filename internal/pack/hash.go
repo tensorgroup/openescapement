@@ -47,9 +47,17 @@ func DirFiles(dir string) ([]string, error) {
 // ("." is the root). It applies the same rules as DirFiles through the same
 // walk body, so a disk skill directory and an embedded one can never be
 // filtered differently.
+//
+// fs.WalkDir follows a symlinked walk root where filepath.WalkDir refuses it,
+// so the root is checked first with fs.Lstat, which sees a symlink on any
+// file system that implements fs.ReadLinkFS (os.DirFS does). A file system
+// without it, such as embed.FS, has no symlinks to see.
 func DirFilesFS(fsys fs.FS, dir string) ([]string, error) {
 	if !fs.ValidPath(dir) {
 		return nil, fmt.Errorf("%w: invalid directory %q in a pack file system", esc.ErrManifest, dir)
+	}
+	if info, err := fs.Lstat(fsys, dir); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		return nil, esc.Containmentf("symlink %s: symlinks are not allowed in packs", dir)
 	}
 	return collectFiles(dir,
 		func(fn fs.WalkDirFunc) error { return fs.WalkDir(fsys, dir, fn) },

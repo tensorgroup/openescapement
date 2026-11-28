@@ -168,3 +168,70 @@ func TestLoadFSMissingManifestNamesLabel(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// TestDiskAndFSWalkAgree is the guard that the disk walk and the fs.FS walk
+// cannot disagree: one real tree with a .git directory, a nested .GIT regular
+// file and a nested subdirectory.
+func TestDiskAndFSWalkAgree(t *testing.T) {
+	dir := t.TempDir()
+	for rel, body := range map[string]string{
+		"SKILL.md":        "# s\n",
+		".git/HEAD":       "ref\n",
+		"sub/a.md":        "a\n",
+		"sub/deep/b.md":   "b\n",
+		"sub/.GIT":        "gitdir: x\n",
+		"sub/deep/.git/c": "c\n",
+	} {
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	df, err := DirFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ff, err := DirFilesFS(os.DirFS(dir), ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"SKILL.md", "sub/a.md", "sub/deep/b.md"}
+	if !reflect.DeepEqual(df, want) || !reflect.DeepEqual(ff, want) {
+		t.Fatalf("DirFiles = %v, DirFilesFS = %v, want %v", df, ff, want)
+	}
+	dh, err := DirHash(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fh, err := DirHashFS(os.DirFS(dir), ".")
+	if err != nil || dh != fh {
+		t.Fatalf("DirHash = %q, DirHashFS = %q, %v", dh, fh, err)
+	}
+}
+
+func TestDirFilesFSRefusesSymlinkedRoot(t *testing.T) {
+	parent := t.TempDir()
+	real := filepath.Join(parent, "real")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "SKILL.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(parent, "link")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	if _, err := DirFiles(filepath.Join(parent, "link")); !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("disk walk: want containment, got %v", err)
+	}
+	_, err := DirFilesFS(os.DirFS(parent), "link")
+	if !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("fs walk: want containment, got %v", err)
+	}
+	if _, err := DirHashFS(os.DirFS(parent), "link"); !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("DirHashFS: want containment, got %v", err)
+	}
+}
