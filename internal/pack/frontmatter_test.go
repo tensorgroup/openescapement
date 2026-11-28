@@ -50,6 +50,8 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "brackets in a quoted scalar", in: fm("title: \"a [b {c\"\nnote: 'x ['\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
 	{name: "bracket after a comment", in: fm("title: x # see [\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
 	{name: "paths item extra spaces", in: fm("paths:\n  -  src/**\n  -   \"cmd/*.go\"\n"), ok: true, paths: []string{"src/**", "cmd/*.go"}},
+	{name: "anchor on the first key", in: fm("&a title: x\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
+	{name: "paths not a number", in: fm("paths:\n- 0Xg\n- 0X\n"), ok: true, paths: []string{"0Xg", "0X"}},
 	{name: "escaped quotes in path", in: fm("paths:\n  - \"a\\\"q\"\n  - \"b\\\\s\"\n"), ok: true, paths: []string{`a"q`, `b\s`}},
 
 	// Refused: targets forms.
@@ -115,6 +117,10 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "paths mapping", in: fm("paths:\n  a: b\n"), errHas: hintPaths},
 	{name: "paths int", in: fm("paths:\n  - 123\n"), errHas: hintPaths},
 	{name: "paths float", in: fm("paths:\n  - 1.5\n"), errHas: hintPaths},
+	{name: "paths upper hex", in: fm("paths:\n- 0XA\n"), errHas: hintPaths},
+	{name: "paths upper octal", in: fm("paths:\n- 0O7\n"), errHas: hintPaths},
+	{name: "paths upper binary", in: fm("paths: [-0B1]\n"), errHas: hintPaths},
+	{name: "paths signed upper hex", in: fm("paths:\n- +0XA\n"), errHas: hintPaths},
 	{name: "paths bool", in: fm("paths:\n  - true\n"), errHas: hintPaths},
 	{name: "paths yes", in: fm("paths:\n  - Yes\n"), errHas: hintPaths},
 	{name: "paths null entry", in: fm("paths:\n  - null\n"), errHas: hintPaths},
@@ -193,6 +199,16 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "indented first mapping", in: fm("  x: 1\n  y: 2\ntargets: [a]\n"), errHas: "column 0"},
 	{name: "indented first after comment", in: fm("# c\n\n  x: 1\npaths: [\"a\"]\n"), errHas: "column 0"},
 	{name: "tab-indented first key", in: fm("\tx: 1\ntargets: [a]\n"), errHas: "column 0"},
+	// Refused: a root node that yaml.v3 reads alone. After a root flow
+	// collection, or a first line of bare node properties, it drops the
+	// later lines with no error.
+	{name: "root flow mapping", in: fm("{a: 1}\ntargets: [claude]\n"), errHas: "first line"},
+	{name: "root flow mapping plain colon", in: fm("{a:\"x\" }\ntargets: [claude]\n"), errHas: "first line"},
+	{name: "root flow sequence", in: fm("[a]\ntargets: [claude]\n"), errHas: "first line"},
+	{name: "root flow after anchor", in: fm("&a {a: 1}\ntargets: [claude]\n"), errHas: "first line"},
+	{name: "properties alone on the first line", in: fm("&a &b\npaths: [x]\n"), errHas: "first line"},
+	{name: "tag alone on the first line", in: fm("!!map\ntargets: [claude]\n")},
+	{name: "anchor alone then comment", in: fm("&a # c\ntargets: [claude]\n"), errHas: "first line"},
 	{name: "fence with trailing space", in: "--- \ntargets: [c]\n---\nb\n"},
 	{name: "fence with trailing tab", in: "---\t\ntargets: [c]\n---\nb\n"},
 	{name: "blank line before fence", in: "\n---\ntargets: [c]\n---\nb\n"},

@@ -248,6 +248,15 @@ func readMeta(fm string) (RuleMeta, error) {
 			if wasFirst && (line[0] == ' ' || line[0] == '\t') {
 				return RuleMeta{}, fmt.Errorf("frontmatter line %d: the first key in frontmatter must start at column 0", n)
 			}
+			// It also reads a root flow collection (`{a: 1}`), or bare node
+			// properties on the first line (`&a &b`), as the whole
+			// document, and drops the later lines with no error.
+			if wasFirst {
+				q, _, _ := skipIndicatorsAndProps(line, 0)
+				if r := line[q:]; r == "" || r[0] == '#' || r[0] == '[' || r[0] == '{' {
+					return RuleMeta{}, fmt.Errorf("frontmatter line %d: the first line must be a `key: value` line, not a flow collection or node properties alone", n)
+				}
+			}
 		}
 	}
 	return meta, nil
@@ -441,7 +450,7 @@ func scanQuoted(s string) (string, int, error) {
 }
 
 var (
-	yamlNumber    = regexp.MustCompile(`^[-+]?(\.[0-9]+|[0-9][0-9_]*(\.[0-9_]*)?)([eE][-+]?[0-9]+)?$|^[-+]?0x[0-9a-fA-F_]+$|^[-+]?0o[0-7_]+$|^[-+]?0b[01_]+$|^[-+]?\.(inf|Inf|INF)$|^\.(nan|NaN|NAN)$`)
+	yamlNumber    = regexp.MustCompile(`^[-+]?(\.[0-9]+|[0-9][0-9_]*(\.[0-9_]*)?)([eE][-+]?[0-9]+)?$|^[-+]?0[xX][0-9a-fA-F_]+$|^[-+]?0[oO][0-7_]+$|^[-+]?0[bB][01_]+$|^[-+]?\.(inf|Inf|INF)$|^\.(nan|NaN|NAN)$`)
 	yamlTimestamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}`)
 )
 
