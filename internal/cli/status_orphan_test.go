@@ -303,4 +303,26 @@ func TestStatusHostileFilesEntryNeverPublishes(t *testing.T) {
 	if len(after) != 0 {
 		t.Errorf("outbox holds queued entries: %q", after)
 	}
+
+	// The same entry under --json: the error object, and still no publish.
+	hits.Store(0)
+	stdout, stderr, code = runSplit(t, root, "status", "--json")
+	if code != 4 {
+		t.Fatalf("--json exit %d, want 4\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	var obj struct {
+		Error struct {
+			Kind string `json:"kind"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &obj); err != nil || obj.Error.Kind != "containment" {
+		t.Errorf("--json stdout = %q (decode: %v), want kind containment", stdout, err)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("--json: server got %d requests, want 0", n)
+	}
+	after2, aerr2 := os.ReadFile(outbox)
+	if os.IsNotExist(aerr) != os.IsNotExist(aerr2) || string(after) != string(after2) {
+		t.Errorf("outbox changed by a failed status --json: %q (%v)", after2, aerr2)
+	}
 }

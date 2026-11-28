@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/tensorgroup/openescapement/internal/engine"
@@ -151,6 +153,121 @@ func newErrorObject(err error) errorObject {
 // (an unknown command, a flag parse failure).
 func usageObject(exit int, detail string) errorObject {
 	return errorObject{Error: errorBody{Kind: KindUsage, Exit: exit, Detail: detail}}
+}
+
+// exitFindings is the only non-zero exit a --json command may return
+// without the error object. Only cmdStatus uses it: drift with --check, or
+// a constraint finding. The report on stdout explains the exit.
+const exitFindings = 1
+
+// wantsJSON scans args up to "--" for -json, --json, -json=V, and
+// --json=V. The last valid one wins. A command uses it before fs.Parse to
+// pick the flag output, and after a failed parse to pick the mode. After a
+// good parse the parsed flag decides, so a value the flag package consumed
+// (update --source --json) is not JSON mode.
+func wantsJSON(args []string) bool {
+	on := false
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		name := strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
+		if name == a {
+			continue
+		}
+		if name == "json" {
+			on = true
+			continue
+		}
+		if v, ok := strings.CutPrefix(name, "json="); ok {
+			if b, err := strconv.ParseBool(v); err == nil {
+				on = b
+			}
+		}
+	}
+	return on
+}
+
+// flagOutput is where a command's flag set prints its own errors and help:
+// nowhere in JSON mode, so stdout holds only the error object and stderr
+// holds no flag text.
+func flagOutput(args []string, human io.Writer) io.Writer {
+	if wantsJSON(args) {
+		return io.Discard
+	}
+	return human
+}
+
+// cmdOut is the output of one command that has --json. Its stdout records
+// whether any byte reached the real stdout, so fail never writes a second
+// object after a report has started.
+type cmdOut struct {
+	json   bool
+	stdout io.Writer
+	stderr io.Writer
+	wrote  bool
+}
+
+// newCmdOut starts in human mode.
+func newCmdOut(stdout, stderr io.Writer) *cmdOut {
+	o := &cmdOut{stderr: stderr}
+	o.stdout = &wroteWriter{o: o, w: stdout}
+	return o
+}
+
+type wroteWriter struct {
+	o *cmdOut
+	w io.Writer
+}
+
+func (w *wroteWriter) Write(p []byte) (int, error) {
+	n, err := w.w.Write(p)
+	if n > 0 {
+		w.o.wrote = true
+	}
+	return n, err
+}
+
+// setJSON fixes the mode after fs.Parse: the parsed flag after a good
+// parse, wantsJSON(args) after a failed one.
+func (o *cmdOut) setJSON(parsedOK bool, asJSON bool, args []string) {
+	if parsedOK {
+		o.json = asJSON
+		return
+	}
+	o.json = wantsJSON(args)
+}
+
+// fail ends the command with err. nil is exit 0 and no output. Human mode
+// prints "esc: <err>" to stderr. JSON mode writes the error object to
+// stdout, unless stdout already holds bytes: then it prints the human line
+// instead of a second object. The exit is exitFor(err) either way.
+func (o *cmdOut) fail(err error) int {
+	if err == nil {
+		return 0
+	}
+	if !o.json || o.wrote {
+		return exitCode(err, o.stderr)
+	}
+	if werr := writeErrorObject(o.stdout, newErrorObject(err)); werr != nil {
+		return exitCode(err, o.stderr)
+	}
+	return exitFor(err)
+}
+
+// usage ends the command with a usage failure that has no error value.
+// Human mode writes human to stderr unchanged (empty after a flag failure,
+// because the flag package already printed). JSON mode writes a usage
+// object whose detail is human without surrounding space.
+func (o *cmdOut) usage(exit int, human string) int {
+	if !o.json {
+		fmt.Fprint(o.stderr, human)
+		return exit
+	}
+	if err := writeErrorObject(o.stdout, usageObject(exit, strings.TrimSpace(human))); err != nil {
+		fmt.Fprintf(o.stderr, "esc: %s\n", strings.TrimSpace(human))
+	}
+	return exit
 }
 
 // writeErrorObject writes o with two-space indent, no HTML escaping, and one

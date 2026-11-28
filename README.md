@@ -361,6 +361,8 @@ stateDiagram-v2
 
 More detail: [local amendments](docs/reference.md#local-amendments) and
 [`--json` output for scripts](docs/reference.md#json-output---json).
+With `--json`, a command that fails prints one error object with a stable
+`kind` ([errors](docs/reference.md#errors)).
 
 ## How it works
 

@@ -181,6 +181,63 @@ onward, never what your own machine shows you.
 See `docs/superpowers/specs/2026-08-05-local-amendment-model-design.md` §5
 for the full field-level rationale.
 
+### Errors
+
+A failing `esc sync --json` or `esc status --json` prints one error object
+to stdout instead of a report. stderr gets no `esc: ` line.
+
+```json
+{
+  "error": {
+    "kind": "old-format",
+    "exit": 4,
+    "detail": "...",
+    "file": "pack.yaml",
+    "pack": {"source": "github.com/your-org/policy-packs//org", "ref": "v1.0.0"}
+  }
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | string | The class of the failure. One of the ten kinds below. |
+| `exit` | int | The process exit code. |
+| `detail` | string | The error text for a human. |
+| `file` | string | Optional. The base name of the esc file the error is about. Only an old-format file and a lockfile that does not decode set it. |
+| `pack` | object | Optional. `source` and `ref` of the pinned pack whose manifest is in the old format. A local pack has no ref, so it gets no `pack` field. |
+
+| Kind | Comes from | Exit |
+|---|---|---|
+| `usage` | `esc.ErrUsage`; a flag parse failure; a positional argument to `init`; an unknown command with `--json`; `update` without `--ref`, an `update` flag error, `update` source selection, and `init` over an existing `config.json` | 2, or 4 for the `update` and `init` paths |
+| `config` | `esc.ErrConfig` (includes `esc.ErrServerData`) | 2 |
+| `manifest` | `esc.ErrManifest` | 4 |
+| `constraint` | `esc.ErrConstraint` | 1 |
+| `signature` | `esc.ErrSignature` | 3 |
+| `lock-mismatch` | `esc.ErrLockMismatch` | 3 |
+| `containment` | `esc.ErrContainment` (`esc.Containmentf`); `syscall.ELOOP`; `syscall.ENOTDIR` | 4 |
+| `fetch` | `esc.ErrFetch` | 4 |
+| `old-format` | `esc.ErrOldFormat`, whatever the file sentinel | 2 or 4 |
+| `internal` | any other error | 4 |
+
+When an error matches more than one kind, the first kind in this order
+applies: `signature`, `lock-mismatch`, `containment`, `old-format`,
+`constraint`, `usage`, `config`, `manifest`, `fetch`, `internal`.
+
+- Branch on `kind`. Never branch on `detail`. Its text can change.
+- `exit` is the process exit code.
+- `detail` is the text that human mode prints after `esc: `. The one
+  exception is an unknown command: human mode also prints the usage text.
+- `detail` stays on your machine. esc publishes nothing when a command
+  fails.
+
+`esc status --json` with drift (and `--check`) or with a constraint finding
+is not a failure. It still prints the report, not an error object, and
+exits 1.
+
+A symlinked lockfile, or a lockfile `Files` entry that escapes its
+directory or is a symlink, makes `esc status` fail with exit 4, kind
+`containment`.
+
 
 ## The GitHub Action
 

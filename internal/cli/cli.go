@@ -56,6 +56,22 @@ Usage:
 Exit codes: 0 ok · 1 drift/constraint findings · 2 usage · 3 integrity/signature · 4 error
 `
 
+// getwd is os.Getwd, a seam so a test can make it fail.
+var getwd = os.Getwd
+
+// Main is the process entry: it finds the working directory and runs esc
+// there. A getwd failure is exit 4, as the error object when args ask for
+// --json and as the "esc: " line otherwise.
+func Main(args []string, stdout, stderr io.Writer) int {
+	root, err := getwd()
+	if err != nil {
+		o := newCmdOut(stdout, stderr)
+		o.json = wantsJSON(args)
+		return o.fail(err)
+	}
+	return Run(root, args, stdout, stderr)
+}
+
 // Run executes esc in the repo rooted at root. Returns the process exit code.
 func Run(root string, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -92,6 +108,11 @@ func Run(root string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	default:
+		if wantsJSON(args) {
+			if err := writeErrorObject(stdout, usageObject(2, fmt.Sprintf("unknown command %q", args[0]))); err == nil {
+				return 2
+			}
+		}
 		fmt.Fprintf(stderr, "esc: unknown command %q\n\n%s", args[0], usage)
 		return 2
 	}
@@ -362,21 +383,37 @@ func bumpedConfig(root string, statuses []updatecheck.PackStatus) (cfg *config.C
 // cmdSync parses sync's own flags and returns the process exit code
 // directly, matching cmdStatus/cmdDiff: a flag-parse failure is a usage
 // error (exit 2), not routed through exitCode's default (exit 4).
+//
+// Every failure goes through o (cmdOut), so --json gets the error object;
+// TestJSONCommandsFailThroughCmdOut enforces it.
 func cmdSync(ctx context.Context, root string, args []string, stdout, stderr io.Writer) int {
+	o := newCmdOut(stdout, stderr)
 	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs.SetOutput(flagOutput(args, stderr))
 	force := fs.Bool("force", false, "overwrite hand-edited managed regions instead of skipping them")
 	asJSON := fs.Bool("json", false, "print a machine-readable JSON report instead of human-readable output")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	err := fs.Parse(args)
+	o.setJSON(err == nil, *asJSON, args)
+	if err != nil {
+		return o.usage(2, flagDetail(o, err))
 	}
 	if err := config.CheckOld(root); err != nil {
-		return exitCode(err, stderr)
+		return o.fail(err)
 	}
-	if *asJSON {
-		return exitCode(syncJSON(ctx, root, *force, stdout, stderr), stderr)
+	if o.json {
+		return o.fail(syncJSON(ctx, root, *force, o.stdout, stderr))
 	}
-	return exitCode(syncOnce(ctx, root, *force, stdout, stderr), stderr)
+	return o.fail(syncOnce(ctx, root, *force, o.stdout, stderr))
+}
+
+// flagDetail is the usage detail for a flag parse failure: empty in human
+// mode, because the flag package already printed, and the flag error text
+// in JSON mode.
+func flagDetail(o *cmdOut, err error) string {
+	if o.json {
+		return err.Error()
+	}
+	return ""
 }
 
 // syncJSON runs the same fetch/verify/write pipeline as syncOnce but skips
@@ -594,20 +631,25 @@ func skipHint(s engine.Skipped) string {
 	}
 }
 
+// cmdStatus fails through o (cmdOut) like cmdSync. Its one other non-zero
+// exit is exitFindings, after the report is written.
 func cmdStatus(ctx context.Context, root string, args []string, stdout, stderr io.Writer) int {
+	o := newCmdOut(stdout, stderr)
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs.SetOutput(flagOutput(args, stderr))
 	check := fs.Bool("check", false, "exit non-zero when any artifact is not in sync")
 	asJSON := fs.Bool("json", false, "print a machine-readable JSON report instead of human-readable output")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	perr := fs.Parse(args)
+	o.setJSON(perr == nil, *asJSON, args)
+	if perr != nil {
+		return o.usage(2, flagDetail(o, perr))
 	}
 	// The interactive update-check prompt writes progress to stderr and can
 	// read from stdin; --json's contract is a clean, non-interactive
 	// machine-readable document, so it must never trigger that prompt.
 	var st *engine.StatusResult
 	var err error
-	if *asJSON {
+	if o.json {
 		if err = config.CheckOld(root); err == nil {
 			st, err = engine.Status(ctx, root)
 		}
@@ -618,7 +660,7 @@ func cmdStatus(ctx context.Context, root string, args []string, stdout, stderr i
 		}
 	}
 	if err != nil {
-		return exitCode(err, stderr)
+		return o.fail(err)
 	}
 	hasViolation := false
 	for _, f := range st.Findings {
@@ -626,10 +668,10 @@ func cmdStatus(ctx context.Context, root string, args []string, stdout, stderr i
 			hasViolation = true
 		}
 	}
-	if *asJSON {
-		rep, coll, err := writeJSONReport(ctx, root, stdout, st, nil)
+	if o.json {
+		rep, coll, err := writeJSONReport(ctx, root, o.stdout, st, nil)
 		if err != nil {
-			return exitCode(err, stderr)
+			return o.fail(err)
 		}
 		// After all stdout output: see syncJSON's identical placement note.
 		publisher.Publish(ctx, root, rep, packsOf(st), coll, stderr, time.Now())
@@ -637,7 +679,7 @@ func cmdStatus(ctx context.Context, root string, args []string, stdout, stderr i
 		// st.Plan is never nil after a successful engine.Status in production,
 		// but guard it anyway rather than assume every caller (or future test)
 		// passes a fully-populated StatusResult (see writeJSONReport's identical
-		// guard). Resolved here, not before the *asJSON branch above, because
+		// guard). Resolved here, not before the JSON branch above, because
 		// only this human-output path consumes coll; writeJSONReport resolves
 		// its own independently, and the JSON path must not pay for a second
 		// resolution it never uses.
@@ -645,7 +687,7 @@ func cmdStatus(ctx context.Context, root string, args []string, stdout, stderr i
 		if st.Plan != nil {
 			coll, err = engine.ResolveReporting(st.Plan.PackObjs, st.Plan.Config)
 			if err != nil {
-				return exitCode(err, stderr)
+				return o.fail(err)
 			}
 		}
 		for _, f := range st.Findings {
@@ -705,7 +747,7 @@ func cmdStatus(ctx context.Context, root string, args []string, stdout, stderr i
 			fmt.Fprintf(stdout, "\nLocal amendments will be reported upstream once a publisher is configured, %s.\n", what)
 			fmt.Fprintln(stdout, `(pack policy; set "report_amendments" to "metrics" or "off" in .escapement/config.json to withhold)`)
 		}
-		// After all stdout output above, exactly like the *asJSON branch:
+		// After all stdout output above, exactly like the JSON branch:
 		// build the same Report shape writeJSONReport would have (via the
 		// shared buildPublishReport) purely to feed Publish. A failure here
 		// is reported and swallowed, never returned, so it cannot change
@@ -727,7 +769,7 @@ func cmdStatus(ctx context.Context, root string, args []string, stdout, stderr i
 	// self-heals them, so they are reported but do not force a non-zero exit
 	// without --check.
 	if *check || hasViolation {
-		return 1
+		return exitFindings
 	}
 	return 0
 }
