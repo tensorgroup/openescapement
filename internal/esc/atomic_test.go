@@ -114,3 +114,29 @@ func TestWriteFileAtomicRefusesNonRegular(t *testing.T) {
 	}
 	noTemp(t, dir)
 }
+
+func TestWriteFileAtomicSymlinkIsContainment(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	if err := os.WriteFile(real, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string, err error, verb string) {
+		t.Helper()
+		if !errors.Is(err, esc.ErrContainment) {
+			t.Fatalf("%s: not containment: %v", name, err)
+		}
+		if want := "refusing to " + verb + " " + link + ": it is a symlink"; err.Error() != want {
+			t.Fatalf("%s: text %q", name, err)
+		}
+	}
+	check("WriteFileAtomic", esc.WriteFileAtomic(link, []byte("y"), 0o644), "write")
+	_, err := esc.OpenAppend(link)
+	check("OpenAppend", err, "write")
+	_, err = esc.ReadFileNoFollow(link)
+	check("ReadFileNoFollow", err, "read")
+}

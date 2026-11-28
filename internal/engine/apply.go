@@ -23,7 +23,7 @@ func containedPath(root, rel string) (string, error) {
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 	check, err := filepath.Rel(root, abs)
 	if err != nil || check == ".." || strings.HasPrefix(check, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("artifact path %q escapes the repository root", rel)
+		return "", esc.Containmentf("artifact path %q escapes the repository root", rel)
 	}
 	return abs, nil
 }
@@ -57,7 +57,7 @@ func refuseSymlinks(root, rel string) error {
 			return err
 		}
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%s: refusing to read or write through a symlink at %s; replace the symlink with a regular file or directory, or drop the target", rel, cur)
+			return esc.Containmentf("%s: refusing to read or write through a symlink at %s; replace the symlink with a regular file or directory, or drop the target", rel, cur)
 		}
 	}
 	return nil
@@ -86,7 +86,7 @@ func dirEntryTarget(dir, artPath, f string) (string, error) {
 		return "", fmt.Errorf("lockfile entry %q for %s: %w", f, artPath, err)
 	}
 	if target == dir {
-		return "", fmt.Errorf("lockfile entry %q for %s resolves to the skill directory itself; refusing to remove it", f, artPath)
+		return "", esc.Containmentf("lockfile entry %q for %s resolves to the skill directory itself; refusing to remove it", f, artPath)
 	}
 	if err := refuseSymlinks(dir, f); err != nil {
 		return "", err
@@ -384,7 +384,7 @@ func inspectOrphanFile(root string, prev lockfile.LockArtifact) (abs, actualHash
 	// ownedFilePath already rejects any non-canonical path before it is
 	// compared or read.
 	if !ownedFilePath(prev.Path) {
-		return "", "", false, fmt.Errorf("not an escapement-owned file: %q", prev.Path)
+		return "", "", false, esc.Containmentf("not an escapement-owned file: %q", prev.Path)
 	}
 	abs, err = containedPath(root, prev.Path)
 	if err != nil {
@@ -418,7 +418,7 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 		return nil, err
 	}
 	if fi, err := os.Lstat(lockfile.Path(root)); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("refusing to write %s: it is a symlink", lockfile.Path(root))
+		return nil, esc.Containmentf("refusing to write %s: it is a symlink", lockfile.Path(root))
 	} else if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -585,7 +585,7 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 			// (".claude/skills/brainstorming/team-notes") can never match
 			// either.
 			if !ownedSkillPath(prev.Path) {
-				return nil, fmt.Errorf("refusing to remove %q: not an escapement-owned directory", prev.Path)
+				return nil, esc.Containmentf("refusing to remove %q: not an escapement-owned directory", prev.Path)
 			}
 			abs, err := containedPath(root, prev.Path)
 			if err != nil {
@@ -999,7 +999,7 @@ func copyDir(src, dst string) error {
 			return err
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("symlink %s: symlinks are not allowed in packs", path)
+			return esc.Containmentf("symlink %s: symlinks are not allowed in packs", path)
 		}
 		rel, err := filepath.Rel(src, path)
 		if err != nil {

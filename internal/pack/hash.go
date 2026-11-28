@@ -3,7 +3,7 @@ package pack
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
+	"github.com/tensorgroup/openescapement/internal/esc"
 	"io"
 	"io/fs"
 	"os"
@@ -35,7 +35,7 @@ func DirFiles(dir string) ([]string, error) {
 			return err
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("symlink %s: symlinks are not allowed in packs", path)
+			return esc.Containmentf("symlink %s: symlinks are not allowed in packs", path)
 		}
 		if d.IsDir() {
 			if d.Name() == ".git" {

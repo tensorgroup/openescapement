@@ -2,7 +2,6 @@ package esc
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,10 +27,10 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
 	switch {
 	case lerr == nil:
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("refusing to write %s: it is a symlink", path)
+			return Containmentf("refusing to write %s: it is a symlink", path)
 		}
 		if !fi.Mode().IsRegular() {
-			return fmt.Errorf("refusing to write %s: it is not a regular file", path)
+			return Containmentf("refusing to write %s: it is not a regular file", path)
 		}
 		mode = fi.Mode().Perm()
 	case !os.IsNotExist(lerr):

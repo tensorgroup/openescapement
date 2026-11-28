@@ -9,7 +9,7 @@ import (
 // OldFileError reports a file in the retired YAML format. It wraps the
 // file's own sentinel (which sets the exit code) and ErrOldFormat.
 func OldFileError(sentinel error, oldPath, newName, fix string) error {
-	return fmt.Errorf("%w: %w: %s is the old YAML format; esc reads %s now. %s", sentinel, ErrOldFormat, oldPath, newName, fix)
+	return &FileError{File: filepath.Base(oldPath), Err: fmt.Errorf("%w: %w: %s is the old YAML format; esc reads %s now. %s", sentinel, ErrOldFormat, oldPath, newName, fix)}
 }
 
 // CheckOldFile stops when dir holds oldName, the retired YAML form of

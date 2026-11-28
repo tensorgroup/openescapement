@@ -1,7 +1,6 @@
 package esc
 
 import (
-	"fmt"
 	"os"
 )
 
@@ -14,10 +13,10 @@ func OpenAppend(path string) (*os.File, error) {
 	switch {
 	case err == nil:
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return nil, fmt.Errorf("refusing to write %s: it is a symlink", path)
+			return nil, Containmentf("refusing to write %s: it is a symlink", path)
 		}
 		if !fi.Mode().IsRegular() {
-			return nil, fmt.Errorf("refusing to write %s: it is not a regular file", path)
+			return nil, Containmentf("refusing to write %s: it is not a regular file", path)
 		}
 	case !os.IsNotExist(err):
 		return nil, err
@@ -33,7 +32,7 @@ func ReadFileNoFollow(path string) ([]byte, error) {
 		return nil, err
 	}
 	if fi.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("refusing to read %s: it is a symlink", path)
+		return nil, Containmentf("refusing to read %s: it is a symlink", path)
 	}
 	return os.ReadFile(path)
 }

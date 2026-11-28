@@ -91,3 +91,38 @@ func TestSaveRefusesSymlinkedDir(t *testing.T) {
 		t.Fatal("wrote through the symlink")
 	}
 }
+
+func TestLoadDecodeErrorNamesFile(t *testing.T) {
+	root := t.TempDir()
+	writeLockBytes(t, root, []byte(`{"schema":1,"schema":1}`))
+	_, err := Load(root)
+	var fe *esc.FileError
+	if !errors.As(err, &fe) || fe.File != "escapement.lock" {
+		t.Fatalf("file: %v", err)
+	}
+	if want := "parsing " + Path(root); len(err.Error()) < len(want) || err.Error()[:len(want)] != want {
+		t.Fatalf("text: %v", err)
+	}
+}
+
+func TestLoadRefusesSymlink(t *testing.T) {
+	root := t.TempDir()
+	if l, err := Load(root); l != nil || err != nil {
+		t.Fatalf("absent: %v %v", l, err)
+	}
+	writeLockBytes(t, root, []byte(`{"schema":1,"packs":[],"artifacts":[]}`))
+	real := filepath.Join(root, "copy.lock")
+	if err := os.Rename(Path(root), real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, Path(root)); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(root)
+	if !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("got %v", err)
+	}
+	if want := "refusing to read " + Path(root) + ": it is a symlink"; err.Error() != want {
+		t.Fatalf("text %q", err)
+	}
+}

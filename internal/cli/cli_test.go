@@ -489,3 +489,27 @@ func TestLocalPackWithoutTrustNamesJSONFix(t *testing.T) {
 		t.Fatalf("want exit 3 naming \"trust\": \"unsigned\", got %d:\n%s", code, out)
 	}
 }
+
+// A symlinked lockfile is a containment refusal: exit 4, no read through it.
+func TestSymlinkedLockfileStatusExitsFour(t *testing.T) {
+	repo := newPackRepo(t, "1.0.0")
+	root := newGoverned(t, repo, "v1.0.0")
+	if code, out := run(t, root, "sync"); code != 0 {
+		t.Fatalf("sync: %d\n%s", code, out)
+	}
+	lock := filepath.Join(root, ".escapement", "escapement.lock")
+	copyPath := filepath.Join(t.TempDir(), "copy.lock")
+	if err := os.Rename(lock, copyPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(copyPath, lock); err != nil {
+		t.Fatal(err)
+	}
+	code, out := run(t, root, "status")
+	if code != 4 {
+		t.Fatalf("want exit 4, got %d:\n%s", code, out)
+	}
+	if want := "esc: refusing to read " + lock + ": it is a symlink\n"; out != want {
+		t.Fatalf("stderr %q want %q", out, want)
+	}
+}

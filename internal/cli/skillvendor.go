@@ -214,7 +214,7 @@ func containedSkillDir(root, name string) (string, error) {
 	abs := filepath.Join(root, "skills", name)
 	rel, err := filepath.Rel(root, abs)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("skill name %q escapes the pack repository", name)
+		return "", esc.Containmentf("skill name %q escapes the pack repository", name)
 	}
 	if err := refuseSkillSymlinks(root, rel); err != nil {
 		return "", err
@@ -248,7 +248,7 @@ func refuseSkillSymlinks(root, rel string) error {
 			return err
 		}
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%s: refusing to write through symlink %s", rel, cur)
+			return esc.Containmentf("%s: refusing to write through symlink %s", rel, cur)
 		}
 	}
 	return nil

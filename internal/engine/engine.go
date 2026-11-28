@@ -70,6 +70,16 @@ type PlanResult struct {
 
 var allTargets = targets.Defaults()
 
+// PinError carries the pack pin behind an old-format pack manifest. Error
+// returns the wrapped text unchanged.
+type PinError struct {
+	Source, Ref string
+	Err         error
+}
+
+func (e *PinError) Error() string { return e.Err.Error() }
+func (e *PinError) Unwrap() error { return e.Err }
+
 // pinContext names the pin behind an old-format pack manifest, because the
 // consumer's fix is to move the pin, not to edit a fetched copy. A local
 // pack (empty ref) names the source only. Other errors pass through.
@@ -77,13 +87,14 @@ func pinContext(ref config.PackRef, dir string, err error) error {
 	if !errors.Is(err, esc.ErrOldFormat) {
 		return err
 	}
+	pin := func(e error) error { return &PinError{Source: ref.Source, Ref: ref.Ref, Err: e} }
 	if ref.Ref == "" {
-		return fmt.Errorf("pack %s: %w", ref.Source, err)
+		return pin(fmt.Errorf("pack %s: %w", ref.Source, err))
 	}
 	if _, serr := os.Lstat(filepath.Join(dir, pack.ManifestFile)); serr == nil {
-		return fmt.Errorf("pack %s pinned at %s has both pack.yaml and pack.json; move the pin to a release that has only pack.json: %w", ref.Source, ref.Ref, err)
+		return pin(fmt.Errorf("pack %s pinned at %s has both pack.yaml and pack.json; move the pin to a release that has only pack.json: %w", ref.Source, ref.Ref, err))
 	}
-	return fmt.Errorf("pack %s pinned at %s has no pack.json; move the pin to a release that has pack.json: %w", ref.Source, ref.Ref, err)
+	return pin(fmt.Errorf("pack %s pinned at %s has no pack.json; move the pin to a release that has pack.json: %w", ref.Source, ref.Ref, err))
 }
 
 // CacheDir resolves the pack cache location (ESC_CACHE_DIR overrides).

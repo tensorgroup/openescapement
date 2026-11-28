@@ -47,10 +47,10 @@ func EnsureDir(root string) error {
 	switch {
 	case err == nil:
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("refusing to write under %s: it is a symlink", dir)
+			return esc.Containmentf("refusing to write under %s: it is a symlink", dir)
 		}
 		if !fi.IsDir() {
-			return fmt.Errorf("%s is not a directory", dir)
+			return esc.Containmentf("%s is not a directory", dir)
 		}
 		return nil
 	case os.IsNotExist(err):

@@ -42,7 +42,7 @@ func Path(root string) string { return filepath.Join(root, config.Dir, fileName)
 
 // Load returns (nil, nil) when no lockfile exists yet.
 func Load(root string) (*Lock, error) {
-	raw, err := os.ReadFile(Path(root))
+	raw, err := esc.ReadFileNoFollow(Path(root))
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -51,7 +51,7 @@ func Load(root string) (*Lock, error) {
 	}
 	var l Lock
 	if err := strictjson.Decode(raw, &l, strictjson.Options{AllowUnknown: true}); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", Path(root), err)
+		return nil, &esc.FileError{File: filepath.Base(Path(root)), Err: fmt.Errorf("parsing %s: %w", Path(root), err)}
 	}
 	return &l, nil
 }
