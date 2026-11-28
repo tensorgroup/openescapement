@@ -67,19 +67,26 @@ var maintainerStopRules = []string{
 
 // maintainerSkillRules are the further stop lines of each skill.
 var maintainerSkillRules = map[string][]string{
-	"esc-release":        {"- A failed job in `release.yml`: stop. Show the human the failed log. A re-run of the failed jobs needs the human's yes. A code fix ships as a new version, never as a new tag on the same version."},
-	"esc-verify-release": {"- A signature, checksum, provenance, or rebuild mismatch, a missing file or bundle, or a moved tag: stop. It is a security event. Never change a file, a pin, or a command to make the mismatch go away."},
-	"esc-vuln-triage":    {"- Never add a line to `govulncheck.allow`. Propose the line to the human. Only a human accepts a finding."},
-	"esc-fuzz":           {"- A failure in a security target that the Steps name: stop. It can be a vulnerability. Follow `SECURITY.md` and open no public issue."},
-	"esc-regen-docs":     {"- Never write an output into a doc that a real run did not print. Shorten only temp paths."},
+	"esc-release": {"- A failed job in `release.yml`: stop. Show the human the failed log. A re-run of the failed jobs needs the human's yes. A code fix ships as a new version, never as a new tag on the same version."},
+	"esc-verify-release": {
+		"- A signature, checksum, provenance, or rebuild mismatch, a missing file or bundle, or a moved tag: stop. It is a security event. Never change a file, a pin, or a command to make the mismatch go away.",
+		"- A `release.yml` run for the tag that did not succeed: the workflow run row is fail, and the verdict is not verified. Passed file checks do not change that.",
+	},
+	"esc-vuln-triage": {"- Never add a line to `govulncheck.allow`. Propose the line to the human. Only a human accepts a finding."},
+	"esc-fuzz":        {"- A failure in a security target that the Steps name: stop. It can be a vulnerability. Follow `SECURITY.md` and open no public issue."},
+	"esc-regen-docs":  {"- Never write an output into a doc that a real run did not print. Shorten only temp paths."},
 }
 
 // maintainerSkillMust are substrings the Commands block of a skill must
 // contain: the commands whose exact form a review fixed.
+// A skill that commits must check that nothing is staged before its git
+// add, so the commit holds only what the skill showed (K1).
 var maintainerSkillMust = map[string][]string{
 	"esc-release":        {"gh run list --repo=tensorgroup/openescapement --workflow ci.yml --branch main --event push --limit 5"},
 	"esc-verify-release": {"--certificate-identity https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/<tag>"},
-	"esc-vuln-triage":    {"go -C tools build -o <dir>/vulngate ./vulngate"},
+	"esc-vuln-triage":    {"go -C tools build -o <dir>/vulngate ./vulngate", "git diff --cached --name-only"},
+	"esc-fuzz":           {"git diff --cached --name-only"},
+	"esc-regen-docs":     {"git diff --cached --name-only"},
 }
 
 // maintCapsAllowed adds the maintainer names in capitals to capsAllowed.

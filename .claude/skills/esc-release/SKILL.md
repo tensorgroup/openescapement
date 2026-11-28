@@ -48,6 +48,7 @@ gh run rerun <run-id> --repo=tensorgroup/openescapement --failed
    - Use only the run whose `headSha` equals the `git rev-parse origin/main` output. An older run can be green for an older commit.
    - That run must have `status` `completed` and `conclusion` `success`.
    - If no run has that `headSha` yet, or its `status` is not `completed`, wait 20 seconds and run the list again. After two minutes with no completed run: stop.
+   - When you do this step again from step 4 or step 5, CI must still run on the new commit of main. Then wait up to 15 minutes, and run the list again every 20 seconds. After 15 minutes with no completed run: stop.
    - A completed run that did not succeed: stop.
    - The list holds push runs only. The weekly `schedule` run of `ci.yml` on main skips the test jobs, so it must not count as green.
    - Never re-run CI to get green. A red run is a finding.

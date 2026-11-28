@@ -14,6 +14,7 @@ Each run of the built binary uses `<dir>/esc` in a subshell, with `HOME=<dir>` a
 ## Commands
 
 ```sh
+git status --porcelain
 go run ./docs/usage-map/gen
 git diff --stat -- docs/usage-map/data.generated.js
 git diff -- docs/usage-map/data.generated.js
@@ -31,15 +32,18 @@ HOME=<dir> git -C <dir>/repo -c user.name=esc-regen-docs -c user.email=esc-regen
 (cd <dir>/repo && HOME=<dir> ESC_CACHE_DIR=<dir>/cache <dir>/esc init </dev/null; echo "exit $?") 2>&1
 git status --porcelain -- examples
 git diff -- README.md docs/start/index.html
+git diff --cached --name-only
 git add -- <files>
+git diff --cached
 git commit -m <message>
 ```
 
 ## Steps
 
-1. **Usage map.** In the root of this repo, run `go run ./docs/usage-map/gen`. An error: stop.
+1. **Usage map.** In the root of this repo, first run `git status --porcelain` and record the output. A change that is in it is the human's, and this skill never commits it.
+   - Run `go run ./docs/usage-map/gen`. An error: stop.
    - Run `git diff --stat -- docs/usage-map/data.generated.js`, then `git diff -- docs/usage-map/data.generated.js`.
-   - Only the lines `generatedAt` and `commit` changed: run `git restore docs/usage-map/data.generated.js`. Tell the human that the usage map has no change.
+   - Only the lines `generatedAt` and `commit` changed: tell the human that the usage map has no change. After the human's yes, run `git restore docs/usage-map/data.generated.js`. The restore removes every uncommitted change to the file, also a change of the human.
    - Another line changed: keep the file. It goes in the commit of step 7.
    - Read `docs/usage-map/infra.js` when one of these changed: a command, a flag, a journey, or the steps of a persona.
    - Read it too when a planned item changed or shipped. That file is hand-written, and the generator does not change it. Propose its edit to the human. Edit it only after the human's yes.
@@ -71,7 +75,7 @@ git commit -m <message>
    - Compare each output block with the real output, line by line. These are the blocks:
      - the README blocks under "Try it in 2 minutes" and "Quick start in your repo"
      - the lists `SYNC_OK`, `SYNC_SKIP`, and `OTHERS` in `docs/start/index.html`
-     - the lines that `statusLines` and `diffLines` build, for each case of steps 3 and 4
+     - the lines that `statusLines` and `diffLines` build, for each case of steps 3 and 4. The page shows only some lines of these outputs, by design. It leaves out the `index` line of the diff and the text after the second `@@` of the hunk header. Compare only the lines that the page shows, and report a difference only in those lines.
      - the `begin` marker in `renderDoc`, against line 1 of the real `AGENTS.md`. The page shows the first 8 hex digits of the hash and then `…`.
      - the output cells of the README "Everyday commands" table and of `CHEAT`, named below
    - These cells hold output:
@@ -94,7 +98,10 @@ git commit -m <message>
    - Show the human a commit message, such as `docs: recapture the esc diff output`.
    - `<files>` are the docs that step 6 edited. Add `docs/usage-map/data.generated.js` when step 1 kept it. Add `docs/usage-map/infra.js` when the human approved its edit.
    - The change that caused the new output is not committed yet: add its files to `<files>` too. The message names that change.
-   - After the human's yes, run `git add -- <files>` and then `git commit -m <message>`. Stay in the root of the repo for both commands.
+   - A doc that step 6 edited is also in the `git status --porcelain` output of step 1: stop. The human's change and the new output are in one file.
+   - Run `git diff --cached --name-only`. It must print nothing. Any output is a staged change of the human: stop.
+   - Run `git add -- <files>`. Then run `git diff --cached` and show the human the output. That output is exactly what the commit holds.
+   - After the human's yes to that output, run `git commit -m <message>`. Stay in the root of the repo for these commands.
    - This skill never pushes. The human pushes the commit or opens a pull request.
 
 ## Stop for the human

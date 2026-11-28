@@ -7,7 +7,7 @@ description: Use when the weekly fuzz run fails, or when asked to fuzz esc. Runs
 
 This skill runs the fuzz targets of esc and works on one failure. The weekly run prints only the names of the failing targets, so the skill finds the failing input with a local run. It reproduces the failure and keeps the input as a regression seed. It stops for the human when the failure is in a security target. For other targets, it finds the root cause, writes the smallest fix, and drafts one commit. It commits only after the human's yes, and it never pushes.
 
-In the commands, `<package>` is a package path such as `./internal/pack`. `<target>` is a fuzz target name, such as `FuzzSafeRel`. `<time>` is the fuzz time: `60s` for a routine run, `10m` for a target that the weekly run names. `<file>` is the name of a failing input file, a hash such as `933d369cb1fa03dc`. `<run-id>` is the ID at the end of the run link in the weekly issue. `<files>` are the files that `git status --porcelain` shows. `<message>` is the commit message from step 6.
+In the commands, `<package>` is a package path such as `./internal/pack`. `<target>` is a fuzz target name, such as `FuzzSafeRel`. `<time>` is the fuzz time: `60s` for a routine run, `10m` for a target that the weekly run names. `<file>` is the name of a failing input file, a hash such as `933d369cb1fa03dc`. `<run-id>` is the ID at the end of the run link in the weekly issue. `<message>` is the commit message from step 6.
 
 ## Commands
 
@@ -22,7 +22,9 @@ go test <package> -run '^<target>/<file>$' -v
 git status --porcelain
 git diff
 go test ./...
+git diff --cached --name-only
 git add -- <files>
+git diff --cached
 git commit -m <message>
 ```
 
@@ -34,8 +36,9 @@ git commit -m <message>
    - Open no second issue. Write no comment on the issue. Only the human writes there.
    - The `fuzz` job prints only the failing target names and uploads no input, because the repo is public. A reader of the run log can still see which target failed. Tell the human this.
 2. **Source.** Get one failing input. Work in the root of this repo.
+   - First run `git status --porcelain` and record the output. A change that is in it is the human's, and this skill never commits it.
    - A failed weekly run: take `<run-id>` from the run link in the issue. Run `gh run view <run-id> --repo=tensorgroup/openescapement --json jobs`. The `fuzz` job must have `conclusion` `failure`. Any other result: stop and show the human the jobs.
-   - Run `gh run view <run-id> --repo=tensorgroup/openescapement --log-failed`. Each failing target shows as a line `--- FAIL: <target> (`. The line `== <package> <target>` above it names the package.
+   - Run `gh run view <run-id> --repo=tensorgroup/openescapement --log-failed`. Each failing target shows as a line `--- FAIL: <target> (`. The line `== <package> <target>` above it names the package by its import path, such as `github.com/tensorgroup/openescapement/internal/pack`. `go test` accepts that import path as `<package>`.
    - A line `fuzz: the run failed before a target ran`, or a message `fuzz.sh: found N Fuzz targets`: stop. A target was dropped or a package does not compile. Show the human the log.
    - For each failing target, run `go test <package> -run '^$' -fuzz '^<target>$' -fuzztime <time>` with `10m`. The weekly run used 60 seconds on Linux, so a longer local run is the best chance to find the same failure.
    - The long run finds no failure: stop and tell the human. The input from the weekly run is not available here.
@@ -64,10 +67,14 @@ git commit -m <message>
    - When it still fails, go back to step 5 one time. When it fails after that return, stop and ask the human.
    - Run `go test ./...`. A failure: stop and show the human the output.
    - When the fix adds a new `Fuzz` target, raise `EXPECTED_TARGETS` in `tools/fuzz.sh` by one for each new target.
+   - When the fix changes a file under `internal/` or `cmd/`, run the esc-regen-docs skill now, up to and not including its commit step. The files that it changes go in this commit too.
    - Run `git status --porcelain` and `git diff`, and show the human the output. The new seed file shows as not in git.
    - Show the human a commit message that names the target and the cause, such as `fix(render): keep a non-owned server in MergeMCP`.
    - For a security target, the commit message names the target but not the cause, such as `fix(pack): harden SafeRel`. A public commit message must not tell a reader how to attack a release that users still run.
-   - After the human's yes, run `git add -- <files>` with only the fix and the seed, and then `git commit -m <message>`.
+   - Run `git diff --cached --name-only`. It must print nothing. Any output is a staged change of the human: stop.
+   - Run `git add -- <files>` with only the fix and the seed, and the esc-regen-docs files when that skill ran. Add no file from the `git status --porcelain` output of step 2.
+   - Run `git diff --cached` and show the human the output. That output is exactly what the commit holds.
+   - After the human's yes to that output, run `git commit -m <message>`.
    - This skill never pushes. For a security target, the human decides when the fix and the seed are public.
 
 ## Stop for the human

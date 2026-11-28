@@ -51,7 +51,7 @@ diff <dir>/binaries.txt <dir>/local.txt
    - Run `git ls-remote origin refs/tags/<tag>` and `git rev-parse <tag> <tag>^{commit}`. The object id from `git ls-remote` must equal the first line of `git rev-parse`. A difference also means the tag moved: stop.
    - The second line of `git rev-parse` is the tag's commit. Run `gh run list --repo=tensorgroup/openescapement --workflow release.yml --branch <tag> --limit 5 --json databaseId,status,conclusion,headSha`. Use only the run whose `headSha` equals the tag's commit, because an older run can belong to another commit. Report that run's `databaseId` and `conclusion`.
    - If that run's `status` is not `completed`, stop and ask the human to wait until the run ends. A run that still works can still change the release.
-   - If no run has that `headSha`, or the run did not succeed, report it and go on. The release files are still the thing to check.
+   - If the run did not succeed, the workflow run row is fail. If no run has that `headSha`, that row is not checked. Report it and go on. The release files are still the thing to check.
 4. **Files and signatures.** Run `gh release download <tag> --repo=tensorgroup/openescapement --dir <dir>` to download every asset.
    - Use a new `mktemp -d` directory for each run. Never download again to get a pass, because a second download can hide a file that changed.
    - These files must be in `<dir>`: `checksums.txt`, `binaries.txt`, `multiple.intoto.jsonl`, and every `.tar.gz` and `.zip` archive that `checksums.txt` lists.
@@ -75,6 +75,7 @@ diff <dir>/binaries.txt <dir>/local.txt
    - Then run `diff <dir>/binaries.txt <dir>/local.txt`. The `diff` must print nothing.
    - Tell the human that `binaries.txt` is a trusted reference only because its signature passed in step 4. If that check did not pass, the rebuild is not checked.
 9. **Report.** Show the human a table with one row per check and a result of pass, fail, or not checked. The rows are: tools, tag, workflow run, each signature, checksums, each provenance, each archive binary, and the rebuild. Then show the list in "Not checked here".
+   - The verdict is verified only when every row is pass. One row that is fail or not checked makes the verdict not verified.
 
 ## Stop for the human
 
@@ -86,6 +87,7 @@ In each case, show the human what you found and ask before you go on.
 - A check that you could not run is not a pass. Report it as not checked.
 - A signature, checksum, provenance, or rebuild mismatch, a missing file or bundle, or a moved tag: stop. It is a security event. Never change a file, a pin, or a command to make the mismatch go away.
 - A release that is a draft or is not found: stop. There is nothing published to verify.
+- A `release.yml` run for the tag that did not succeed: the workflow run row is fail, and the verdict is not verified. Passed file checks do not change that.
 - A tool that is missing: stop and ask the human to install it. Never replace a check with a weaker one.
 
 ## Not checked here

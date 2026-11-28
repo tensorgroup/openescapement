@@ -7,11 +7,12 @@ description: Use when govulncheck fails in CI, when the weekly vulnerability iss
 
 This skill triages the reachable vulnerabilities that the govulncheck gate finds in the product module. It runs the gate, reads the call path of each finding, and fixes each finding with a Go bump or a module bump. Then it runs the tests and drafts one commit. It commits only after the human's yes, and it never pushes. When a finding has no fix, the skill proposes a `govulncheck.allow` line. Only the human adds that line.
 
-In the commands, `<dir>` is a new, empty directory from `mktemp -d`. `<module>` and `<version>` are the module and the fixed version from step 2. `<number>` is the number of the open weekly issue. `<file>` is a file in a new `mktemp -d` directory that holds the issue comment. `<files>` are the files that `git diff` shows. `<message>` is the commit message from step 5.
+In the commands, `<dir>` is a new, empty directory from `mktemp -d`. `<module>` and `<version>` are the module and the fixed version from step 2. `<number>` is the number of the open weekly issue. `<file>` is a file in a new `mktemp -d` directory that holds the issue comment. `<files>` are the files that this run changed: the files that `git diff` shows, less the files in the `git status --porcelain` output of step 1. `<message>` is the commit message from step 5.
 
 ## Commands
 
 ```sh
+git status --porcelain
 go -C tools build -o <dir>/vulngate ./vulngate
 (cd tools && <dir>/vulngate ..)
 go -C tools tool govulncheck -C .. -show traces ./...
@@ -26,13 +27,16 @@ go test ./internal/releasecheck/
 gh issue list --repo=tensorgroup/openescapement --search "Weekly govulncheck failed" --state open --json number,title,url
 gh issue comment <number> --repo=tensorgroup/openescapement --body-file <file>
 git diff
+git diff --cached --name-only
 git add -- <files>
+git diff --cached
 git commit -m <message>
 ```
 
 ## Steps
 
-1. **Gate.** Run `go -C tools build -o <dir>/vulngate ./vulngate`. A build error: stop.
+1. **Gate.** First run `git status --porcelain` and record the output. A change that is in it is the human's, and this skill never commits it.
+   - Run `go -C tools build -o <dir>/vulngate ./vulngate`. A build error: stop.
    - In the root of this repo, run `(cd tools && <dir>/vulngate ..)`. The parentheses keep the shell in the root of the repo. Run the built binary, never `go run`. `go run` turns every exit of the program into exit 1, so a tool error looks like a finding.
    - Exit 0: the gate prints `vulngate: no reachable findings`. Report clean, then go to step 7. An open weekly issue still needs a comment.
    - Exit 2: a usage, parse, or tool error. A network error to the vulnerability database is a tool error too. Show the human the error and stop. Never retry with a changed flag or setting.
@@ -65,7 +69,11 @@ git commit -m <message>
    - Exit 1 with any other ID: go back to step 3 for that ID, one time. When the gate still lists such an ID after that return, stop and ask the human.
    - Run `git diff` and show the human the output.
    - Show the human a commit message that names each ID, such as `fix(deps): go1.27.5 for GO-2026-0000`.
-   - After the human's yes, run `git add -- <files>` with only the files that `git diff` showed, and then `git commit -m <message>`. Stay in the root of the repo for both commands.
+   - A module bump or a Go bump changes no input of the usage map, so this skill does not run esc-regen-docs.
+   - A file that this run changed is also in the `git status --porcelain` output of step 1: stop. The human's change and the fix are in one file.
+   - Run `git diff --cached --name-only`. It must print nothing. Any output is a staged change of the human: stop.
+   - Run `git add -- <files>`. Then run `git diff --cached` and show the human the output. That output is exactly what the commit holds.
+   - After the human's yes to that output, run `git commit -m <message>`. Stay in the root of the repo for these commands.
    - This skill never pushes. The human pushes the commit or opens a pull request.
 6. **Allow-line proposal.** For each ID from step 3 with no fix, show the human one line in the format of the `govulncheck.allow` header: `<ID>  <YYYY-MM-DD>  <reason>`.
    - The date is today. The reason says why the call path is not a risk now, or which fix it waits for.
