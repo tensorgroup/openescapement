@@ -44,6 +44,11 @@ import (
 //     fails M1.
 //   - The bare word esc in prose counts as an esc token in the same
 //     segment as a --force.
+//   - A git alias is refused only in -c and --config-env values. An alias
+//     set by git config alias.*, by GIT_CONFIG_* variables, or through
+//     include.path is not seen, so a later git <alias> line passes.
+//   - The order check for the commit steps reads the Commands block only,
+//     not the numbered Steps text.
 //   - The --force exemption for <dir>/esc reads only the line, not the cwd
 //     of the run. A <dir>/esc run whose cwd is this repo still passes, so
 //     the skill must keep each such run in a cd to <dir>.
