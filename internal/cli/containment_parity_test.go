@@ -8,6 +8,7 @@ import (
 
 	"github.com/tensorgroup/openescapement/internal/engine"
 	"github.com/tensorgroup/openescapement/internal/lockfile"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 // The final-review parity rule: `esc status` refuses, with kind containment
@@ -63,6 +64,43 @@ func symlinkEscapementTo(t *testing.T, root string) string {
 	}
 	symlinkOrSkip(t, moved, dir)
 	return moved
+}
+
+// upgradedVaultRepo syncs a governed repo at v1.0.0 whose vault skill holds
+// v1Files (beyond SKILL.md), then publishes v1.0.1 whose vault skill holds
+// v2Files instead, and pins it with esc update. Nothing is synced at v1.0.1.
+// Paths are relative to the skill directory.
+func upgradedVaultRepo(t *testing.T, v1Files, v2Files map[string]string) (root, packRepo string) {
+	t.Helper()
+	const skill = "org/skills/vault-usage/"
+	packRepo = newPackRepo(t, "1.0.0")
+	if len(v1Files) > 0 {
+		files := map[string]string{}
+		for rel, c := range v1Files {
+			files[skill+rel] = c
+		}
+		writeFiles(t, packRepo, files)
+		gitIn(t, packRepo, "add", "-A")
+		gitIn(t, packRepo, "commit", "-q", "-m", "v1 skill files")
+		gitIn(t, packRepo, "tag", "-f", "-a", "v1.0.0", "-m", "v1.0.0")
+	}
+	root = newGoverned(t, packRepo, "v1.0.0")
+	runEsc(t, root, "sync")
+	for rel := range v1Files {
+		if err := os.RemoveAll(filepath.Join(packRepo, filepath.FromSlash(skill+rel))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{"org/pack.json": withManifestEdit(t, packRepo, func(m *pack.Manifest) { m.Version = "1.0.1" })}
+	for rel, c := range v2Files {
+		files[skill+rel] = c
+	}
+	writeFiles(t, packRepo, files)
+	gitIn(t, packRepo, "add", "-A")
+	gitIn(t, packRepo, "commit", "-q", "-m", "v1.0.1")
+	gitIn(t, packRepo, "tag", "-a", "v1.0.1", "-m", "v1.0.1")
+	runEsc(t, root, "update", "--ref", "v1.0.1")
+	return root, packRepo
 }
 
 type parityCase struct {
@@ -249,6 +287,52 @@ func parityCases() []parityCase {
 				})
 				return root, nil
 			}},
+		// Task 0 step 2: every planned skill file path is checked, not only
+		// the paths the prior lock entry recorded.
+		{name: "new planned skill file is a symlink", detail: vaultSkill + "/extra.md: refusing to read or write through a symlink",
+			setup: func(t *testing.T) (string, []string) {
+				root, _ := upgradedVaultRepo(t, nil, map[string]string{"extra.md": "extra\n"})
+				outside := t.TempDir()
+				writeFiles(t, outside, map[string]string{"secret": "x\n"})
+				symlinkOrSkip(t, filepath.Join(outside, "secret"), filepath.Join(root, filepath.FromSlash(vaultSkill), "extra.md"))
+				return root, []string{outside}
+			}},
+		{name: "planned skill file under a team file", detail: "refusing to write " + vaultSkill + "/guide/index.md: " + vaultSkill + "/guide is a file escapement does not own",
+			setup: func(t *testing.T) (string, []string) {
+				root, _ := upgradedVaultRepo(t, nil, map[string]string{"guide/index.md": "guide\n"})
+				writeFiles(t, root, map[string]string{vaultSkill + "/guide": "team notes\n"})
+				return root, nil
+			}},
+		{name: "planned skill file under a symlink", detail: vaultSkill + "/guide/index.md: refusing to read or write through a symlink",
+			setup: func(t *testing.T) (string, []string) {
+				root, _ := upgradedVaultRepo(t, map[string]string{"guide": "v1 guide\n"}, map[string]string{"guide/index.md": "guide\n"})
+				gp := filepath.Join(root, filepath.FromSlash(vaultSkill), "guide")
+				if err := os.Remove(gp); err != nil {
+					t.Fatal(err)
+				}
+				outside := t.TempDir()
+				symlinkOrSkip(t, outside, gp)
+				return root, []string{outside}
+			}},
+	}
+}
+
+// TestPackFileBecomesDirectory: a pack upgrade turns the pack-owned file
+// guide into the directory guide/index.md. The prior lock entry records
+// guide, so it is pack-owned: status and sync both succeed, and sync
+// replaces the file with the directory.
+func TestPackFileBecomesDirectory(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	overrideMaybe(t, false, "")
+	root, _ := upgradedVaultRepo(t, map[string]string{"guide": "v1 guide\n"}, map[string]string{"guide/index.md": "guide\n"})
+	for _, args := range [][]string{{"status", "--json"}, {"sync", "--json"}, {"status", "--check"}} {
+		if stdout, stderr, code := runSplit(t, root, args...); code != 0 {
+			t.Fatalf("esc %s: exit %d\nstdout:\n%s\nstderr:\n%s", strings.Join(args, " "), code, stdout, stderr)
+		}
+	}
+	got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(vaultSkill), "guide", "index.md"))
+	if err != nil || string(got) != "guide\n" {
+		t.Fatalf("guide/index.md: %q, %v", got, err)
 	}
 }
 

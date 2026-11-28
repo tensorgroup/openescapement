@@ -57,10 +57,16 @@ func refuseSymlinks(root, rel string) error {
 			return err
 		}
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return esc.Containmentf("%s: refusing to read or write through a symlink at %s; replace the symlink with a regular file or directory, or drop the target", rel, cur)
+			return symlinkRefusal(rel, cur)
 		}
 	}
 	return nil
+}
+
+// symlinkRefusal is refuseSymlinks's refusal for the symlink at cur on the
+// way to rel.
+func symlinkRefusal(rel, cur string) error {
+	return esc.Containmentf("%s: refusing to read or write through a symlink at %s; replace the symlink with a regular file or directory, or drop the target", rel, cur)
 }
 
 // dirEntryTarget resolves one manifest entry f (a pack-relative path from a
@@ -461,6 +467,11 @@ func checkPaths(root string, p *PlanResult, lock *lockfile.Lock) error {
 		if err := refuseSymlinks(root, a.Path); err != nil {
 			return err
 		}
+		if a.Kind == KindDir {
+			if err := checkPlannedFiles(root, a, lock); err != nil {
+				return err
+			}
+		}
 		desired[[2]string{a.Kind, a.Path}] = true
 	}
 	if lock == nil {
@@ -494,6 +505,52 @@ func checkPaths(root string, p *PlanResult, lock *lockfile.Lock) error {
 			if err := validateDirEntries(abs, la.Path, la.Files); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// checkPlannedFiles checks every file a planned skill directory a will write,
+// not only the files the prior lock entry recorded: a new pack file whose
+// path on disk is a symlink, or sits under one, would otherwise be read by
+// status and written through by sync. A regular file at an intermediate
+// element (a pack upgrade that turns file guide into guide/index.md) is
+// allowed only when the prior lock entry of the same kind and path records
+// it: then it is pack-owned and mergeDir removes it before the write. Any
+// other file there is the team's, and the write would destroy it.
+func checkPlannedFiles(root string, a Artifact, lock *lockfile.Lock) error {
+	owned := map[string]bool{}
+	if prev := lock.Artifact(a.Path); prev != nil && prev.Kind == a.Kind {
+		for _, f := range prev.Files {
+			owned[f] = true
+		}
+	}
+	for _, f := range a.Files {
+		rel := path.Join(a.Path, f)
+		if _, err := containedPath(root, rel); err != nil {
+			return err
+		}
+		parts := strings.Split(f, "/")
+		for i := 1; i <= len(parts); i++ {
+			sub := strings.Join(parts[:i], "/")
+			cur := filepath.Join(root, filepath.FromSlash(path.Join(a.Path, sub)))
+			fi, err := os.Lstat(cur)
+			if err != nil {
+				if os.IsNotExist(err) {
+					break
+				}
+				return err
+			}
+			if fi.Mode()&os.ModeSymlink != 0 {
+				return symlinkRefusal(rel, cur)
+			}
+			if fi.IsDir() || i == len(parts) {
+				continue
+			}
+			if !owned[sub] {
+				return esc.Containmentf("refusing to write %s: %s is a file escapement does not own", rel, path.Join(a.Path, sub))
+			}
+			break // mergeDir removes the owned file; nothing below it exists
 		}
 	}
 	return nil
