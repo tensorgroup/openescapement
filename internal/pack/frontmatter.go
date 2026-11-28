@@ -198,12 +198,15 @@ func readMeta(fm string) (RuleMeta, error) {
 	if fm == "" {
 		lines = nil
 	}
+	first := true
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
 		if skippable(line) {
 			continue
 		}
 		n := i + 1
+		wasFirst := first
+		first = false
 		switch {
 		case strings.HasPrefix(line, "targets:"):
 			if meta.HasTargets {
@@ -238,6 +241,12 @@ func readMeta(fm string) (RuleMeta, error) {
 		default:
 			if err := checkOtherLine(line); err != nil {
 				return RuleMeta{}, fmt.Errorf("frontmatter line %d: %v", n, err)
+			}
+			// yaml.v3 reads an indented first line as a top-level mapping
+			// at that indent, and then drops a later column-0 line with no
+			// error, so a targets line there would be read by esc alone.
+			if wasFirst && (line[0] == ' ' || line[0] == '\t') {
+				return RuleMeta{}, fmt.Errorf("frontmatter line %d: the first key in frontmatter must start at column 0", n)
 			}
 		}
 	}

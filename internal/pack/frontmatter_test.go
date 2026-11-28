@@ -185,6 +185,12 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "multi-line flow open quote", in: fm("x: {a: \"b\n  c\"}\n"), errHas: "one line"},
 	{name: "multi-line flow at line start", in: fm("{\n}\n"), errHas: "one line"},
 	{name: "multi-line flow behind a plain colon", in: fm("x: {a:\"[\" }\ntargets: [claude]\n"), errHas: "one line"},
+	// Refused: an indented first line. yaml.v3 reads a top-level mapping at
+	// that indent and drops a later column-0 line without an error.
+	{name: "indented first key", in: fm(" 0:\ntargets: [a]\n"), errHas: "column 0"},
+	{name: "indented first mapping", in: fm("  x: 1\n  y: 2\ntargets: [a]\n"), errHas: "column 0"},
+	{name: "indented first after comment", in: fm("# c\n\n  x: 1\npaths: [\"a\"]\n"), errHas: "column 0"},
+	{name: "tab-indented first key", in: fm("\tx: 1\ntargets: [a]\n"), errHas: "column 0"},
 	{name: "fence with trailing space", in: "--- \ntargets: [c]\n---\nb\n"},
 	{name: "fence with trailing tab", in: "---\t\ntargets: [c]\n---\nb\n"},
 	{name: "blank line before fence", in: "\n---\ntargets: [c]\n---\nb\n"},
