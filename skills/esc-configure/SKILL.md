@@ -42,8 +42,8 @@ Every change follows the same loop. Edit the config, or run `esc update`. Then r
 3. **Add the esc skills.** Append `{"source": "builtin:esc"}` with no `ref` and no `trust`. The esc skills follow the esc binary, so they have no pin.
    - If `targets` is set and does not have `skills`, add `skills`. Without it, sync writes no skill and reports nothing.
    - Tell the human that `skills` syncs the skills of every pack, not only the esc skills. `esc diff --json` lists them.
-   - Run `esc version`. If the repo uses the GitHub Action, set its `version` input to that release. CI must run the same esc release that synced the skills. An older esc fails on `builtin:esc` or refuses newer skills, and a newer esc reports the skills as stale.
-   - If `esc version` reports a dev build, such as `0.1.0-dev`, stop and ask the human. CI cannot install a dev build. Offer to install a release with the install step of esc-setup.
+   - Run `esc version`. If it reports a dev build, such as `0.1.0-dev`, stop and ask the human. CI cannot install a dev build. Offer to install a release with the install step of esc-setup.
+   - If the repo uses the GitHub Action, set its `version` input to the release that `esc version` reports. CI must run the same esc release that synced the skills. An older esc fails on `builtin:esc` or refuses newer skills, and a newer esc reports the skills as stale.
 
 4. **Remove the esc skills.** Delete the `builtin:esc` entry. Retirement works as in step 2.
 

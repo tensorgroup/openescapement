@@ -28,7 +28,7 @@ curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/<tag>/in
 2. **Preview.** Run `esc diff --json`. Show the human each change it lists, next to the finding it fixes. Exit 1 with no `error` object means diff lists changes. Exit 0 means no change. Any `error` object is a failure.
 3. **Act.** Find the row for each finding in the findings table, and do its action. Ask the human before each write.
 4. **Sync.** Run `esc sync --json` only after the human's yes. Read each `skipped` entry with its `cause` row. A skipped entry keeps reporting until someone resolves it, so do not hide it.
-5. **Check.** Run `esc status --json` again. Exit 1 with no `error` object means that findings remain, not that the command failed. Tell the human each finding that is left.
+5. **Check.** Run `esc status --json` again. It exits 0 on drift, so read the findings, not the exit. Only `esc status --check --json` exits 1 with no `error` object when findings remain, and that is not a failure. Tell the human each finding that is left.
 6. **Commit.** After a sync that fixes findings, run `git status --porcelain` and show the human the list of changed files. After the human's yes, stage only those files and commit them. Write the message from the diff. Ask the human before you push.
 
 ## Findings
@@ -40,7 +40,7 @@ curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/<tag>/in
 | `managed` | `stale` | The policy changed, or a pack is not in the lockfile yet. | Show the human `esc diff --json`. It lists what a forced sync does. A plain sync skips each hand-edited item, so tell the human which listed items it skips. Run `esc sync --json` after a yes. If `stale` on `builtin:esc` stays after the sync, resolve the `skipped` entries first: a skipped esc skill keeps the old record. |
 | `managed` | `missing` | esc has not written this file or directory yet. | Show the human `esc diff --json`. It lists what a forced sync does. A plain sync skips each hand-edited item, so tell the human which listed items it skips. Run `esc sync --json` after a yes. |
 | `managed` | `orphan` | The pack or the target no longer provides this content. | Sync removes it. Files the team added stay. With an `alteration`, sync leaves it in place: use the `orphan-dir-edited`, `orphan-block-edited`, or `orphan-file-edited` row. |
-| `managed` | `occupied` | A file or directory that esc did not write is at the path. | Stop. Show the human the path and the detail. Force does not override it. With `local` set to `none`, the human moves the whole file or directory aside. On a `dir` with `local` set to `amended`, a team file is where the pack now puts one: the human moves only the team file that the detail names. |
+| `managed` | `occupied` | A file or directory that esc did not write is at the path. | Stop. Show the human the path and the detail. Force does not override it. With `local` set to `none`, the human moves the whole file or directory aside. On a `dir` with `local` set to `amended`, a team file is where the pack now puts one: the human moves only the team file that the detail names. On a `file` or `block` with `local` set to `amended`, stop, show the human the detail, and ask. |
 | `managed` | `constraint-violated` | The repo breaks a rule of a pack. | Show the human the detail. An acknowledgment line is the human's to add. |
 | `managed` | `pack-stale` | A newer release of the pack exists. | Tell the human. After a yes, move the pin with esc-configure. |
 | `managed` | `check-overdue` | The update check has not worked within its period. | Tell the human. It changes no file. |
@@ -75,7 +75,7 @@ The esc that runs here is older than the esc that wrote the esc skills. Sync ref
 2. Offer to upgrade esc to that version with the install step of esc-setup. Run `cosign version` first. If cosign is missing, stop and ask the human to install it. Ask the human to approve the install path. Run the install line only after the human's yes.
 3. After the install, run `esc version` again, then `esc status --json`.
 4. If the repo uses the GitHub Action, set its `version` input to the release that you installed, after the human's yes. CI must run the same esc release that synced the skills. An older esc refuses newer skills, and a newer esc reports older skills as stale.
-5. To keep this esc and put its own skills back, run `esc diff --json` and show the human each change. Run `esc sync --force` only with the human's yes. That writes older skills over newer ones. Then set the Action `version` input to the release of this esc, after the human's yes. If this esc is a dev build, stop and ask, because CI cannot install a dev build.
+5. To keep this esc and put its own skills back, first run `esc version`. If this esc is a dev build, stop and ask, because CI cannot install a dev build. Otherwise run `esc diff --json` and show the human each change. Run `esc sync --force` only with the human's yes. That writes older skills over newer ones. Then set the Action `version` input to the release of this esc, after the human's yes.
 
 Teammates on different esc versions: the refusal holds only when an esc release wrote the skills. When a dev build wrote them, any esc writes its own skills over them and gives no notice. So an older esc can put older skills back with no warning. Ask the team to use one esc release.
 
