@@ -39,6 +39,8 @@ var seeds = []string{
 	`{"skills":[{"path":"p","Path":"q"}]}`,
 	`{"alpha":"a","Alpha":"b"}`,
 	`{"sub":{"beta":"b","gamma":3},"list":[{"beta":"x"}],"p":null}`,
+	// Keys that differ from a tag only by a separator.
+	`{"a_lpha":"x"}`, `{"a-lpha":"x"}`, `{"sub":{"b_eta":"x","g-amma":1}}`,
 }
 
 var mustSucceed = []string{

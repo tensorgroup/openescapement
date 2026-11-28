@@ -263,3 +263,41 @@ func TestDecodeRefusesCustomWithoutMarker(t *testing.T) {
 		t.Fatalf("RawMessage: %v", err)
 	}
 }
+
+// sepDoc has tags that a separator-blind matcher would confuse with keys
+// that only add or drop `-` or `_`.
+type sepDoc struct {
+	Alpha   string   `json:"alpha"`
+	Files   []string `json:"files"`
+	Signers string   `json:"allowed_signers_file"`
+}
+
+// TestDecodeSeparatorVariantDoesNotSetField: in AllowUnknown mode a key that
+// differs from a tag only by `-` or `_` is an unknown key. It must not set
+// the field, so a JSON matcher that ignores separators (encoding/json v2's
+// case-insensitive mode does) cannot slip a value in. Strict mode refuses it.
+func TestDecodeSeparatorVariantDoesNotSetField(t *testing.T) {
+	cases := []string{
+		`{"a_lpha":"x"}`,
+		`{"a-lpha":"x"}`,
+		`{"alpha_":"x"}`,
+		`{"_alpha":"x"}`,
+		`{"f_i_l_e_s":["x"]}`,
+		`{"fi-les":["x"]}`,
+		`{"allowedsignersfile":"x"}`,
+		`{"allowed-signers-file":"x"}`,
+		`{"allowed_signers-file":"x"}`,
+		`{"allowed__signers_file":"x"}`,
+	}
+	for _, in := range cases {
+		var d sepDoc
+		if err := strictjson.Decode([]byte(in), &d, strictjson.Options{AllowUnknown: true}); err == nil {
+			if d.Alpha != "" || d.Files != nil || d.Signers != "" {
+				t.Errorf("AllowUnknown: %s set a field: %+v", in, d)
+			}
+		}
+		if err := strictjson.Decode([]byte(in), &sepDoc{}, strictjson.Options{}); err == nil {
+			t.Errorf("strict: %s accepted", in)
+		}
+	}
+}
