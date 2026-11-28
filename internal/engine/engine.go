@@ -380,7 +380,7 @@ func verifyTrust(ctx context.Context, cfg *config.Config, ref config.PackRef, fe
 		return nil
 	}
 	if fetched.RepoDir == "" { // plain local dir: nothing to verify
-		return fmt.Errorf("%w: local pack %s cannot be signature-verified; set `trust: unsigned` explicitly to accept it", esc.ErrSignature, ref.Source)
+		return fmt.Errorf("%w: local pack %s cannot be signature-verified; set `\"trust\": \"unsigned\"` explicitly to accept it", esc.ErrSignature, ref.Source)
 	}
 	signers := cfg.AllowedSignersFile
 	if signers != "" && !filepath.IsAbs(signers) {

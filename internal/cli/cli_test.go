@@ -471,3 +471,21 @@ func TestBadLockfileExitsFour(t *testing.T) {
 		t.Fatalf("want exit 4, got %d:\n%s", code, out)
 	}
 }
+
+// A local pack dir with no trust field names the JSON form of the fix.
+func TestLocalPackWithoutTrustNamesJSONFix(t *testing.T) {
+	packDir := t.TempDir()
+	writeFiles(t, packDir, map[string]string{
+		"pack.json":  `{"schema":2,"name":"local","version":"0.0.1","rules":["rules/a.md"]}`,
+		"rules/a.md": "## A\n",
+	})
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		".escapement/config.json": testConfig(t, config.Config{Packs: []config.PackRef{{Source: packDir}}}),
+	})
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	code, out := run(t, root, "sync")
+	if code != 3 || !strings.Contains(out, `"trust": "unsigned"`) {
+		t.Fatalf("want exit 3 naming \"trust\": \"unsigned\", got %d:\n%s", code, out)
+	}
+}
