@@ -206,12 +206,40 @@ For `init`, `targets` is the list that init wrote into `config.json`. An empty
 list (`[]`) means all targets. `detected` lists the instruction files that init
 found. Both arrays are always present.
 
+### `diff`
+
+`esc diff --json` prints every change that `esc sync --force` would make, as
+one object. It writes nothing and skips the update check. It exits 1 when
+`changes` is not empty and 0 when it is empty (`[]`). `--json` with
+`--against` is a usage error (exit 2).
+
+```json
+{"schema": 1, "command": "diff", "changes": [
+  {"path": "CLAUDE.md", "kind": "block", "action": "update", "diff": "diff --git ..."},
+  {"path": ".claude/skills/esc-org-demo", "kind": "dir", "action": "update",
+   "files": [{"path": "old.md", "action": "remove"},
+             {"path": "SKILL.md", "action": "update", "diff": "diff --git ..."},
+             {"path": "ref.md", "action": "add"}]},
+  {"path": ".mcp.json", "kind": "json-keys", "action": "update",
+   "servers": [{"name": "s-drop", "action": "remove"}]},
+  {"path": ".claude/rules/esc-org-retired.md", "kind": "file", "action": "remove"}
+]}
+```
+
+A change `action` is `create`, `update`, or `remove` (the pack no longer
+provides it). A file or server `action` is `add`, `update`, or `remove`.
+Only a managed block, a whole file, and an updated skill file carry a
+`diff`. A file that the team added to a skill directory and an MCP server
+that escapement does not own never appear: sync never changes them. A path
+that `--force` does not write (an unmanaged file at a target path, or a
+team file where the pack now puts one) does not appear either.
+
 ### Errors
 
-A failing `esc sync --json`, `esc status --json`, `esc init --json`, or
-`esc update --json` prints one error object to stdout instead of a report or
-result. stderr gets no `esc: ` line. `--json -h` also gives a usage object, not
-the flag listing.
+A failing `esc sync --json`, `esc status --json`, `esc init --json`,
+`esc update --json`, or `esc diff --json` prints one error object to stdout
+instead of a report or result. stderr gets no `esc: ` line. `--json -h` also
+gives a usage object, not the flag listing.
 
 ```json
 {
@@ -235,7 +263,7 @@ the flag listing.
 
 | Kind | Comes from | Exit |
 |---|---|---|
-| `usage` | `esc.ErrUsage`; a flag parse failure; a positional argument to `init`; an unknown command with `--json`; `update` without `--ref`, an `update` flag error, `update` source selection, and `init` over an existing `config.json` | 2, or 4 for the `update` and `init` paths |
+| `usage` | `esc.ErrUsage`; a flag parse failure; a positional argument to `init`; an unknown command with `--json`; `diff --json` with `--against`; `update` without `--ref`, an `update` flag error, `update` source selection, and `init` over an existing `config.json` | 2, or 4 for the `update` and `init` paths |
 | `config` | `esc.ErrConfig` (includes `esc.ErrServerData`) | 2 |
 | `manifest` | `esc.ErrManifest` | 4 |
 | `constraint` | `esc.ErrConstraint` | 1 |
@@ -259,7 +287,7 @@ applies: `signature`, `lock-mismatch`, `containment`, `old-format`,
 
 `esc status --json` with drift (and `--check`) or with a constraint finding
 is not a failure. It still prints the report, not an error object, and
-exits 1.
+exits 1. The same is true of `esc diff --json` with a change to show.
 
 `esc status` refuses every containment condition that `esc sync` refuses,
 with exit 4 and kind `containment`, before it reads through it. A skill that

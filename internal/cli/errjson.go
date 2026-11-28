@@ -156,8 +156,9 @@ func usageObject(exit int, detail string) errorObject {
 }
 
 // exitFindings is the only non-zero exit a --json command may return
-// without the error object. Only cmdStatus uses it: drift with --check, or
-// a constraint finding. The report on stdout explains the exit.
+// without the error object. cmdStatus uses it for drift with --check or a
+// constraint finding, and cmdDiff when there is a change to show. The
+// report on stdout explains the exit.
 const exitFindings = 1
 
 // wantsJSON scans args up to "--" for -json, --json, -json=V, and

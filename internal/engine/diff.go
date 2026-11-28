@@ -1,42 +1,425 @@
 package engine
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/tensorgroup/openescapement/internal/config"
+	"github.com/tensorgroup/openescapement/internal/lockfile"
 	"github.com/tensorgroup/openescapement/internal/render"
 	targetsPkg "github.com/tensorgroup/openescapement/internal/targets"
 )
 
-// DriftDiff returns a unified diff of expected vs actual for every planned
-// artifact that differs (block/file kinds). Empty string means no drift.
+// DriftDiff returns what `esc sync --force` would change, for a human: the
+// unified diff of every managed block and whole file, then one summary per
+// other change (a skill directory, a retired file, .mcp.json) that names the
+// files or the servers it changes. Empty string means no drift.
 func DriftDiff(ctx context.Context, root string, plan *PlanResult) (string, error) {
-	var out strings.Builder
+	lock, err := lockfile.Load(root)
+	if err != nil {
+		return "", err
+	}
+	changes, err := DriftChanges(ctx, root, plan, lock)
+	if err != nil {
+		return "", err
+	}
+	return RenderChanges(changes), nil
+}
+
+// Change is one artifact that `esc sync --force` would write or remove.
+// Action is "create" (nothing is on disk yet), "update", or "remove" (the
+// effective set no longer contains it). Diff is the unified diff of a
+// managed block or a whole file. Files lists the pack-provided files a skill
+// directory change writes or removes, and Servers the owned .mcp.json
+// entries. A file the team added to a skill directory and an MCP server
+// escapement does not own never appear: sync never changes them.
+type Change struct {
+	Path    string         `json:"path"`
+	Kind    string         `json:"kind"`
+	Action  string         `json:"action"`
+	Files   []FileChange   `json:"files,omitempty"`
+	Servers []ServerChange `json:"servers,omitempty"`
+	Diff    string         `json:"diff,omitempty"`
+}
+
+// FileChange is one pack-provided file in a skill directory. Action is
+// "add", "update", or "remove". Only "update" carries a Diff.
+type FileChange struct {
+	Path   string `json:"path"`
+	Action string `json:"action"`
+	Diff   string `json:"diff,omitempty"`
+}
+
+// ServerChange is one owned .mcp.json server. Action is "add", "update", or
+// "remove".
+type ServerChange struct {
+	Name   string `json:"name"`
+	Action string `json:"action"`
+}
+
+// Change actions.
+const (
+	actionCreate = "create"
+	actionUpdate = "update"
+	actionAdd    = "add"
+	actionRemove = "remove"
+)
+
+// DriftChanges returns what Apply(force=true) would change, without writing
+// anything. It walks the same decisions as Apply: every planned artifact
+// except one that force does not write (a pre-existing file or directory with
+// no lock entry, which is adopted or skipped as occupied, and a skill
+// directory where a team file stands at a new pack path), then the retired
+// skill directories, blocks, and whole files that the orphan passes remove
+// under force. The older-binary refusal for the built-in skills is not a
+// stop here: force overrides it, so the built-in skills are covered too.
+//
+// Containment runs first, exactly as in Apply and Status (exit 4).
+func DriftChanges(ctx context.Context, root string, plan *PlanResult, lock *lockfile.Lock) ([]Change, error) {
+	if err := checkPaths(root, plan, lock); err != nil {
+		return nil, err
+	}
+	changes := []Change{}
+	add := func(c *Change, err error) error {
+		if err == nil && c != nil {
+			changes = append(changes, *c)
+		}
+		return err
+	}
 	for _, a := range plan.Artifacts {
-		if a.Kind != KindBlock && a.Kind != KindFile {
+		if err := add(plannedChange(ctx, root, a, lock)); err != nil {
+			return nil, err
+		}
+	}
+	if lock == nil {
+		return changes, nil
+	}
+	desired := map[[2]string]bool{}
+	for _, a := range plan.Artifacts {
+		desired[[2]string{a.Kind, a.Path}] = true
+	}
+	// Apply's order: the dir pass, then the block pass, then the file pass.
+	for _, kind := range []string{KindDir, KindBlock, KindFile} {
+		for _, prev := range lock.Artifacts {
+			if prev.Kind != kind || desired[[2]string{prev.Kind, prev.Path}] {
+				continue
+			}
+			if err := add(retiredChange(ctx, root, prev)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return changes, nil
+}
+
+// plannedChange is the change Apply(force=true) makes to the planned
+// artifact a, or nil when it writes nothing different.
+func plannedChange(ctx context.Context, root string, a Artifact, lock *lockfile.Lock) (*Change, error) {
+	abs, err := containedPath(root, a.Path)
+	if err != nil {
+		return nil, err
+	}
+	prev := lock.Artifact(a.Path)
+	_, statErr := os.Lstat(abs)
+	exists := statErr == nil
+	if (a.Kind == KindDir || a.Kind == KindFile) && prev == nil && exists {
+		// Apply's occupied gate, outside force: adopted when identical,
+		// skipped when not. Neither writes to disk.
+		return nil, nil
+	}
+	if a.Kind == KindDir && prev != nil && classify(root, a, lock).State == Occupied {
+		// A team file at a new pack path: force does not override it.
+		return nil, nil
+	}
+	c := &Change{Path: a.Path, Kind: a.Kind, Action: actionUpdate}
+	if !exists {
+		c.Action = actionCreate
+	}
+	switch a.Kind {
+	case KindBlock, KindFile:
+		c.Diff, err = artifactDiff(ctx, root, a)
+		if err != nil || c.Diff == "" {
+			return nil, err
+		}
+	case KindDir:
+		var prevFiles []string
+		if prev != nil {
+			prevFiles = prev.Files
+		}
+		c.Files, err = dirFileChanges(ctx, abs, a, prevFiles)
+		if err != nil || len(c.Files) == 0 {
+			return nil, err
+		}
+	case KindJSONKeys:
+		var prevOwned []string
+		if prev != nil {
+			prevOwned = prev.Keys
+		}
+		var changed bool
+		c.Servers, changed, err = mcpServerChanges(abs, a, prevOwned)
+		if err != nil || !changed {
+			return nil, err
+		}
+	default:
+		return nil, nil
+	}
+	return c, nil
+}
+
+// dirFileChanges compares each pack-provided file of the skill directory a
+// (read from SrcFS or the disk) with the file at abs, and lists each file in
+// prevFiles that the pack dropped and that is still on disk. Files the team
+// added are never read or listed. The order is mergeDir's: removals, then
+// writes, each sorted.
+func dirFileChanges(ctx context.Context, abs string, a Artifact, prevFiles []string) ([]FileChange, error) {
+	provided := make(map[string]bool, len(a.Files))
+	for _, f := range a.Files {
+		provided[f] = true
+	}
+	var out []FileChange
+	dropped := append([]string(nil), prevFiles...)
+	sort.Strings(dropped)
+	for _, f := range dropped {
+		if provided[f] {
 			continue
 		}
-		d, err := artifactDiff(ctx, root, a)
+		target, err := dirEntryTarget(abs, a.Path, f)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		out.WriteString(d)
+		if _, err := os.Lstat(target); err == nil {
+			out = append(out, FileChange{Path: f, Action: actionRemove})
+		}
 	}
-	return out.String(), nil
+	files := append([]string(nil), a.Files...)
+	sort.Strings(files)
+	for _, f := range files {
+		want, err := packFile(a, f)
+		if err != nil {
+			return nil, err
+		}
+		target := filepath.Join(abs, filepath.FromSlash(f))
+		fi, err := os.Lstat(target)
+		if os.IsNotExist(err) || (err == nil && fi.IsDir()) {
+			// A directory at the path is a pack directory that became a
+			// file: its files are removals above.
+			out = append(out, FileChange{Path: f, Action: actionAdd})
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		got, err := os.ReadFile(target)
+		if err != nil {
+			return nil, err
+		}
+		if bytes.Equal(got, want) {
+			continue
+		}
+		d, err := gitDiff(ctx, got, want, path.Join(a.Path, f))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, FileChange{Path: f, Action: actionUpdate, Diff: d})
+	}
+	return out, nil
 }
+
+// packFile reads the pack-provided file f of the skill directory a from its
+// source: SrcFS for the built-in pack, the disk otherwise.
+func packFile(a Artifact, f string) ([]byte, error) {
+	if a.SrcFS != nil {
+		return fs.ReadFile(a.SrcFS, path.Join(a.SrcDir, f))
+	}
+	return os.ReadFile(filepath.Join(a.SrcDir, filepath.FromSlash(f)))
+}
+
+// mcpServerChanges merges a into the .mcp.json at abs exactly as Apply does,
+// without writing, and reports whether the file would change and which owned
+// servers change. A server escapement does not own is never compared or
+// named: only a's servers and prevOwned are. A merge error (a collision with
+// an unowned server, a file that does not parse) is Apply's error too.
+func mcpServerChanges(abs string, a Artifact, prevOwned []string) ([]ServerChange, bool, error) {
+	existing, err := os.ReadFile(abs)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, false, err
+	}
+	merged, _, err := render.MergeMCP(existing, a.Servers, prevOwned)
+	if err != nil {
+		return nil, false, err
+	}
+	if bytes.Equal(merged, existing) {
+		return nil, false, nil
+	}
+	cur, err := mcpServers(existing)
+	if err != nil {
+		return nil, false, err
+	}
+	next, err := mcpServers(merged)
+	if err != nil {
+		return nil, false, err
+	}
+	names := map[string]bool{}
+	for k := range a.Servers {
+		names[k] = true
+	}
+	for _, k := range prevOwned {
+		names[k] = true
+	}
+	sorted := make([]string, 0, len(names))
+	for k := range names {
+		sorted = append(sorted, k)
+	}
+	sort.Strings(sorted)
+	var out []ServerChange
+	for _, k := range sorted {
+		was, had := cur[k]
+		now, has := next[k]
+		switch {
+		case has && !had:
+			out = append(out, ServerChange{Name: k, Action: actionAdd})
+		case had && !has:
+			out = append(out, ServerChange{Name: k, Action: actionRemove})
+		case had && has && was != now:
+			out = append(out, ServerChange{Name: k, Action: actionUpdate})
+		}
+	}
+	return out, true, nil
+}
+
+// mcpServers returns each server entry of a .mcp.json document as compact
+// JSON, keyed by name. Numbers keep their exact digits. A missing or blank
+// document has none.
+func mcpServers(doc []byte) (map[string]string, error) {
+	out := map[string]string{}
+	if len(bytes.TrimSpace(doc)) == 0 {
+		return out, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(doc))
+	dec.UseNumber()
+	var parsed struct {
+		Servers map[string]any `json:"mcpServers"`
+	}
+	if err := dec.Decode(&parsed); err != nil {
+		return nil, err
+	}
+	for k, v := range parsed.Servers {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = string(b)
+	}
+	return out, nil
+}
+
+// retiredChange is what Apply(force=true)'s orphan passes do to the lock
+// entry prev, which the effective set no longer contains: remove the
+// pack-provided files of a skill directory (never a file the team added),
+// remove a managed block, or remove a whole file. nil when it is already
+// gone. checkPaths has already refused an unowned or hostile entry.
+func retiredChange(ctx context.Context, root string, prev lockfile.LockArtifact) (*Change, error) {
+	c := &Change{Path: prev.Path, Kind: prev.Kind, Action: actionRemove}
+	switch prev.Kind {
+	case KindDir:
+		abs, err := containedPath(root, prev.Path)
+		if err != nil {
+			return nil, err
+		}
+		if fi, err := os.Lstat(abs); err != nil || !fi.IsDir() {
+			return nil, nil
+		}
+		files := append([]string(nil), prev.Files...)
+		sort.Strings(files)
+		for _, f := range files {
+			target, err := dirEntryTarget(abs, prev.Path, f)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := os.Lstat(target); err == nil {
+				c.Files = append(c.Files, FileChange{Path: f, Action: actionRemove})
+			}
+		}
+		if len(c.Files) == 0 {
+			return nil, nil
+		}
+	case KindBlock:
+		abs, err := containedPath(root, prev.Path)
+		if err != nil {
+			return nil, err
+		}
+		existing, err := os.ReadFile(abs)
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		out, removed, err := render.RemoveBlock(existing)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", prev.Path, err)
+		}
+		if !removed {
+			return nil, nil
+		}
+		if c.Diff, err = gitDiff(ctx, existing, out, prev.Path); err != nil {
+			return nil, err
+		}
+	case KindFile:
+		_, _, gone, err := inspectOrphanFile(root, prev)
+		if err != nil || gone {
+			return nil, err
+		}
+	default:
+		return nil, nil
+	}
+	return c, nil
+}
+
+// RenderChanges is the human form of changes: every unified diff first, in
+// order (a block or a whole file, then each updated skill file), then one
+// summary for each change that has no single diff of its own.
+func RenderChanges(changes []Change) string {
+	var out strings.Builder
+	for _, c := range changes {
+		out.WriteString(c.Diff)
+		for _, f := range c.Files {
+			out.WriteString(f.Diff)
+		}
+	}
+	for _, c := range changes {
+		if c.Diff != "" {
+			continue
+		}
+		fmt.Fprintf(&out, "  %s %s\n", c.Action, c.Path)
+		for _, f := range c.Files {
+			fmt.Fprintf(&out, "    %s: %s\n", pastTense[f.Action], f.Path)
+		}
+		for _, s := range c.Servers {
+			fmt.Fprintf(&out, "    server %s: %s\n", pastTense[s.Action], s.Name)
+		}
+	}
+	return out.String()
+}
+
+// pastTense is the human word for a file or server action.
+var pastTense = map[string]string{actionAdd: "added", actionUpdate: "changed", actionRemove: "removed"}
 
 // artifactDiff returns the unified diff between what's on disk now and what
 // a would produce after sync (prospectiveContent), or "" if they match. It
 // only makes sense for KindBlock/KindFile — the two kinds where "diff"
 // means a single file's content rather than a whole-tree or owned-subset
 // hash — callers are responsible for filtering to those kinds first (both
-// DriftDiff above and PopulateDiffs in report.go do). Extracted so the
+// plannedChange above and PopulateDiffs in report.go do). Extracted so the
 // human `esc diff` path and the --json report's Alteration.Diff can never
 // disagree about what a diff looks like.
 func artifactDiff(ctx context.Context, root string, a Artifact) (string, error) {

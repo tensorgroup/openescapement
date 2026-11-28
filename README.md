@@ -322,7 +322,7 @@ matching prompt for a brand-new project; see
 | See the rules before they land | `esc render --stdout` | the Markdown each file will get (no skills or MCP entries) |
 | Write the rules into the repo | `esc sync` | `Synced 1 pack(s), 6 artifact(s) applied, 0 skipped:` |
 | Check for drift (CI) | `esc status --check` | `All policy artifacts in sync.` and exit 0, or `Drift detected.` and exit 1 |
-| See what changed | `esc diff` | a unified diff of the Markdown files: actual (`-`) against expected (`+`); exit 1 when they differ. Skills and MCP entries are left out; `esc status --check` covers them |
+| See what changed | `esc diff` | everything `esc sync --force` would change: a unified diff of each Markdown file (actual `-`, expected `+`), then the skill files, retired files, and MCP servers it adds, changes, or removes; exit 1 when there is a change. `--json` gives the same list as one object |
 | Review a new pack version first | `esc diff --against v2.0.0` | the policy change, before you move the pin |
 | Move to a new pack version | `esc update --ref v2.0.0` | `Updated <source>: <old> → v2.0.0`; then `esc diff`, `esc sync`, and a PR |
 | Undo a hand edit in a block | `esc sync --force` | the pack's block again; your other text stays |

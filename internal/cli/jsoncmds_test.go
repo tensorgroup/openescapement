@@ -49,7 +49,7 @@ func registersJSON(fn *ast.FuncDecl) bool {
 
 // checkJSONCommand applies the command guard (R6) to fn: every return has
 // one result, and that result is the literal 0, o.fail(...) or o.usage(...)
-// on the function's own *cmdOut, or exitFindings (cmdStatus only). No call
+// on the function's own *cmdOut, or exitFindings (cmdStatus and cmdDiff only). No call
 // to exitCode appears anywhere in the body, and the body creates exactly one
 // newCmdOut: a second one would keep its own JSON state, so a failure
 // through it could print human text in --json mode, or a second object.
@@ -93,7 +93,7 @@ func checkJSONCommand(fset *token.FileSet, fn *ast.FuncDecl) []string {
 		case *ast.BasicLit:
 			return x.Kind == token.INT && x.Value == "0"
 		case *ast.Ident:
-			return x.Name == "exitFindings" && name == "cmdStatus"
+			return x.Name == "exitFindings" && (name == "cmdStatus" || name == "cmdDiff")
 		case *ast.CallExpr:
 			sel, ok := x.Fun.(*ast.SelectorExpr)
 			if !ok {
@@ -158,7 +158,7 @@ func TestJSONCommandsFailThroughCmdOut(t *testing.T) {
 		}
 	}
 	sort.Strings(names)
-	if want := []string{"cmdInit", "cmdStatus", "cmdSync", "cmdUpdate"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"cmdDiff", "cmdInit", "cmdStatus", "cmdSync", "cmdUpdate"}; !reflect.DeepEqual(names, want) {
 		t.Errorf("functions that register a json flag = %v, want %v", names, want)
 	}
 }

@@ -879,39 +879,59 @@ func anyAmendment(fs []engine.Finding) bool {
 	return false
 }
 
+// diffResult is the success object of `esc diff --json`.
+type diffResult struct {
+	Schema  int             `json:"schema"`
+	Command string          `json:"command"`
+	Changes []engine.Change `json:"changes"`
+}
+
+// cmdDiff fails through o (cmdOut). Its one other non-zero exit is
+// exitFindings: the diff (or the JSON object) on stdout names the changes.
 func cmdDiff(ctx context.Context, root string, args []string, stdout, stderr io.Writer) int {
+	o := newCmdOut(stdout, stderr)
 	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs.SetOutput(flagOutput(args, stderr))
 	against := fs.String("against", "", "compare rendered policy against another pack ref")
 	src := fs.String("source", "", "which configured pack source to re-pin (for --against)")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	asJSON := fs.Bool("json", false, "print every change that esc sync --force would make as one JSON object (skips the update check)")
+	perr := fs.Parse(args)
+	o.setJSON(perr == nil, *asJSON, args)
+	if perr != nil {
+		return o.usage(2, flagDetail(o, perr))
 	}
-	// Both plans are read-only and run before the update check (Decision
-	// 11), so a comparison ref that is old-format or does not resolve stops
-	// before the check can append to the update-check log.
-	plans := func() (cur, next *engine.PlanResult, err error) {
-		if cur, err = engine.Plan(ctx, root); err != nil {
-			return nil, nil, err
-		}
-		if *against != "" {
-			if next, err = engine.PlanWithRef(ctx, root, *src, *against); err != nil {
-				return nil, nil, err
-			}
-		}
-		return cur, next, nil
+	if o.json && *against != "" {
+		return o.usage(2, "diff: --json cannot be used with --against")
 	}
 	if err := config.CheckOld(root); err != nil {
-		return exitCode(err, stderr)
+		return o.fail(err)
 	}
-	cur, next, err := plans()
+	cur, next, err := diffPlans(ctx, root, *src, *against)
 	if err != nil {
-		return exitCode(err, stderr)
+		return o.fail(err)
 	}
-	if checkForUpdates(ctx, root, stderr) {
-		if cur, next, err = plans(); err != nil {
-			return exitCode(err, stderr)
+	// The check can prompt on stdin and write to stderr: --json never runs it.
+	if !o.json && checkForUpdates(ctx, root, stderr) {
+		if cur, next, err = diffPlans(ctx, root, *src, *against); err != nil {
+			return o.fail(err)
 		}
+	}
+	if o.json {
+		lock, err := lockfile.Load(root)
+		if err != nil {
+			return o.fail(err)
+		}
+		changes, err := engine.DriftChanges(ctx, root, cur, lock)
+		if err != nil {
+			return o.fail(err)
+		}
+		if err := writeJSONValue(o.stdout, diffResult{Schema: 1, Command: "diff", Changes: changes}); err != nil {
+			return o.fail(err)
+		}
+		if len(changes) > 0 {
+			return exitFindings
+		}
+		return 0
 	}
 	var out string
 	if *against == "" {
@@ -920,13 +940,29 @@ func cmdDiff(ctx context.Context, root string, args []string, stdout, stderr io.
 		out, err = engine.PolicyDiff(ctx, cur, next)
 	}
 	if err != nil {
-		return exitCode(err, stderr)
+		return o.fail(err)
 	}
-	fmt.Fprint(stdout, out)
+	fmt.Fprint(o.stdout, out)
 	if out != "" {
-		return 1
+		return exitFindings
 	}
 	return 0
+}
+
+// diffPlans plans the repo and, when against is set, the repo with one pack
+// re-pinned to against. Both plans are read-only and run before the update
+// check (Decision 11), so a comparison ref that is old-format or does not
+// resolve stops before the check can append to the update-check log.
+func diffPlans(ctx context.Context, root, src, against string) (cur, next *engine.PlanResult, err error) {
+	if cur, err = engine.Plan(ctx, root); err != nil {
+		return nil, nil, err
+	}
+	if against != "" {
+		if next, err = engine.PlanWithRef(ctx, root, src, against); err != nil {
+			return nil, nil, err
+		}
+	}
+	return cur, next, nil
 }
 
 // updateResult is the success object of `esc update --json`.
