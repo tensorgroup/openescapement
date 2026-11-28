@@ -2,7 +2,6 @@ package pack
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -31,7 +30,12 @@ var ruleStem = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 // pack's manifest name, included in the error so the operator can tell which
 // pack authored the offending rule without cross-referencing the path.
 func loadFragment(packDir, packName, rel string, customNames map[string]bool) (*Fragment, error) {
-	raw, err := os.ReadFile(filepath.Join(packDir, rel))
+	return loadFragmentFrom(diskReader{packDir}, packName, rel, customNames)
+}
+
+// loadFragmentFrom is loadFragment over any packReader.
+func loadFragmentFrom(r packReader, packName, rel string, customNames map[string]bool) (*Fragment, error) {
+	raw, err := r.readFile(rel)
 	if err != nil {
 		return nil, fmt.Errorf("%w: rule %s: %w", esc.ErrManifest, rel, err)
 	}

@@ -34,8 +34,39 @@ import (
 // that's a pre-existing, separately tracked limitation, not something this
 // function changes.
 func DirFiles(dir string) ([]string, error) {
+	return collectFiles(dir,
+		func(fn fs.WalkDirFunc) error { return filepath.WalkDir(dir, fn) },
+		func(p string) (string, error) {
+			rel, err := filepath.Rel(dir, p)
+			return filepath.ToSlash(rel), err
+		})
+}
+
+// DirFilesFS is DirFiles over an fs.FS: the sorted, slash-separated paths of
+// every regular file under dir, relative to dir. dir must pass fs.ValidPath
+// ("." is the root). It applies the same rules as DirFiles through the same
+// walk body, so a disk skill directory and an embedded one can never be
+// filtered differently.
+func DirFilesFS(fsys fs.FS, dir string) ([]string, error) {
+	if !fs.ValidPath(dir) {
+		return nil, fmt.Errorf("%w: invalid directory %q in a pack file system", esc.ErrManifest, dir)
+	}
+	return collectFiles(dir,
+		func(fn fs.WalkDirFunc) error { return fs.WalkDir(fsys, dir, fn) },
+		func(p string) (string, error) {
+			if dir == "." {
+				return p, nil
+			}
+			return strings.TrimPrefix(p, dir+"/"), nil
+		})
+}
+
+// collectFiles is the one walk body behind DirFiles and DirFilesFS. walk runs
+// the traversal; relOf turns a walked path into the slash-separated path
+// relative to dir.
+func collectFiles(dir string, walk func(fs.WalkDirFunc) error, relOf func(string) (string, error)) ([]string, error) {
 	var files []string
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	err := walk(func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -54,11 +85,10 @@ func DirFiles(dir string) ([]string, error) {
 		if d.IsDir() {
 			return nil
 		}
-		rel, err := filepath.Rel(dir, path)
+		rel, err := relOf(path)
 		if err != nil {
 			return err
 		}
-		rel = filepath.ToSlash(rel)
 		// The lockfile Files check (engine's canonicalEntry) refuses a name
 		// that is not canonical, a backslash included. A pack that ships one
 		// would sync once, record it, and then stop every later status and
@@ -103,6 +133,27 @@ func DirHash(dir string) (string, error) {
 	return DirHashOf(dir, files)
 }
 
+// DirHashFS is DirHash over an fs.FS: the same canonical hash of every
+// regular file under dir, as found by DirFilesFS.
+func DirHashFS(fsys fs.FS, dir string) (string, error) {
+	files, err := DirFilesFS(fsys, dir)
+	if err != nil {
+		return "", err
+	}
+	return DirHashOfFS(fsys, dir, files)
+}
+
+// DirHashOfFS is DirHashOf over an fs.FS. For the same bytes it returns the
+// same hash as DirHashOf on a disk copy.
+func DirHashOfFS(fsys fs.FS, dir string, rel []string) (string, error) {
+	if !fs.ValidPath(dir) {
+		return "", fmt.Errorf("%w: invalid directory %q in a pack file system", esc.ErrManifest, dir)
+	}
+	return hashFiles(rel, func(r string) ([]byte, error) {
+		return fs.ReadFile(fsys, path.Join(dir, r))
+	})
+}
+
 // DirHashOf computes the same canonical hash as DirHash, but only over the
 // given slash-separated paths relative to dir, rather than every file in the
 // tree. This is what lets a dir artifact's managed hash cover exactly the
@@ -112,13 +163,21 @@ func DirHash(dir string) (string, error) {
 // copy before hashing so DirHashOf(dir, allFiles) agrees byte-for-byte with
 // DirHash(dir) regardless of the caller's ordering.
 func DirHashOf(dir string, rel []string) (string, error) {
+	return hashFiles(rel, func(r string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(dir, filepath.FromSlash(r)))
+	})
+}
+
+// hashFiles is the one hashing loop behind DirHashOf and DirHashOfFS: the
+// sorted paths, each followed by its content, both NUL-terminated.
+func hashFiles(rel []string, read func(string) ([]byte, error)) (string, error) {
 	files := append([]string(nil), rel...)
 	sort.Strings(files)
 	h := sha256.New()
 	for _, r := range files {
 		io.WriteString(h, r)
 		h.Write([]byte{0})
-		content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(r)))
+		content, err := read(r)
 		if err != nil {
 			return "", err
 		}

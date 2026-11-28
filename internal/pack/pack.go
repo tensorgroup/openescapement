@@ -4,8 +4,8 @@ package pack
 
 import (
 	"fmt"
+	"io/fs"
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -92,6 +92,12 @@ type Pack struct {
 	Manifest  Manifest
 	Fragments []Fragment
 	Warnings  []string // non-fatal authoring lint (populated by Load; printed only by esc pack commands)
+
+	// FS is the file system an fs.FS pack was read from; nil for a disk pack.
+	// Dir is then only a label.
+	FS fs.FS
+	// Builtin marks the pack that ships inside the binary. The engine sets it.
+	Builtin bool
 }
 
 var validCatalogStatus = map[string]bool{
@@ -126,7 +132,23 @@ func Load(dir string) (*Pack, error) {
 	if err := esc.CheckOldFile(esc.ErrManifest, dir, OldManifestFile, ManifestFile); err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, ManifestFile))
+	return load(diskReader{dir}, dir)
+}
+
+// LoadFS reads and validates the pack rooted at the top of fsys. label becomes
+// Pack.Dir and names the location in error text. It does not look for an old
+// pack.yaml: an fs.FS pack is built into the binary, never a user's checkout.
+func LoadFS(fsys fs.FS, label string) (*Pack, error) {
+	p, err := load(fsReader{fsys}, label)
+	if err != nil {
+		return nil, err
+	}
+	p.FS = fsys
+	return p, nil
+}
+
+func load(r packReader, dir string) (*Pack, error) {
+	raw, err := r.readFile(ManifestFile)
 	if err != nil {
 		return nil, fmt.Errorf("%w: reading %s in %s: %w", esc.ErrManifest, ManifestFile, dir, err)
 	}
@@ -134,7 +156,7 @@ func Load(dir string) (*Pack, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := m.validate(dir); err != nil {
+	if err := m.validate(r); err != nil {
 		return nil, err
 	}
 	p := &Pack{Dir: dir, Manifest: *m}
@@ -144,7 +166,7 @@ func Load(dir string) (*Pack, error) {
 		customNames[ct.Name] = true
 	}
 	for _, rel := range m.Rules {
-		frag, err := loadFragment(dir, m.Name, rel, customNames)
+		frag, err := loadFragmentFrom(r, m.Name, rel, customNames)
 		if err != nil {
 			return nil, err
 		}
@@ -179,7 +201,7 @@ func namesRulesTarget(f Fragment) bool {
 // validVersion is the manifest version charset: one semver-shaped token.
 var validVersion = regexp.MustCompile(`^[0-9A-Za-z.+-]+$`)
 
-func (m *Manifest) validate(dir string) error {
+func (m *Manifest) validate(r packReader) error {
 	fail := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", esc.ErrManifest, fmt.Sprintf(format, a...))
 	}
@@ -204,7 +226,7 @@ func (m *Manifest) validate(dir string) error {
 		if err := safeRel(rel); err != nil {
 			return fail("rule %v", err)
 		}
-		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+		if _, err := r.stat(rel); err != nil {
 			return fail("rule file %s: %v", rel, err)
 		}
 	}
@@ -214,7 +236,7 @@ func (m *Manifest) validate(dir string) error {
 		if err := safeRel(rel); err != nil {
 			return fail("skill %v", err)
 		}
-		info, err := os.Stat(filepath.Join(dir, rel))
+		info, err := r.stat(rel)
 		if err != nil || !info.IsDir() {
 			return fail("skill %s: not a directory", rel)
 		}
