@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/tensorgroup/openescapement/internal/lockfile"
 	"github.com/tensorgroup/openescapement/internal/pack"
 	"github.com/tensorgroup/openescapement/internal/publisher"
+	"github.com/tensorgroup/openescapement/internal/render"
 	"github.com/tensorgroup/openescapement/internal/updatecheck"
 )
 
@@ -62,9 +65,12 @@ func resolveVersion(stamped string, readBuildInfo func() (*debug.BuildInfo, bool
 const usage = `esc — deterministic governance for your AI usage
 
 Usage:
-  esc init [--yes]                Scaffold .escapement/config.json
+  esc init [--yes] [--with-skills] [--marker above|end] [--json]
+                                 Scaffold .escapement/config.json
                                  --yes accepts the recommended (no-write)
-                                 answer to every placement prompt
+                                 answer to every prompt
+                                 --with-skills adds the esc skills (builtin:esc) without asking
+                                 --marker writes the block marker into the files it found (needs git)
   esc sync [--force]             Fetch, verify, render, and write policy artifacts
                                  --force overwrites hand-edited managed regions
   esc status [--check]           Report drift; --check exits non-zero on findings
@@ -163,11 +169,14 @@ func exitCode(err error, stderr io.Writer) int {
 // repo never had. An empty targets list is omitted entirely: empty (or
 // absent) means "all targets" (config.Config.Targets), the correct default
 // for a greenfield repo.
-func configTemplate(targets []string) *config.Config {
+func configTemplate(targets []string, skills bool) *config.Config {
 	c := &config.Config{
 		Schema:             config.Schema,
 		Packs:              []config.PackRef{},
 		AllowedSignersFile: ".escapement/allowed_signers",
+	}
+	if skills {
+		c.Packs = append(c.Packs, config.PackRef{Source: config.BuiltinSource})
 	}
 	if len(targets) > 0 {
 		c.Notes = "targets lists what esc init found in this repo. Remove an entry to stop managing that target."
@@ -191,6 +200,8 @@ type initResult struct {
 	Config   string         `json:"config"`
 	Targets  []string       `json:"targets"`
 	Detected []initDetected `json:"detected"`
+	Skills   bool           `json:"skills"`
+	Marked   []string       `json:"marked"`
 }
 
 type initDetected struct {
@@ -207,7 +218,9 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 	o := newCmdOut(stdout, stderr)
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(flagOutput(args, stderr))
-	yes := fs.Bool("yes", false, "take the recommended answer instead of asking\n(the recommended answer declines the placement marker, so --yes never modifies a detected file)")
+	yes := fs.Bool("yes", false, "take the recommended answer for every question no flag answers (the recommended answers add nothing and modify no detected file)")
+	withSkills := fs.Bool("with-skills", false, "add the esc skills (builtin:esc) to the config without asking")
+	marker := fs.String("marker", "", "write the managed-block marker into each eligible detected file: above (below any frontmatter) or end; needs a git repository")
 	asJSON := fs.Bool("json", false, "print a machine-readable JSON result instead of human-readable output (never prompts)")
 	perr := fs.Parse(args)
 	o.setJSON(perr == nil, *asJSON, args)
@@ -222,8 +235,10 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 	// caller plainly did not mean.
 	if fs.NArg() > 0 {
 		// The flag package stops at the first positional argument, so a
-		// --json after it was never parsed. init has only boolean flags, so
-		// scanning the whole argument list cannot mistake a value for it.
+		// --json after it was never parsed. wantsJSON scans the whole
+		// argument list. --marker is the one flag with a value; only a
+		// value spelled like --json could be misread, and that run is a
+		// usage error either way.
 		o.json = wantsJSON(args)
 		return o.usage(2, fmt.Sprintf("esc init takes no arguments (got %q); run it from the repository root, or use `cd`\n", fs.Arg(0)))
 	}
@@ -235,22 +250,60 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 	if err := config.CheckOld(root); err != nil {
 		return o.fail(err)
 	}
-	cfgPath := config.Path(root)
-	if _, err := os.Stat(cfgPath); err == nil {
-		return o.fail(asUsage(fmt.Errorf("%s already exists", cfgPath)))
-	}
 	// Detection is read-only and runs before anything is written: a
 	// detection error must abort before the repo is touched.
 	detected, err := detectExisting(root)
 	if err != nil {
 		return o.fail(err)
 	}
+	// Lstat, not Stat: a symlink at config.json, dangling or not, is a
+	// containment refusal, the same one status and sync give. Any other
+	// existing entry is the usage error a skill must not "fix" by deleting
+	// the config.
+	cfgPath := config.Path(root)
+	if fi, err := os.Lstat(cfgPath); err == nil {
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return o.fail(esc.Containmentf("refusing to write %s: it is a symlink", cfgPath))
+		}
+		return o.fail(asUsage(fmt.Errorf("%s already exists", cfgPath)))
+	}
+	// --marker is checked in full before any write: the value, then whether
+	// git can undo what the flag writes.
+	markerPos, err := parseMarker(*marker)
+	if err != nil {
+		return o.fail(err)
+	}
+	if markerPos != placeDefault {
+		if err := markerNeedsGit(ctx, root); err != nil {
+			return o.fail(err)
+		}
+	}
+	// One reader for every question init asks, made here, before the
+	// greenfield return below, so the skills question is asked in a
+	// greenfield repo too. A fresh reader per question would lose whatever
+	// the first read buffered past its newline. JSON mode never prompts,
+	// and no reader is made when flags already answer every question.
+	var br *bufio.Reader
+	if !o.json && (!*withSkills || markerPos == placeDefault) {
+		if in, interactive := initInteractive(*yes); interactive {
+			br = bufio.NewReader(in)
+		}
+	}
+	// The skills question comes before the first write, so a Ctrl-C here
+	// leaves nothing behind.
+	addSkills := *withSkills
+	if !addSkills && br != nil {
+		addSkills = askSkills(o.stdout, br)
+	}
 	// EnsureDir refuses a symlinked .escapement before the first write.
 	if err := config.EnsureDir(root); err != nil {
 		return o.fail(err)
 	}
 	targets := detectedTargets(detected)
-	if err := configTemplate(targets).Save(root); err != nil {
+	if addSkills {
+		targets = withSkillsTarget(targets)
+	}
+	if err := configTemplate(targets, addSkills).Save(root); err != nil {
 		return o.fail(err)
 	}
 	// Scaffold only what is absent. Lstat sees a symlink (even a dangling
@@ -273,32 +326,67 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 		}
 	}
 	if o.json {
-		return o.fail(writeInitResult(o.stdout, targets, detected))
+		// The skip lines are human output; JSON reports what was marked.
+		marked, err := applyMarker(ctx, root, io.Discard, detected, markerPos)
+		if err != nil {
+			return o.fail(err)
+		}
+		return o.fail(writeInitResult(o.stdout, targets, detected, addSkills, marked))
+	}
+	fmt.Fprintf(o.stdout, "Initialized %s\n", cfgPath)
+	if addSkills {
+		fmt.Fprintf(o.stdout, "Added the esc skills (%s). `esc sync` writes them to .claude/skills.\n", config.BuiltinSource)
 	}
 	if len(detected) == 0 {
-		fmt.Fprintf(o.stdout, "Initialized %s\nAdd pack sources to the config, then run `esc sync`.\n", cfgPath)
+		fmt.Fprintln(o.stdout, "Add pack sources to the config, then run `esc sync`.")
 		return 0
 	}
-	fmt.Fprintf(o.stdout, "Initialized %s\n\n", cfgPath)
+	fmt.Fprintln(o.stdout)
 	explainDetection(o.stdout, detected)
-	// Offer comes last: everything above it is config scaffolding that a
-	// user who declines every offer still ends up with, working. A failure
-	// here (as opposed to a routine dirty-file skip, which offerPlacement
-	// only prints) still leaves that scaffolding in place, but must not
-	// exit 0: a script relying on the exit code needs to be able to tell a
-	// placement write actually failed.
-	return o.fail(offerPlacement(ctx, root, o.stdout, detected, *yes))
+	// The marker comes last: everything above it is config scaffolding that
+	// a user who declines every offer still ends up with, working. A write
+	// failure here (as opposed to a routine skip, which is only printed)
+	// still leaves that scaffolding in place, but must not exit 0: a script
+	// relying on the exit code needs to be able to tell a write failed.
+	if markerPos != placeDefault {
+		_, err := applyMarker(ctx, root, o.stdout, detected, markerPos)
+		return o.fail(err)
+	}
+	_, err = offerPlacement(ctx, root, o.stdout, detected, br)
+	return o.fail(err)
+}
+
+// withSkillsTarget adds the skills target to an explicit targets list that
+// lacks it, in targetOrder order. An empty list means all targets, which
+// already include skills, so it stays empty.
+func withSkillsTarget(targets []string) []string {
+	if len(targets) == 0 || slices.Contains(targets, render.TargetSkills) {
+		return targets
+	}
+	present := map[string]bool{render.TargetSkills: true}
+	for _, t := range targets {
+		present[t] = true
+	}
+	out := []string{}
+	for _, t := range targetOrder {
+		if present[t] {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // writeInitResult writes the init success object. targets is exactly what
 // init wrote into config.json; nil encodes as [].
-func writeInitResult(w io.Writer, targets []string, detected []Detected) error {
+func writeInitResult(w io.Writer, targets []string, detected []Detected, skills bool, marked []string) error {
 	res := initResult{
 		Schema:   1,
 		Command:  "init",
 		Config:   filepath.ToSlash(filepath.Join(config.Dir, "config.json")),
 		Targets:  append([]string{}, targets...),
 		Detected: []initDetected{},
+		Skills:   skills,
+		Marked:   append([]string{}, marked...),
 	}
 	for _, d := range orderDetected(detected) {
 		res.Detected = append(res.Detected, initDetected{Target: d.Target, Path: d.Path})

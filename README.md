@@ -183,9 +183,10 @@ Found CLAUDE.md (3 lines).
 To place the block somewhere else, put <!-- escapement:block --> where you want it before syncing.
 ```
 
-The first line shows the absolute path of the config. On a terminal, `esc init` then asks
-one question: `Place the marker now? [y/N]`. Press Enter to keep the default: the block goes
-below the file's title, and nothing is written now.
+The first line shows the absolute path of the config. On a terminal, `esc init` first asks
+`Add the esc skills to this repo? [y/N]`, then `Place the marker now? [y/N]`. Press Enter twice
+to keep both defaults: no skills, and the block goes below the file's title. The marker
+question covers only files git tracks with no uncommitted changes.
 
 `esc init` creates `.escapement/config.json`, `.escapement/allowed_signers`, and
 `.escapement/.gitignore`. It never writes policy into your files. It lists only the

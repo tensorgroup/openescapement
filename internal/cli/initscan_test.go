@@ -399,7 +399,7 @@ func TestInitExplainsAllSixDetectedTargets(t *testing.T) {
 
 func TestConfigTemplateTargets(t *testing.T) {
 	enc := func(targets []string) string {
-		b, err := configTemplate(targets).Encode()
+		b, err := configTemplate(targets, false).Encode()
 		if err != nil {
 			t.Fatal(err)
 		}

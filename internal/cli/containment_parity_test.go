@@ -137,7 +137,8 @@ func parityCases() []parityCase {
 				return root, []string{moved}
 			}},
 		// Item 2: config.json is read with no-follow.
-		{name: "symlinked config.json", detail: "config.json: it is a symlink", extra: initAndUpdate[:2],
+		// R5: init Lstats config.json too, so it refuses the same link.
+		{name: "symlinked config.json", detail: "config.json: it is a symlink", extra: initAndUpdate,
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -148,6 +149,18 @@ func parityCases() []parityCase {
 					t.Fatal(err)
 				}
 				symlinkOrSkip(t, moved, cfg)
+				return root, []string{outside}
+			}},
+		{name: "dangling symlinked config.json", detail: "config.json: it is a symlink", extra: initAndUpdate,
+			setup: func(t *testing.T) (string, []string) {
+				root := setupGovernedRepo(t)
+				runEsc(t, root, "sync")
+				cfg := filepath.Join(root, ".escapement", "config.json")
+				outside := t.TempDir()
+				if err := os.Remove(cfg); err != nil {
+					t.Fatal(err)
+				}
+				symlinkOrSkip(t, filepath.Join(outside, "config.json"), cfg)
 				return root, []string{outside}
 			}},
 		// Item 3: the orphan passes fail closed on the entry's own path.
