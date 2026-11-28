@@ -979,7 +979,9 @@ func cmdUpdate(ctx context.Context, root string, args []string, stdout, stderr i
 		return o.fail(err)
 	}
 	// Refresh the lock's pack resolution; artifacts stay as last synced.
-	lock := &lockfile.Lock{Schema: 1, Packs: plan.Packs}
+	// The built-in record keeps naming the skills on disk (or stays absent):
+	// update writes no artifact.
+	lock := &lockfile.Lock{Schema: 1, Packs: engine.WithPriorBuiltin(plan.Packs, prev)}
 	if prev != nil {
 		lock.Artifacts = prev.Artifacts
 	}

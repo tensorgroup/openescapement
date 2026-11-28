@@ -472,6 +472,59 @@ func planBuiltin(lock *lockfile.Lock) (*pack.Pack, lockfile.LockPack, error) {
 	return p, lockfile.LockPack{Source: config.BuiltinSource, Hash: hash, EscVersion: version}, nil
 }
 
+// builtinBehind reports whether the running esc is older than the esc whose
+// skills are on disk (Decision 4): the lock has a builtin:esc record, its
+// hash differs from the running binary's embedded hash, its version is a
+// release, and the running version is a dev build or an older release. A
+// locked dev build (including "") is replaced by anything, and the same
+// hash never refuses.
+func builtinBehind(locked *lockfile.LockPack, runningHash, runningVersion string) bool {
+	if locked == nil || locked.Hash == runningHash || !source.IsRelease(locked.EscVersion) {
+		return false
+	}
+	return !source.IsRelease(runningVersion) || source.CompareRelease(runningVersion, locked.EscVersion) < 0
+}
+
+// behindDetail is the refusal and finding text for an older esc.
+func behindDetail(locked string) string {
+	return "this repo's esc skills were written by esc " + locked + "; upgrade esc to " + locked +
+		" or later, or run `esc sync --force` to install this binary's skills"
+}
+
+// behindError is sync's refusal on an older esc. Its text is exactly
+// behindDetail, with no "constraint violation:" prefix in human or JSON
+// output, and it matches esc.ErrConstraint (exit 1, kind constraint).
+type behindError struct{ locked string }
+
+func (e *behindError) Error() string        { return behindDetail(e.locked) }
+func (e *behindError) Is(target error) bool { return target == esc.ErrConstraint }
+
+// plannedBuiltinHash returns the builtin:esc hash the plan carries, and
+// false when the plan has no built-in pack.
+func plannedBuiltinHash(p *PlanResult) (string, bool) {
+	for _, lp := range p.Packs {
+		if lp.Source == config.BuiltinSource {
+			return lp.Hash, true
+		}
+	}
+	return "", false
+}
+
+// planBehind reports whether p, against lock, is an older esc on newer
+// skills, and the locked version when it is. It reads the running EscVersion,
+// never the version the plan recorded.
+func planBehind(p *PlanResult, lock *lockfile.Lock) (string, bool) {
+	hash, ok := plannedBuiltinHash(p)
+	if !ok {
+		return "", false
+	}
+	locked := lock.Pack(config.BuiltinSource, "")
+	if !builtinBehind(locked, hash, EscVersion) {
+		return "", false
+	}
+	return locked.EscVersion, true
+}
+
 // onlySkills reports whether m carries nothing but schema, name, version,
 // description, notes, and skills: the only fields the built-in pack may set.
 func onlySkills(m pack.Manifest) bool {

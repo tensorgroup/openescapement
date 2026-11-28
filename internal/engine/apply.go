@@ -637,6 +637,13 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 	if err := checkPaths(root, p, prevLock); err != nil {
 		return nil, err
 	}
+	// An older esc refuses to sync different built-in skills (Decision 4).
+	// Decided on the lock loaded here and the running binary, never on what
+	// the plan recorded, and after containment: a repo with both gets the
+	// containment refusal (exit 4).
+	if lockedVersion, behind := planBehind(p, prevLock); behind && !force {
+		return nil, &behindError{locked: lockedVersion}
+	}
 	if err := config.EnsureDir(root); err != nil {
 		return nil, err
 	}
@@ -1083,7 +1090,7 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 
 	packs := p.Packs
 	if builtinSkipped {
-		packs = withPriorBuiltin(p.Packs, prevLock)
+		packs = WithPriorBuiltin(p.Packs, prevLock)
 	}
 	lock := &lockfile.Lock{Schema: 1, Packs: packs, Artifacts: arts}
 	if err := lock.Save(root); err != nil {
@@ -1092,11 +1099,12 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 	return res, nil
 }
 
-// withPriorBuiltin returns packs with the builtin:esc entry replaced by the
+// WithPriorBuiltin returns packs with the builtin:esc entry replaced by the
 // prior lock's builtin:esc record, or removed when the prior lock has none.
-// The skills on disk are then still the ones that record names. packs is
-// not modified.
-func withPriorBuiltin(packs []lockfile.LockPack, prev *lockfile.Lock) []lockfile.LockPack {
+// The skills on disk are then still the ones that record names. Apply uses
+// it when it skipped a built-in skill directory, and esc update always,
+// since update writes no artifact. packs is not modified.
+func WithPriorBuiltin(packs []lockfile.LockPack, prev *lockfile.Lock) []lockfile.LockPack {
 	prior := prev.Pack(config.BuiltinSource, "")
 	out := make([]lockfile.LockPack, 0, len(packs))
 	for _, lp := range packs {

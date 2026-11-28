@@ -31,6 +31,9 @@ const (
 	CheckOverdue       State = "check-overdue"
 	Orphan             State = "orphan"
 	Occupied           State = "occupied"
+	// VersionBehind: the running esc is older than the esc whose built-in
+	// skills are on disk (Decision 4). Not clean: sync refuses it.
+	VersionBehind State = "version-behind"
 )
 
 // Non-artifact finding kinds. Status reports on things that are not on-disk
@@ -38,12 +41,15 @@ const (
 // constraint violation — and Kind is a total discriminator (see Finding's
 // doc comment): every Finding, artifact or not, carries one of these or one
 // of the Kind* artifact constants in engine.go. Defined here rather than
-// alongside KindBlock etc. because these three have no corresponding
+// alongside KindBlock etc. because these have no corresponding
 // Artifact — they exist only as Finding.Kind values.
 const (
 	KindPack        = "pack"         // a pack pin, not a file on disk (Subject is the pack source)
 	KindUpdateCheck = "update-check" // the update-check subsystem itself (Subject is the literal "update-check")
 	KindConstraint  = "constraint"   // a constraint violation (Subject is the violated path, which may or may not be a tracked artifact)
+	// KindBuiltinVersion: the running esc is older than the esc whose
+	// built-in skills are on disk (Subject is the literal "builtin:esc").
+	KindBuiltinVersion = "builtin-version"
 )
 
 // Finding is one classified artifact, pack pin, or subsystem-level signal in
@@ -51,7 +57,7 @@ const (
 //
 // Kind is a total discriminator: every Finding carries one of the Kind*
 // artifact constants (block/file/dir/json-keys) when Subject names a real
-// on-disk artifact, or one of KindPack/KindUpdateCheck/KindConstraint above
+// on-disk artifact, or one of the non-artifact kinds above (KindPack etc.)
 // when it does not. Splitting artifact and non-artifact findings into two
 // separate arrays was considered and rejected: a consumer's core question
 // ("is this repo compliant?") would then require merging two arrays
@@ -160,8 +166,21 @@ func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*Status
 		}
 	}
 
+	// An older esc on newer built-in skills: one finding, and the built-in
+	// artifacts are not classified against skills this binary does not have
+	// (Decision 4). Sync refuses the same condition.
+	lockedVersion, behind := planBehind(plan, lock)
 	for _, a := range plan.Artifacts {
+		if behind && a.Builtin {
+			continue
+		}
 		res.Findings = append(res.Findings, classify(root, a, lock))
+	}
+	if behind {
+		res.Findings = append(res.Findings, Finding{
+			Subject: config.BuiltinSource, Kind: KindBuiltinVersion, State: VersionBehind, Local: LocalNone,
+			Detail: behindDetail(lockedVersion),
+		})
 	}
 
 	// Cross-level duplicates (spec §5): informational only. Attached to the
