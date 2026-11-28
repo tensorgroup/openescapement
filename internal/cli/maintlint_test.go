@@ -42,6 +42,9 @@ import (
 //     Fuzz name in prose.
 //   - A remote other than origin reads as a path: git log upstream/main
 //     fails M1.
+//   - The --force exemption for <dir>/esc reads only the line, not the cwd
+//     of the run. A <dir>/esc run whose cwd is this repo still passes, so
+//     the skill must keep each such run in a cd to <dir>.
 
 // maintainerSkills are the maintainer skills, by directory name.
 var maintainerSkills = []string{"esc-release", "esc-verify-release", "esc-vuln-triage", "esc-fuzz", "esc-regen-docs"}
@@ -811,7 +814,7 @@ func lintMaintainerSkill(name string, body []byte, cli cliSurface, repo repoFact
 	// Phase 4 rules 1, 2 and 3, 6, 8 to 10, and 12.
 	lintFrontmatter(name, lines, report)
 	lintCodeCommands(raw, cli, report)
-	lintForceYes(raw, func(text string) bool { return banned[text] || scratchEsc(text) }, report)
+	lintForceYes(raw, func(text string) bool { return banned[text] || scratchForce(text) }, report)
 	lintStyle(raw, maintCapsAllowed, report)
 	lintRepeatedFenced(lines, report)
 
@@ -824,15 +827,36 @@ func lintMaintainerSkill(name string, body []byte, cli cliSurface, repo repoFact
 	return msgs
 }
 
-// scratchEsc is true for a line that runs an esc binary built into a
-// scratch directory (<dir>/esc): its --force touches only scratch files.
-func scratchEsc(text string) bool {
-	for _, tok := range cmdTokenRe.FindAllString(text, -1) {
-		if path.Base(tok) == "esc" && strings.HasPrefix(tok, "<dir>/") {
-			return true
+// scratchForce is true when every segment of a line that names --force runs
+// an esc binary built into a scratch directory (<dir>/esc) and no other esc:
+// that --force touches only scratch files. Backticks count as spaces, so a
+// prose code span reads like a fenced line.
+func scratchForce(text string) bool {
+	ok := false
+	for _, seg := range segments(strings.ReplaceAll(text, "`", " ")) {
+		force, scratch, real := false, false, false
+		for _, tok := range seg {
+			tok = unquote(tok)
+			if tok == "--force" || strings.HasPrefix(tok, "--force=") {
+				force = true
+			}
+			if path.Base(tok) == "esc" {
+				if strings.HasPrefix(tok, "<dir>/") {
+					scratch = true
+				} else {
+					real = true
+				}
+			}
 		}
+		if !force {
+			continue
+		}
+		if real || !scratch {
+			return false
+		}
+		ok = true
 	}
-	return false
+	return ok
 }
 
 // lintMaintPaths is M1: every path token in code exists in the repo.
@@ -1401,6 +1425,33 @@ func TestMaintLintReusesPhase4Rules(t *testing.T) {
 	}
 	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "\n```sh\n<dir>/esc sync --force\n```")), 0, "")
 	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "2. Check the SLSA provenance.")), 0, "")
+}
+
+func TestMaintScratchForce(t *testing.T) {
+	for _, c := range []struct {
+		s    string
+		want bool
+	}{
+		{"`<dir>/esc sync --force` changes only scratch files.", true},
+		{"<dir>/esc sync --force", true},
+		{"(cd <dir>/x && HOME=<dir> ESC_CACHE_DIR=<dir>/cache <dir>/esc sync --force; echo \"exit $?\") 2>&1", true},
+		{"Run `esc sync --force`.", false},
+		{"Run `<dir>/esc diff`, then `esc sync --force`.", false},
+		{"<dir>/esc diff; esc sync --force", false},
+		{"Run `esc sync --force` in `<dir>/examples`.", false},
+		{"Never pass `--force` here.", false},
+		{"Run `<dir>/esc sync --force`, then `esc status`.", false},
+	} {
+		if got := scratchForce(c.s); got != c.want {
+			t.Errorf("scratchForce(%q) = %v, want %v", c.s, got, c.want)
+		}
+	}
+}
+
+func TestMaintLintScratchForceInProse(t *testing.T) {
+	const name = "esc-regen-docs"
+	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "2. Run `<dir>/esc sync --force` now.")), 0, "")
+	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "2. Run `<dir>/esc diff`, then `esc sync --force`.")), 1, "the human's yes")
 }
 
 // maintRoot is the repo root as seen from this package.
