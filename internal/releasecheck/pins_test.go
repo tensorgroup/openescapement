@@ -634,3 +634,64 @@ func TestReproduceIgnoresHostGoSettings(t *testing.T) {
 		}
 	}
 }
+
+// checkFuzzJobQuiet returns the problems with the ci.yml fuzz job. The repo
+// is public, so the log and the artifacts of the run are public, and a
+// failing fuzz input can be a vulnerability: the job must upload nothing,
+// and tools/fuzz.sh must write to a file, never to the log.
+func checkFuzzJobQuiet(body string) []string {
+	jobs, _, ok := yamlBlock(yamlLines(body), 0, "jobs")
+	if !ok {
+		return []string{"ci.yml has no jobs"}
+	}
+	fuzz, _, ok := yamlBlock(jobs, 2, "fuzz")
+	if !ok {
+		return []string{"ci.yml has no fuzz job"}
+	}
+	var problems []string
+	runs := 0
+	for _, l := range fuzz {
+		if strings.Contains(l.text, "upload-artifact") {
+			problems = append(problems, "the fuzz job uploads an artifact: "+l.text)
+		}
+		if !strings.Contains(l.text, "tools/fuzz.sh") {
+			continue
+		}
+		runs++
+		if !regexp.MustCompile(`tools/fuzz\.sh\s*>\s*\S+\s+2>&1`).MatchString(l.text) {
+			problems = append(problems, "tools/fuzz.sh output is not redirected to a file: "+l.text)
+		}
+	}
+	if runs == 0 {
+		problems = append(problems, "the fuzz job does not run tools/fuzz.sh")
+	}
+	return problems
+}
+
+func TestFuzzJobPrintsNoInput(t *testing.T) {
+	ci, ok := readRoot(t, ".github/workflows/ci.yml")
+	if !ok {
+		t.Fatal("ci.yml missing")
+	}
+	if p := checkFuzzJobQuiet(ci); len(p) != 0 {
+		t.Errorf("ci.yml: %v", p)
+	}
+	const run = `if ! tools/fuzz.sh >"$log" 2>&1; then`
+	if strings.Count(ci, run) != 1 {
+		t.Fatalf("mutation anchor %q found %d times", run, strings.Count(ci, run))
+	}
+	const anchor = "  fuzz-issue:\n"
+	upload := "      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2\n\n"
+	for name, body := range map[string]string{
+		"no redirect":     strings.Replace(ci, run, "if ! tools/fuzz.sh; then", 1),
+		"stdout only":     strings.Replace(ci, run, `if ! tools/fuzz.sh >"$log"; then`, 1),
+		"upload artifact": strings.Replace(ci, "\n"+anchor, "\n"+upload+anchor, 1),
+	} {
+		if body == ci {
+			t.Fatalf("%s: mutation changed nothing", name)
+		}
+		if len(checkFuzzJobQuiet(body)) == 0 {
+			t.Errorf("%s: checkFuzzJobQuiet found no problem", name)
+		}
+	}
+}

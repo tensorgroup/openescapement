@@ -456,14 +456,25 @@ func stripRepo(tokens []string) []string {
 	return out
 }
 
-// ghArgs skips gh and every -R/--repo option, and returns the subcommand
-// and what follows.
+// ghValueOpts are gh options before the group that take the next token as
+// value.
+var ghValueOpts = map[string]bool{"--hostname": true}
+
+// ghArgs skips gh, every -R/--repo option, and every other option before
+// the group (--hostname <v> takes a value), and returns the group and what
+// follows.
 func ghArgs(tokens []string) (sub string, rest []string) {
 	t := stripRepo(tokens)
-	if len(t) < 2 {
-		return "", nil
+	for i := 1; i < len(t); i++ {
+		switch tok := t[i]; {
+		case ghValueOpts[tok]:
+			i++
+		case strings.HasPrefix(tok, "-"):
+		default:
+			return tok, t[i+1:]
+		}
 	}
-	return t[1], t[2:]
+	return "", nil
 }
 
 // ghAPIMethod returns the -X or --method value of a gh api command and
@@ -488,15 +499,49 @@ func ghAPIMethod(rest []string) (method string, body bool) {
 	return method, body
 }
 
-var ghWrites = map[string]bool{
-	"release create": true, "release edit": true, "release upload": true,
-	"pr create": true, "pr edit": true, "pr merge": true, "pr comment": true, "pr close": true,
-	"issue create": true, "issue edit": true, "issue comment": true, "issue close": true,
-	"workflow run": true, "run rerun": true, "run cancel": true,
+// ghReads are the gh verbs that only read. Every other verb counts as a
+// write (gh pr review, gh secret set, gh label create, and any verb a later
+// gh adds), so a new write can never pass as a read. gh api is decided by
+// its method instead. A group with no verb of its own (gh status, gh search)
+// is read by the same list.
+var ghReads = map[string]bool{
+	"view": true, "list": true, "watch": true, "download": true, "status": true,
+	"diff": true, "checks": true, "search": true,
+}
+
+// ghWrite names the write in a gh command with group sub, or "".
+func ghWrite(sub string, rest []string) string {
+	if sub == "" || sub == "api" || ghReads[sub] {
+		return ""
+	}
+	if len(rest) == 0 || strings.HasPrefix(rest[0], "-") {
+		return "gh " + sub
+	}
+	if ghReads[rest[0]] {
+		return ""
+	}
+	return "gh " + sub + " " + rest[0]
 }
 
 // tagReads are the git tag options that make it list or verify, not write.
-var tagReads = map[string]bool{"-l": true, "--list": true, "--sort": true, "--contains": true, "--points-at": true, "--verify": true, "-v": true}
+// --sort is not here: it lists only with no tag name, or with -l/--list
+// (tagSortRead).
+var tagReads = map[string]bool{"-l": true, "--list": true, "--contains": true, "--points-at": true, "--verify": true, "-v": true}
+
+// tagSortRead is true when a git tag with --sort only lists: it names no
+// tag (no argument that is not an option).
+func tagSortRead(flags []string) bool {
+	sort := false
+	for _, tok := range flags {
+		switch {
+		case hasFlag(map[string]bool{"--sort": true}, tok):
+			sort = true
+		case !strings.HasPrefix(tok, "-"):
+			return false
+		}
+	}
+	return sort
+}
 
 // segWrite names the write command in one unquoted command segment, or "".
 func segWrite(seg []string) string {
@@ -509,18 +554,22 @@ func segWrite(seg []string) string {
 			if len(rest) == 0 {
 				return ""
 			}
-			for _, tok := range gitFlags(rest) {
+			flags := gitFlags(rest)
+			for _, tok := range flags {
 				if hasFlag(tagReads, tok) || tagCountRe.MatchString(tok) {
 					return ""
 				}
+			}
+			if tagSortRead(flags) {
+				return ""
 			}
 			return "git tag"
 		}
 	}
 	if h := cmdAt(seg, "gh"); h != nil {
 		sub, rest := ghArgs(h)
-		if len(rest) > 0 && ghWrites[sub+" "+rest[0]] {
-			return "gh " + sub + " " + rest[0]
+		if w := ghWrite(sub, rest); w != "" {
+			return w
 		}
 		if sub == "api" {
 			if m, body := ghAPIMethod(rest); body || (m != "" && !strings.EqualFold(m, "GET")) {
@@ -666,6 +715,13 @@ func forbiddenCommand(code string) string {
 		}
 		if g := cmdAt(seg, "git"); g != nil {
 			_, sub, rest := gitArgs(g)
+			// An alias can rename any command, write or ban, past every
+			// check below, so no skill may define one.
+			for _, kv := range gitConfigs(g) {
+				if strings.HasPrefix(strings.ToLower(kv), "alias.") {
+					return "-c alias.* renames a git command past the checks"
+				}
+			}
 			if segWrite(seg) != "" {
 				for _, kv := range gitConfigs(g) {
 					if strings.EqualFold(flagName(kv), "core.hooksPath") {
@@ -816,18 +872,24 @@ func lintMaintainerSkill(name string, body []byte, cli cliSurface, repo repoFact
 	// Phase 4 rules 1, 2 and 3, 6, 8 to 10, and 12.
 	lintFrontmatter(name, lines, report)
 	lintCodeCommands(raw, cli, report)
-	lintForceYes(raw, func(text string) bool { return banned[text] || scratchForce(text) }, report)
+	scratch := name == scratchSkill
+	lintForceYes(raw, func(text string) bool { return banned[text] || (scratch && scratchForce(text)) }, report)
 	lintStyle(raw, maintCapsAllowed, report)
 	lintRepeatedFenced(lines, report)
 
-	lintMaintPaths(codes, bannedCode, repo, report)        // M1
-	lintMaintNames(raw, codes, repo, report)               // M2, M3
-	lintMaintWrites(lines, raw, codes, bannedCode, report) // M4
-	lintMaintSections(name, lines, report)                 // M6
-	lintMaintRawText(raw, report)                          // M7, M8
-	lintMaintMust(name, lines, report)                     // M9
+	lintMaintPaths(codes, bannedCode, repo, report)              // M1
+	lintMaintNames(raw, codes, repo, report)                     // M2, M3
+	lintMaintWrites(name, lines, raw, codes, bannedCode, report) // M4
+	lintMaintSections(name, lines, report)                       // M6
+	lintMaintRawText(raw, report)                                // M7, M8
+	lintMaintMust(name, lines, report)                           // M9
 	return msgs
 }
+
+// scratchSkill is the one maintainer skill that builds a scratch repo and a
+// scratch esc (<dir>/esc). The scratchGit and scratchForce exemptions apply
+// to it only.
+const scratchSkill = "esc-regen-docs"
 
 // scratchForce is true when every segment of a line that names --force runs
 // an esc binary built into a scratch directory (<dir>/esc) and no other esc:
@@ -954,7 +1016,10 @@ func lintMaintNames(raw []skillLine, codes []codeLine, repo repoFacts, report fu
 func normCode(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // lintMaintWrites is M4: every write command waits for the human's yes.
-func lintMaintWrites(lines, raw []skillLine, codes []codeLine, banned map[int]bool, report func(int, string, ...any)) {
+// Only esc-regen-docs builds a scratch repo, so only it gets the scratch
+// git exemption.
+func lintMaintWrites(name string, lines, raw []skillLine, codes []codeLine, banned map[int]bool, report func(int, string, ...any)) {
+	scratch := name == scratchSkill
 	cmdBlock := commandsBlock(raw)
 	// The spans of numbered step lines (and bullets under them) that say
 	// the human's yes. Comments removed: a comment never grants a yes.
@@ -980,7 +1045,7 @@ func lintMaintWrites(lines, raw []skillLine, codes []codeLine, banned map[int]bo
 			continue
 		}
 		w := writeCommand(c.code)
-		if w == "" || scratchGit(c.code) {
+		if w == "" || (scratch && scratchGit(c.code)) {
 			continue
 		}
 		switch {
@@ -1251,6 +1316,24 @@ func TestMaintWriteCommand(t *testing.T) {
 		{"gh api repos/o/r -f a=b", "*"},
 		{"gh run rerun 1 --failed", "*"},
 		{"gh run watch 1", ""},
+		// L1: a gh verb is a write unless it is on the read list, and gh
+		// global options before the group are skipped.
+		{"gh pr review 1 --approve", "*"},
+		{"gh secret set NAME", "*"},
+		{"gh --hostname x pr merge 1", "*"},
+		{"gh label create x", "*"},
+		{"gh pr view 1", ""},
+		{"gh run list --limit 5", ""},
+		{"gh release download v1.2.3", ""},
+		{"gh pr checks 1", ""},
+		{"gh pr diff 1", ""},
+		{"gh pr status", ""},
+		{"gh search prs x", ""},
+		{"gh --hostname x pr view 1", ""},
+		// L2: --sort is a read only with no tag name, or with --list.
+		{"git tag --sort=-v:refname v9.9.9", "git tag"},
+		{"git tag --list --sort=-v:refname 'v*'", ""},
+		{"git tag -l --sort=-v:refname 'v*'", ""},
 	} {
 		t.Run(c.code, func(t *testing.T) {
 			got := writeCommand(c.code)
@@ -1290,7 +1373,9 @@ func TestMaintLintWriteNeedsYes(t *testing.T) {
 	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "1. Run `git push origin main`.")), 1, "the human's yes")
 	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "\n```sh\ngh pr create\n```")), 1, "gh pr create")
 	wantMessages(t, lintMaint(t, name, maintWithCommands(t, name, "gh release edit <tag> --draft=false")), 1, "the human's yes")
-	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "1. Run `git -C <dir>/repo commit -m x`.")), 0, "")
+	// L4: the scratch exemption is for esc-regen-docs only.
+	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "1. Run `git -C <dir>/repo commit -m x`.")), 1, "the human's yes")
+	wantMessages(t, lintMaint(t, "esc-regen-docs", maintWithSteps(t, "esc-regen-docs", "1. Run `git -C <dir>/repo commit -m x`.")), 0, "")
 	wantMessages(t, lintMaint(t, name, maintWithCommands(t, name, "git push \\\norigin main")), 1, "git push")
 }
 
@@ -1335,6 +1420,12 @@ func TestMaintForbidden(t *testing.T) {
 		"go -C tools env -w GOFLAGS=-mod=mod",
 		"go env -w CGO_ENABLED=0",
 		"cd tools && GOFLAGS=-mod=mod go vet ./...",
+		// L3: an alias can rename any command, so a ban could not see it.
+		"git -c alias.st=status st",
+		"git -c Alias.p=push p origin main",
+		"git --config-env alias.p=ENV p",
+		"git --config-env=alias.p=ENV p",
+		"git -calias.p=push p",
 	} {
 		t.Run(code, func(t *testing.T) {
 			if forbiddenCommand(code) == "" {
@@ -1455,6 +1546,8 @@ func TestMaintLintScratchForceInProse(t *testing.T) {
 	const name = "esc-regen-docs"
 	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "2. Run `<dir>/esc sync --force` now.")), 0, "")
 	wantMessages(t, lintMaint(t, name, maintWithSteps(t, name, "2. Run `<dir>/esc diff`, then `esc sync --force`.")), 1, "the human's yes")
+	// L4: another skill gets no scratch exemption.
+	wantMessages(t, lintMaint(t, "esc-fuzz", maintWithSteps(t, "esc-fuzz", "2. Run `<dir>/esc sync --force` now.")), 1, "the human's yes")
 }
 
 // maintRoot is the repo root as seen from this package.
