@@ -216,7 +216,7 @@ keeps exit 4; only a config that exists and fails to decode or validate is
 **Catalog `owner`.** A catalog entry gets an optional `owner` string. It must
 match `ValidName`. `esc` never renders it, never reports it, and keeps it
 through every write. A tool that writes catalog entries marks its own with
-it. Balancewheel uses `"balancewheel"`, which replaces its comment markers.
+it. Balancewheel uses `"bw"`, which replaces its comment markers.
 
 **Writes.** `esc pack add-skill`, `rewriteVersion`, and `addRuleToManifest`
 decode into the typed struct and encode again with two-space indent and a

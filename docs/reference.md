@@ -821,4 +821,4 @@ A local directory needs no `ref` and explicit trust:
 
 ### Catalog `owner`
 
-A catalog entry in `pack.json` may carry an optional `"owner"` string. It must match `^[a-zA-Z0-9][a-zA-Z0-9._-]*$`, the same rule as a pack name. esc never renders or reports it, and keeps it through every write. A tool that writes catalog entries marks its own with it, so a re-export replaces its own entries and leaves the rest. Balancewheel uses `"balancewheel"`.
+A catalog entry in `pack.json` may carry an optional `"owner"` string. It must match `^[a-zA-Z0-9][a-zA-Z0-9._-]*$`, the same rule as a pack name. esc never renders or reports it, and keeps it through every write. A tool that writes catalog entries marks its own with it, so a re-export replaces its own entries and leaves the rest. Balancewheel uses `"bw"`.
