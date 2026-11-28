@@ -609,13 +609,24 @@ func unownedDirError(rel string) error {
 	return esc.Containmentf("refusing to remove %q: not an escapement-owned directory", rel)
 }
 
+// violationsError is the constraint error for a plan with violations, nil
+// for a plan with none. Apply refuses such a plan whatever force says, and
+// DriftChanges returns the same error, so esc diff never previews a write
+// that sync refuses.
+func violationsError(p *PlanResult) error {
+	if len(p.Violations) == 0 {
+		return nil
+	}
+	msgs := make([]string, len(p.Violations))
+	for i, v := range p.Violations {
+		msgs[i] = v.String()
+	}
+	return fmt.Errorf("%w:\n  %s", esc.ErrConstraint, strings.Join(msgs, "\n  "))
+}
+
 func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
-	if len(p.Violations) > 0 {
-		msgs := make([]string, len(p.Violations))
-		for i, v := range p.Violations {
-			msgs[i] = v.String()
-		}
-		return nil, fmt.Errorf("%w:\n  %s", esc.ErrConstraint, strings.Join(msgs, "\n  "))
+	if err := violationsError(p); err != nil {
+		return nil, err
 	}
 	// The lock save at the end refuses a symlinked .escapement directory or
 	// lockfile. Refuse both here too, before the first artifact is written,

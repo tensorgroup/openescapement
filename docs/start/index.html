@@ -558,7 +558,7 @@ h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.01em; }
     ['See the rules before they land', 'esc render --stdout', 'The Markdown each file will get. Skills and MCP entries are not shown.'],
     ['Write the rules into the repo', 'esc sync', 'Synced 1 pack(s), 7 artifact(s) applied, 0 skipped:'],
     ['Check for drift (CI)', 'esc status --check', 'All policy artifacts in sync. and exit 0, or Drift detected. and exit 1'],
-    ['See what changed', 'esc diff', 'A unified diff of the Markdown files: actual (-) against expected (+). Exit 1 when they differ.'],
+    ['See what changed', 'esc diff', 'Everything esc sync --force would change: a unified diff of each Markdown file (actual -, expected +), then the skill files, retired files, and MCP servers it adds, changes, or removes. Exit 1 when there is a change. --json gives the same list as one object.'],
     ['Review a new pack version first', 'esc diff --against v2.0.0', 'The policy change, before you move the pin.'],
     ['Move to a new pack version', 'esc update --ref v2.0.0', 'Updated <source>: <old> → v2.0.0. Then esc diff, esc sync, and a PR.'],
     ['Undo a hand edit in a block', 'esc sync --force', 'The pack\'s block again. Your other text stays.'],

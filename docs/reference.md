@@ -226,13 +226,41 @@ one object. It writes nothing and skips the update check. It exits 1 when
 ]}
 ```
 
-A change `action` is `create`, `update`, or `remove` (the pack no longer
-provides it). A file or server `action` is `add`, `update`, or `remove`.
-Only a managed block, a whole file, and an updated skill file carry a
-`diff`. A file that the team added to a skill directory and an MCP server
-that escapement does not own never appear: sync never changes them. A path
-that `--force` does not write (an unmanaged file at a target path, or a
-team file where the pack now puts one) does not appear either.
+A change `kind` is `block` (a managed block), `file` (a whole file, such as
+`GOVERNANCE.md` or a rule file), `dir` (a skill directory), or `json-keys`
+(the owned servers in `.mcp.json`).
+
+A change `action` is one of these:
+
+- `create`: nothing is on disk at the path yet.
+- `update`: sync writes over what is on disk.
+- `remove`: the pack no longer provides it, and sync removes it. A retired
+  skill directory lists the pack files that it removes. When no pack file is
+  left, sync removes the empty directory.
+- `untrack`: a retired skill directory that holds only files the team added.
+  Sync keeps those files and drops the lock entry.
+
+A file or server `action` is `add`, `update`, or `remove`.
+
+A `diff` is on a `block` change (an update, or the removal of a retired
+block), on a `file` change that sync writes, and on an updated skill file. A
+retired whole file has no `diff`: sync deletes it. The diff headers name
+`actual/<path>` and `expected/<path>` only.
+
+`layout_only: true` is on a `json-keys` update that changes no owned server
+value. Sync rewrites `.mcp.json` in its own JSON layout. The human output
+prints `layout only` under that change.
+
+A file that the team added to a skill directory and an MCP server that
+escapement does not own never appear: sync never changes them. A path that
+`--force` does not write (an unmanaged file at a target path, or a team file
+where the pack now puts one) does not appear either. A plan with a
+constraint violation gives the constraint error (exit 1, kind `constraint`)
+that `esc sync --force` gives, not a change list.
+
+`esc diff` and `esc status` compare file content (bytes), not file modes. A
+file whose content is correct but whose mode differs is not a change, even
+though sync sets the mode when it writes the file.
 
 ### Errors
 

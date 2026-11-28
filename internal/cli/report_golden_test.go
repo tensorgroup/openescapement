@@ -37,23 +37,13 @@ var hashPattern = regexp.MustCompile(`(sha256:)?[0-9a-f]{64}`)
 // quote.
 var sourcePattern = regexp.MustCompile(`("(?:source|subject)":\s*")file://[^"]*(")`)
 
-// diffTempPattern strips the random absolute prefix gitDiff's temp
-// directory (os.MkdirTemp("", "esc-diff-*") in diff.go) bakes into every
-// diff header and hunk path — "esc-diff-<n>" is a fresh random suffix each
-// run, on top of an OS temp root (/var/folders/... on macOS, /tmp on Linux
-// CI) that also varies by machine. \S* is anchored by the literal
-// "esc-diff-\d+/" that always follows it in gitDiff's output, so it
-// consumes exactly the varying prefix and leaves the stable
-// "actual/<path>" / "expected/<path>" suffix untouched.
-var diffTempPattern = regexp.MustCompile(`\S*esc-diff-\d+/`)
-
 // normalizeReport replaces every run- and machine-varying value in a JSON
-// report — content hashes, file:// pack source paths, and gitDiff's temp
-// path prefixes — with fixed placeholders so golden comparison is stable.
+// report (content hashes and file:// pack source paths) with fixed
+// placeholders so golden comparison is stable. gitDiff's headers hold no
+// temp path, so a diff needs no mask.
 func normalizeReport(s string) string {
 	s = hashPattern.ReplaceAllString(s, "<hash>")
 	s = sourcePattern.ReplaceAllString(s, "${1}file://<packrepo>${2}")
-	s = diffTempPattern.ReplaceAllString(s, "")
 	return s
 }
 

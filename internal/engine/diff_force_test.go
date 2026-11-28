@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,7 +14,9 @@ import (
 	"testing"
 
 	"github.com/tensorgroup/openescapement/internal/config"
+	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/lockfile"
+	"github.com/tensorgroup/openescapement/internal/render"
 )
 
 // forcePack rewrites the local unsigned pack "org" at dir. rules maps a
@@ -51,19 +55,49 @@ func forceCfg(dir string, targetsList ...string) *config.Config {
 	}
 }
 
-// snapshot is every file under root outside .escapement (path to bytes), and
-// every .mcp.json server (name to canonical JSON).
+// snapshot is every file under root outside .escapement (path to bytes),
+// every directory outside .escapement, every .mcp.json server (name to
+// canonical JSON), and every lock entry (path to JSON).
 type snapshot struct {
 	files   map[string]string
+	dirs    map[string]string
 	servers map[string]string
+	locks   map[string]string
 }
 
 func takeSnapshot(t *testing.T, root string) snapshot {
 	t.Helper()
-	s := snapshot{files: map[string]string{}, servers: map[string]string{}}
+	s := snapshot{files: map[string]string{}, dirs: map[string]string{}, servers: map[string]string{}, locks: map[string]string{}}
 	for p, b := range readTree(t, root) {
 		if !strings.HasPrefix(p, ".escapement/") {
 			s.files[p] = b
+		}
+	}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		rel = filepath.ToSlash(rel)
+		if rel == ".escapement" {
+			return filepath.SkipDir
+		}
+		if d.IsDir() && rel != "." {
+			s.dirs[rel] = "dir"
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := lockfile.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lock != nil {
+		for _, la := range lock.Artifacts {
+			b, _ := json.Marshal(la)
+			s.locks[la.Path] = string(b)
 		}
 	}
 	if raw, ok := s.files[".mcp.json"]; ok {
@@ -164,8 +198,10 @@ func forceRepo(t *testing.T, root string) *PlanResult {
 			"rules/retire.md": "---\ntargets: [rules]\n---\nretire me\n",
 		},
 		map[string]map[string]string{
-			"demo": {"SKILL.md": "demo v1\n", "old.md": "old pack file\n"},
-			"gone": {"SKILL.md": "gone v1\n"},
+			"demo":     {"SKILL.md": "demo v1\n", "old.md": "old pack file\n"},
+			"gone":     {"SKILL.md": "gone v1\n"},
+			"hollow":   {"SKILL.md": "hollow v1\n"},
+			"teamonly": {"SKILL.md": "teamonly v1\n"},
 		},
 		`{"s-edit":{"command":"edit"},"s-drop":{"command":"drop"}}`)
 	planApply(t, root, forceCfg(packDir, "claude", "agents", "rules", "skills", "mcp"), false)
@@ -176,6 +212,14 @@ func forceRepo(t *testing.T, root string) *PlanResult {
 	editFile(t, root, ".claude/rules/esc-org-retire.md", "retire me", "retire me, edited")
 	writeUnder(t, root, ".claude/skills/esc-org-demo/team.md", "team notes\n")
 	writeUnder(t, root, ".claude/skills/esc-org-gone/team.md", "team notes\n")
+	// Two retired skill directories with no pack file left: one empty, one
+	// holding only a team file.
+	for _, name := range []string{"hollow", "teamonly"} {
+		if err := os.Remove(filepath.Join(root, ".claude/skills/esc-org-"+name+"/SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeUnder(t, root, ".claude/skills/esc-org-teamonly/team.md", "team notes\n")
 	editMCP(t, root, func(s map[string]any) {
 		s["s-edit"] = map[string]any{"command": "edited"}
 		s["team"] = map[string]any{"command": "ours"}
@@ -235,6 +279,38 @@ func TestDiffListsEverythingForceChanges(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotServers, wantServers) {
 		t.Errorf("servers named by diff = %v\nforce changed = %v", gotServers, wantServers)
+	}
+	changePaths := map[string]bool{}
+	for _, c := range changes {
+		changePaths[c.Path] = true
+	}
+	// A directory force adds or removes is a change, or holds a named file.
+	for _, d := range changedKeys(before.dirs, after.dirs) {
+		named := changePaths[d]
+		for _, p := range gotPaths {
+			named = named || strings.HasPrefix(p, d+"/")
+		}
+		if !named {
+			t.Errorf("force changed directory %s; diff does not name it", d)
+		}
+	}
+	// A lock entry force adds, changes, or drops belongs to a named change.
+	for _, p := range changedKeys(before.locks, after.locks) {
+		if !changePaths[p] {
+			t.Errorf("force changed the lock entry for %s; diff does not name it", p)
+		}
+	}
+	if c := changeFor(changes, ".claude/skills/esc-org-hollow"); c == nil || c.Action != "remove" || len(c.Files) != 0 {
+		t.Errorf("empty retired skill dir change = %+v", c)
+	}
+	if c := changeFor(changes, ".claude/skills/esc-org-teamonly"); c == nil || c.Action != "untrack" || len(c.Files) != 0 {
+		t.Errorf("team-only retired skill dir change = %+v", c)
+	}
+	if !contains(changedKeys(before.dirs, after.dirs), ".claude/skills/esc-org-hollow") {
+		t.Errorf("force did not remove the empty retired skill dir; the test repo is wrong")
+	}
+	if !contains(changedKeys(before.locks, after.locks), ".claude/skills/esc-org-teamonly") {
+		t.Errorf("force did not drop the team-only lock entry; the test repo is wrong")
 	}
 	// The repo covers every case the plan names.
 	for _, p := range []string{
@@ -374,6 +450,71 @@ func TestDiffCoversBuiltinSkillsWhenBehind(t *testing.T) {
 	for _, c := range changes {
 		if len(c.Files) != 1 || c.Files[0].Path != "SKILL.md" || c.Files[0].Action != "update" {
 			t.Errorf("change = %+v", c)
+		}
+	}
+}
+
+// TestDiffMCPLayoutOnly: .mcp.json bytes that force rewrites with no owned
+// server value changed are a change marked layout_only.
+func TestDiffMCPLayoutOnly(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	packDir := filepath.Join(t.TempDir(), "org")
+	forcePack(t, packDir, nil, nil, `{"s":{"command":"x"}}`)
+	cfg := forceCfg(packDir, "mcp")
+	plan, _ := planApply(t, root, cfg, false)
+	writeUnder(t, root, ".mcp.json", `{"mcpServers":{"s":{"command":"x"}}}`)
+	changes := driftChanges(t, root, plan)
+	if len(changes) != 1 || !changes[0].LayoutOnly || len(changes[0].Servers) != 0 || changes[0].Action != "update" {
+		t.Fatalf("changes = %+v, want one layout-only update", changes)
+	}
+	if out := RenderChanges(changes); !strings.Contains(out, "  update .mcp.json\n    layout only\n") {
+		t.Errorf("human output = %q", out)
+	}
+	raw, _ := json.Marshal(changes[0])
+	if !strings.Contains(string(raw), `"layout_only":true`) {
+		t.Errorf("json = %s", raw)
+	}
+}
+
+// TestDiffRefusesWhatForceRefuses: a plan with a constraint violation is
+// the constraint error sync --force returns, never a change list.
+func TestDiffRefusesWhatForceRefuses(t *testing.T) {
+	root := t.TempDir()
+	plan := &PlanResult{
+		Artifacts:  []Artifact{fileArtifact("GOVERNANCE.md", "escapement\n")},
+		Violations: []render.Violation{{Path: "GOVERNANCE.md", Rule: "matches forbidden_pattern"}},
+	}
+	_, applyErr := Apply(t.TempDir(), plan, true)
+	changes, err := DriftChanges(context.Background(), root, plan, nil)
+	if !errors.Is(err, esc.ErrConstraint) || changes != nil {
+		t.Fatalf("DriftChanges = %+v, %v; want the constraint error", changes, err)
+	}
+	if applyErr == nil || err.Error() != applyErr.Error() {
+		t.Errorf("error %q, want sync --force's %q", err, applyErr)
+	}
+}
+
+// TestDiffHeadersHoldNoTempPath: a diff names actual/<path> and
+// expected/<path> only, never the temp directory gitDiff works in.
+func TestDiffHeadersHoldNoTempPath(t *testing.T) {
+	root := t.TempDir()
+	plan := forceRepo(t, root)
+	for _, c := range driftChanges(t, root, plan) {
+		diffs := []string{c.Diff}
+		for _, f := range c.Files {
+			diffs = append(diffs, f.Diff)
+		}
+		for _, d := range diffs {
+			if d == "" {
+				continue
+			}
+			if strings.Contains(d, "esc-diff-") || strings.Contains(d, os.TempDir()) {
+				t.Errorf("%s: diff holds a temp path:\n%s", c.Path, d)
+			}
+		}
+		if c.Path == "CLAUDE.md" && !strings.HasPrefix(c.Diff, "diff --git actual/CLAUDE.md expected/CLAUDE.md\n") {
+			t.Errorf("CLAUDE.md diff header:\n%s", c.Diff)
 		}
 	}
 }

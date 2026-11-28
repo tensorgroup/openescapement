@@ -36,8 +36,9 @@ func DriftDiff(ctx context.Context, root string, plan *PlanResult) (string, erro
 }
 
 // Change is one artifact that `esc sync --force` would write or remove.
-// Action is "create" (nothing is on disk yet), "update", or "remove" (the
-// effective set no longer contains it). Diff is the unified diff of a
+// Action is "create" (nothing is on disk yet), "update", "remove" (the
+// effective set no longer contains it), or "untrack" (a retired skill
+// directory holding only team files: they stay, the lock entry goes). Diff is the unified diff of a
 // managed block or a whole file. Files lists the pack-provided files a skill
 // directory change writes or removes, and Servers the owned .mcp.json
 // entries. A file the team added to a skill directory and an MCP server
@@ -49,6 +50,9 @@ type Change struct {
 	Files   []FileChange   `json:"files,omitempty"`
 	Servers []ServerChange `json:"servers,omitempty"`
 	Diff    string         `json:"diff,omitempty"`
+	// LayoutOnly marks a .mcp.json update that changes no owned server
+	// value: sync rewrites the file in its own JSON layout.
+	LayoutOnly bool `json:"layout_only,omitempty"`
 }
 
 // FileChange is one pack-provided file in a skill directory. Action is
@@ -72,6 +76,9 @@ const (
 	actionUpdate = "update"
 	actionAdd    = "add"
 	actionRemove = "remove"
+	// actionUntrack: a retired skill directory that holds only files the
+	// team added. Sync keeps them and drops the lock entry.
+	actionUntrack = "untrack"
 )
 
 // DriftChanges returns what Apply(force=true) would change, without writing
@@ -83,8 +90,14 @@ const (
 // under force. The older-binary refusal for the built-in skills is not a
 // stop here: force overrides it, so the built-in skills are covered too.
 //
-// Containment runs first, exactly as in Apply and Status (exit 4).
+// A plan with a constraint violation returns the constraint error that
+// Apply returns (exit 1), whatever force says: diff never previews a write
+// that sync refuses. Containment runs next, exactly as in Apply and Status
+// (exit 4).
 func DriftChanges(ctx context.Context, root string, plan *PlanResult, lock *lockfile.Lock) ([]Change, error) {
+	if err := violationsError(plan); err != nil {
+		return nil, err
+	}
 	if err := checkPaths(root, plan, lock); err != nil {
 		return nil, err
 	}
@@ -169,6 +182,7 @@ func plannedChange(ctx context.Context, root string, a Artifact, lock *lockfile.
 		if err != nil || !changed {
 			return nil, err
 		}
+		c.LayoutOnly = len(c.Servers) == 0
 	default:
 		return nil, nil
 	}
@@ -280,7 +294,7 @@ func mcpServerChanges(abs string, a Artifact, prevOwned []string) ([]ServerChang
 		sorted = append(sorted, k)
 	}
 	sort.Strings(sorted)
-	var out []ServerChange
+	out := []ServerChange{}
 	for _, k := range sorted {
 		was, had := cur[k]
 		now, has := next[k]
@@ -292,6 +306,9 @@ func mcpServerChanges(abs string, a Artifact, prevOwned []string) ([]ServerChang
 		case had && has && was != now:
 			out = append(out, ServerChange{Name: k, Action: actionUpdate})
 		}
+	}
+	if len(out) == 0 {
+		return nil, true, nil
 	}
 	return out, true, nil
 }
@@ -350,7 +367,15 @@ func retiredChange(ctx context.Context, root string, prev lockfile.LockArtifact)
 			}
 		}
 		if len(c.Files) == 0 {
-			return nil, nil
+			// No pack file is left. Apply removes the directory when it is
+			// empty, and drops the lock entry either way.
+			team, err := unmanagedDirFiles(abs, prev.Files)
+			if err != nil {
+				return nil, err
+			}
+			if len(team) > 0 {
+				c.Action = actionUntrack
+			}
 		}
 	case KindBlock:
 		abs, err := containedPath(root, prev.Path)
@@ -401,6 +426,12 @@ func RenderChanges(changes []Change) string {
 			continue
 		}
 		fmt.Fprintf(&out, "  %s %s\n", c.Action, c.Path)
+		if c.Action == actionUntrack {
+			out.WriteString("    the files you added stay; the lock entry is dropped\n")
+		}
+		if c.LayoutOnly {
+			out.WriteString("    layout only\n")
+		}
 		for _, f := range c.Files {
 			fmt.Fprintf(&out, "    %s: %s\n", pastTense[f.Action], f.Path)
 		}
@@ -650,9 +681,13 @@ func gitDiff(ctx context.Context, a, b []byte, label string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	fa := filepath.Join(dir, "actual", filepath.FromSlash(label))
-	fb := filepath.Join(dir, "expected", filepath.FromSlash(label))
-	for f, content := range map[string][]byte{fa: a, fb: b} {
+	// Relative paths from dir, so the headers name actual/<label> and
+	// expected/<label> and never the temp directory: the --json diff
+	// strings are part of the contract.
+	ra := path.Join("actual", label)
+	rb := path.Join("expected", label)
+	for rel, content := range map[string][]byte{ra: a, rb: b} {
+		f := filepath.Join(dir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
 			return "", err
 		}
@@ -660,7 +695,7 @@ func gitDiff(ctx context.Context, a, b []byte, label string) (string, error) {
 			return "", err
 		}
 	}
-	cmd := exec.CommandContext(ctx, "git", "-c", "core.pager=cat", "diff", "--no-index", "--src-prefix=actual/", "--dst-prefix=expected/", "--", fa, fb)
+	cmd := exec.CommandContext(ctx, "git", "-c", "core.pager=cat", "diff", "--no-index", "--no-prefix", "--", ra, rb)
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
