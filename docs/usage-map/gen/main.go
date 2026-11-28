@@ -6,7 +6,8 @@
 //	go run ./docs/usage-map/gen          # write the data
 //	go run ./docs/usage-map/gen --open   # write it, open the page, print where it is
 //
-// It writes one file and changes nothing else. Stdlib only.
+// It writes one file and changes nothing else. It uses the stdlib and esc's own
+// strict readers (pack.DecodeManifest, guidance.ParseRegistry).
 package main
 
 import (
@@ -27,6 +28,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/tensorgroup/openescapement/internal/guidance"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 const modulePath = "github.com/tensorgroup/openescapement"
@@ -654,31 +658,16 @@ func portalRoutes(root string) (treemap, error) {
 
 // ── model guidance: internal/guidance/models/models.json ────────────────────
 
-type registry struct {
-	Vendors []struct {
-		Key    string `json:"key"`
-		Name   string `json:"name"`
-		Models []struct {
-			ID       string   `json:"id"`
-			Name     string   `json:"name"`
-			Tier     string   `json:"tier"`
-			Roles    []string `json:"roles"`
-			Status   string   `json:"status"`
-			Docs     []string `json:"docs"`
-			Verified string   `json:"verified"`
-			Starter  string   `json:"starter"`
-		} `json:"models"`
-	} `json:"vendors"`
-}
-
 func modelGuidance(root string) (treemap, int, error) {
 	dir := filepath.Join(root, "internal", "guidance", "models")
 	b, err := os.ReadFile(filepath.Join(dir, "models.json"))
 	if err != nil {
 		return treemap{}, 0, err
 	}
-	var reg registry
-	if err := json.Unmarshal(b, &reg); err != nil {
+	// The same strict parse the portal uses, so the map never shows a
+	// registry esc would refuse.
+	reg, err := guidance.ParseRegistry(b)
+	if err != nil {
 		return treemap{}, 0, err
 	}
 	var groups []group
@@ -710,26 +699,6 @@ func modelGuidance(root string) (treemap, int, error) {
 
 // ── example packs: examples/packs/*/pack.json ───────────────────────────────
 
-type manifest struct {
-	Name        string   `json:"name"`
-	Version     string   `json:"version"`
-	Description string   `json:"description"`
-	Rules       []string `json:"rules"`
-	Skills      []any    `json:"skills"`
-	MCP         struct {
-		Servers map[string]any `json:"servers"`
-	} `json:"mcp"`
-	Catalog []struct {
-		Name     string `json:"name"`
-		Category string `json:"category"`
-		Status   string `json:"status"`
-		Notes    string `json:"notes"`
-	} `json:"catalog"`
-	Reporting *struct {
-		Amendments string `json:"amendments"`
-	} `json:"reporting"`
-}
-
 func examplePacks(root string) (treemap, error) {
 	paths, err := filepath.Glob(filepath.Join(root, "examples", "packs", "*", "pack.json"))
 	if err != nil {
@@ -742,8 +711,10 @@ func examplePacks(root string) (treemap, error) {
 		if err != nil {
 			return treemap{}, err
 		}
-		var m manifest
-		if err := json.Unmarshal(b, &m); err != nil {
+		// The same strict decode esc uses, so the map never shows a
+		// manifest esc would refuse.
+		m, err := pack.DecodeManifest(b)
+		if err != nil {
 			return treemap{}, fmt.Errorf("%s: %w", p, err)
 		}
 		dirRel, _ := filepath.Rel(root, filepath.Dir(p))
@@ -753,14 +724,7 @@ func examplePacks(root string) (treemap, error) {
 			g.Items = append(g.Items, item{ID: "pack:" + m.Name + ":rule:" + r, Name: strings.TrimSuffix(filepath.Base(r), ".md"), Title: r, Tone: "rule", KindLabel: "Rule file", Desc: "A rule fragment rendered into the instruction files.", File: dirRel + "/" + r})
 		}
 		for _, s := range m.Skills {
-			path, name := "", ""
-			switch v := s.(type) {
-			case string:
-				path = v
-			case map[string]any:
-				path, _ = v["path"].(string)
-				name, _ = v["name"].(string)
-			}
+			path, name := s.Path, s.Name
 			if name == "" {
 				name = filepath.Base(path)
 			}
