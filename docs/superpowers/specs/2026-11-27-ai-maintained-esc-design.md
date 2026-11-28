@@ -328,7 +328,23 @@ The phase 3 build made these rules binding:
   - `esc status` exits 4, kind `containment`, on a `.escapement` directory
     that is a symlink. It exited 0 before.
   - `esc init` exits 4, kind `containment`, on a `.escapement` that is a
-    symlink or not a directory. It reported that `config.json` exists.
+    symlink. It reported that `config.json` exists. On a `.escapement` that
+    is not a directory only the kind is new.
+  - Every command that loads the config exits 4, kind `containment`, on a
+    symlinked or non-directory `.escapement`, before it reads through it. A
+    symlinked one that holds a bad `config.json` or a `config.yaml` exited 2.
+  - A `config.json` that is itself a symlink exits 4, kind `containment`.
+    `status` and `sync` read through it and exited 0 before.
+  - `esc status` exits 4, kind `containment`, on every containment condition
+    `esc sync` refuses, before it reads through it: a symlinked or dangling
+    managed skill directory, the own path of a lockfile entry the pack no
+    longer provides, and a `Files` entry of an active skill directory. It
+    exited 0 or 1 before.
+  - `esc status` and `esc sync` exit 4, kind `containment`, on a
+    noncanonical `Files` entry, and on a hostile `Files` entry of a retired
+    skill directory that is already gone. Both exited 0 before.
+  - `esc sync` runs every containment check before its first write. The
+    exit stays 4; a refused sync now writes nothing.
 
 ### 4. Built-in pack
 
@@ -554,4 +570,42 @@ The phase 3 build and its reviews changed section 3 as follows. The plan
 - B9. `status` exits 4, kind `containment`, on an invalid `Files` entry and on
   a symlinked lockfile.
 - B10. Two more exit changes: `status` on a symlinked `.escapement` (0 to 4)
-  and `init` on a symlinked or non-directory `.escapement` (4, containment).
+  and `init` on a symlinked `.escapement` (4, containment, where it reported
+  that `config.json` exists). On a non-directory `.escapement`, init already
+  exited 4 through `ENOTDIR`; only the kind `containment` is new.
+- B11. Status refuses what sync refuses (final review, binding). `esc status`
+  refuses, with kind `containment` and exit 4, every containment condition
+  that `esc sync` refuses, before it reads through it. Phase 4 skills run
+  `esc status --json` first, so they never see a clean repo that sync then
+  stops on. One shared check (`checkPaths`) runs in both commands. It covers
+  every planned artifact path, the own path of every retired lockfile entry,
+  and the `Files` list of every lockfile skill directory, active or retired,
+  present or gone. Exit carve-outs, each 0 or 1 (or 2) to 4:
+  - A symlinked or non-directory `.escapement` stops every command that loads
+    the config (`config.CheckOld` runs `config.CheckDir` first). A symlinked
+    one that holds a bad `config.json` or a `config.yaml` exited 2.
+  - `config.json` is read with no-follow. A symlinked `config.json` stops
+    `status` and `sync`, which exited 0.
+  - The block and dir orphan passes of `status` stop on a symlinked or
+    escaping own path. They skipped it.
+  - `status` stops on a symlinked or dangling managed skill directory. It read
+    through it.
+  - `status` validates the `Files` list of active skill directories too.
+  - A noncanonical `Files` entry stops `status` and `sync`, before any
+    symlink check, hash, or removal. Both exited 0.
+  - A hostile `Files` entry of a retired directory that is already gone stops
+    `status` and `sync`. Both exited 0.
+- B12. `esc sync` runs every containment check before its first write, so a
+  refused sync writes nothing. The exit is unchanged.
+- B13. Text changes on exit-4 paths only: the `.escapement` symlink refusal
+  reads "refusing to read or write under", a non-directory `.escapement`
+  reads "<dir> is not a directory" for every command, and a symlinked
+  `config.json` reads "refusing to read <path>: it is a symlink". All other
+  human output stays byte-identical to `a9a9c9e`.
+- B14. `esc.ReadFileNoFollow` opens with `O_NOFOLLOW` and reads from that
+  descriptor. On Windows the `Lstat` check stays the only guard.
+- B15. A regular file at the cached checkout path keeps its `ENOTDIR` cause
+  (kind `containment`). A regular file at a local pack path stays kind
+  `fetch`.
+- B16. Deferred: `wantsJSON` scans a consumed `--json=false` value, and
+  `esc --json` with no subcommand gets no detail. Neither is built.

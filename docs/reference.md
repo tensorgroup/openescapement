@@ -242,7 +242,7 @@ the flag listing.
 | `signature` | `esc.ErrSignature` | 3 |
 | `lock-mismatch` | `esc.ErrLockMismatch` | 3 |
 | `containment` | `esc.ErrContainment` (`esc.Containmentf`); `syscall.ELOOP`; `syscall.ENOTDIR` | 4 |
-| `fetch` | `esc.ErrFetch` | 4 |
+| `fetch` | `esc.ErrFetch`. A regular file at a local pack path is `fetch`, not `containment`: retry once, then ask. A regular file at the cached checkout path keeps its `ENOTDIR` cause, so it is `containment`. | 4 |
 | `old-format` | `esc.ErrOldFormat`, whatever the file sentinel | 2 or 4 |
 | `internal` | any other error | 4 |
 
@@ -261,10 +261,27 @@ applies: `signature`, `lock-mismatch`, `containment`, `old-format`,
 is not a failure. It still prints the report, not an error object, and
 exits 1.
 
-A symlinked lockfile, or a lockfile `Files` entry that escapes its
-directory or is a symlink, makes `esc status` fail with exit 4, kind
-`containment`. So does a `.escapement` directory that is a symlink or not a
-directory: `esc status` refuses it, as `esc sync` and `esc init` do.
+`esc status` refuses every containment condition that `esc sync` refuses,
+with exit 4 and kind `containment`, before it reads through it. A skill that
+runs `esc status --json` first never sees a clean repo that `esc sync` then
+stops on. These conditions are:
+
+- A `.escapement` directory that is a symlink or not a directory. Every
+  command that loads the config refuses it (`sync`, `status`, `update`,
+  `init`, `diff`, `render`), before it reads `config.json` or looks for
+  `config.yaml` through it.
+- A `config.json` or a lockfile that is itself a symlink.
+- A symlink on the path of a managed artifact, a managed skill directory
+  included, even a dangling one.
+- A lockfile entry the pack no longer provides (a block, a file, or a skill
+  directory) whose own path escapes the repository or runs through a symlink.
+- A lockfile `Files` entry of any skill directory, active or retired, that
+  escapes its directory, resolves to it, runs through a symlink, or is not a
+  canonical relative path (`./a`, `a//b`, `sub/../a`, `/a`). This holds when
+  the retired directory is already gone, too.
+
+`esc sync` checks all of these before it writes anything, so a refused sync
+leaves the repository as it found it.
 
 
 ## The GitHub Action

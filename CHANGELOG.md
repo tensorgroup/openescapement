@@ -346,8 +346,33 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
     the link before.
   - `esc status` exits 4 when `.escapement` is a symlink. It exited 0 before. `esc sync`
     already refused this.
-  - `esc init` on a symlinked or non-directory `.escapement` exits 4 (containment). It
-    reported that `config.json` already exists.
+  - `esc init` on a symlinked `.escapement` exits 4 (containment). It reported that
+    `config.json` already exists. On a non-directory `.escapement` only the kind is new:
+    init already exited 4 on that path.
+  - Every command that loads the config (`sync`, `status`, `update`, `init`, `diff`,
+    `render`) refuses a symlinked or non-directory `.escapement` (exit 4, containment)
+    before it reads through it. A symlinked `.escapement` that holds a bad `config.json` or
+    a `config.yaml` exited 2 (kind `config` or `old-format`) before. On a non-directory
+    `.escapement` the exit stays 4 and the text is now `<dir> is not a directory`.
+  - A `config.json` that is itself a symlink exits 4 (containment). It was read through
+    the link before, so `esc status` and `esc sync` exited 0 on it. A deliberately
+    symlinked config stops working.
+  - `esc status` exits 4 (containment) on a symlinked or dangling managed skill
+    directory, on a symlinked or escaping path of a lockfile entry the pack no longer
+    provides, and on a lockfile `Files` entry of an active skill directory that escapes,
+    runs through a symlink, or is not canonical. It exited 0 or 1 before. `esc sync`
+    already refused each of these.
+  - `esc status` and `esc sync` exit 4 (containment) on a noncanonical lockfile `Files`
+    entry (`./a`, `a//b`, `sub/../a`, `/a`). Both exited 0 before, and sync used the
+    cleaned path.
+  - `esc status` and `esc sync` exit 4 (containment) on a hostile `Files` entry of a
+    retired skill directory that is already gone. Both exited 0 before.
+  - `esc sync` checks every artifact path and every lockfile entry before it writes
+    anything. A refused sync wrote the artifacts before the refusal; it writes nothing
+    now. The exit stays 4.
+  - The `.escapement` symlink refusal reads "refusing to read or write under <dir>: it is
+    a symlink" (it read "refusing to write under"), and a symlinked `config.json` reads
+    "refusing to read <path>: it is a symlink".
 - Exit-code changes (phase 2, YAML to JSON), each exactly:
   - A `config.json` that exists and fails to decode or validate exits 2 (`ErrConfig`). A bad
     `config.yaml` exited 4. This includes an unknown name in `targets`, which exited 4

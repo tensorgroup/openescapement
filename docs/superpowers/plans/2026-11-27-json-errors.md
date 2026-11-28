@@ -729,3 +729,12 @@ git commit -m "docs: the phase 3 spec amendments and changelog"
 ## Controller ruling on open question 1 (2026-11-27)
 
 Keep exit 4 for `update` flag errors in both modes. Exit codes do not change in this phase; R7 assumed the flag package exit, and the a9a9c9e binary shows 4. The kind stays `usage`.
+
+## Final review rulings (2026-11-27)
+
+- Status refuses what sync refuses. `esc status` refuses, with kind `containment` and exit 4, every containment condition that `esc sync` refuses, before it reads through it. Both commands run one shared check, `checkPaths` in `internal/engine/apply.go`. Sync runs it before its first write. The exit carve-outs are in spec section 3 ("Review changes", B11 to B13) and in the CHANGELOG.
+- `config.json` is read with no-follow. A deliberately symlinked config stops working.
+- A regular file at the selected local pack path stays kind `fetch`. Phase 4 retries once, then asks. It is not a security event.
+- Phase 4 note: `esc init` over an existing `config.json` is kind `usage` (exit 4). The setup skill checks for `config.json` before it runs `init`. It must never delete `config.json` to make `init` pass.
+- Deferred, not built: `wantsJSON` scans a consumed `--json=false` value; `esc --json` with no subcommand gets no detail.
+- Open (not in the findings): a retired lockfile dir entry that escapement does not own is still an orphan finding under `esc status` (exit 0, or 1 with `--check`), while `esc sync` refuses it with exit 4, kind `containment`. The finding tells the user to delete the entry by hand. `checkPaths` keeps this split on purpose (`refuseUnownedDirs`). A later ruling can make status refuse it too.
