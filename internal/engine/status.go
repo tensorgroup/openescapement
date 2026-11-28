@@ -125,6 +125,12 @@ func Status(ctx context.Context, root string) (*StatusResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	return StatusFromPlan(ctx, root, plan)
+}
+
+// StatusFromPlan is Status over a plan the caller already has, so a command
+// that planned before its update check does not fetch every pack twice.
+func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*StatusResult, error) {
 	lock, err := lockfile.Load(root)
 	if err != nil {
 		return nil, err

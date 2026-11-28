@@ -2,6 +2,7 @@ package publish
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
@@ -479,5 +481,66 @@ func TestPublishKeepsNotesAndOwner(t *testing.T) {
 	}
 	if after.Notes != "keep this note" || after.Catalog[0].Owner != "balancewheel" {
 		t.Fatalf("notes or owner lost: %+v", after)
+	}
+}
+
+// An old-format clone gets its own entry with a Problem; it never fails the
+// whole list.
+func TestListReportsOldManifestPerClone(t *testing.T) {
+	mgrDir := newPackClone(t)
+	old := filepath.Join(mgrDir, "legacy")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "pack.yaml"), []byte("name: legacy\nversion: 1.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, old, "init", "-q", "-b", "main")
+	infos, err := NewManager(mgrDir).List(context.Background())
+	if err != nil {
+		t.Fatalf("List must not fail on an old-format clone: %v", err)
+	}
+	if len(infos) != 2 {
+		t.Fatalf("want 2 entries, got %+v", infos)
+	}
+	byName := map[string]PackInfo{}
+	for _, in := range infos {
+		byName[in.Name] = in
+	}
+	if byName["org-baseline"].Problem != "" {
+		t.Errorf("good clone has a problem: %q", byName["org-baseline"].Problem)
+	}
+	leg := byName["legacy"]
+	if leg.Dir != old || !strings.Contains(leg.Problem, "pack.json") || !strings.Contains(leg.Problem, "pack.yaml") {
+		t.Errorf("old clone entry = %+v", leg)
+	}
+}
+
+// A clone that holds an old pack.yaml beside pack.json stops Publish and
+// AddFragment before they write, instead of writing and then restoring.
+func TestPublishStopsOnOldManifestBeforeWrite(t *testing.T) {
+	mgrDir := newPackClone(t)
+	dir := filepath.Join(mgrDir, "org-baseline")
+	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte("name: org-baseline\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(dir, "rules/security.md"))
+	m := NewManager(mgrDir)
+	err := m.Publish(context.Background(), "org-baseline", "rules/security.md", []byte("# changed\n"), "1.3.0")
+	if !errors.Is(err, esc.ErrOldFormat) {
+		t.Fatalf("Publish: want ErrOldFormat, got %v", err)
+	}
+	err = m.AddFragment(context.Background(), "org-baseline", "rules/new.md", []byte("# new\n"), "1.3.0")
+	if !errors.Is(err, esc.ErrOldFormat) {
+		t.Fatalf("AddFragment: want ErrOldFormat, got %v", err)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, "rules/security.md")); string(after) != string(before) {
+		t.Fatalf("fragment changed: %q", after)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "rules/new.md")); !os.IsNotExist(err) {
+		t.Fatal("AddFragment wrote a fragment")
+	}
+	if st := git(t, dir, "status", "--porcelain"); strings.TrimSpace(st) != "?? pack.yaml" {
+		t.Fatalf("working tree changed: %q", st)
 	}
 }

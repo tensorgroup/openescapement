@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tensorgroup/openescapement/internal/config"
+	"github.com/tensorgroup/openescapement/internal/esc"
 )
 
 const (
@@ -89,8 +90,13 @@ func LastSuccess(es []Entry) *Entry {
 
 // appendLog appends e, trims to the last maxEntries, and rewrites the file
 // atomically. It also ensures the gitignore entry so the per-clone log is
-// never committed regardless of when the repo was initialized.
+// never committed regardless of when the repo was initialized. A symlinked
+// .escapement dir (config.EnsureDir) or a symlinked log file
+// (esc.WriteFileAtomic) is refused with a plain error before any write.
 func appendLog(root string, e Entry) error {
+	if err := config.EnsureDir(root); err != nil {
+		return err
+	}
 	ensureGitignore(root)
 	entries, _ := LoadLog(root)
 	entries = append(entries, e)
@@ -104,31 +110,7 @@ func appendLog(root string, e Entry) error {
 			return err
 		}
 	}
-	return atomicWrite(logPath(root), buf.Bytes())
-}
-
-// atomicWrite writes via a temp file + rename in the destination directory.
-func atomicWrite(path string, content []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".esc-log-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(content); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return esc.WriteFileAtomic(logPath(root), buf.Bytes(), 0o644)
 }
 
 // gitignoreEntries lists every per-clone file ensureGitignore keeps out of
@@ -139,9 +121,16 @@ var gitignoreEntries = []string{logFileName, outboxFileName}
 
 // ensureGitignore makes .escapement/.gitignore ignore the update log and
 // the telemetry outbox. It is best-effort: a failure here must never fail
-// the invoking command.
+// the invoking command. It never writes through a symlink: a symlinked
+// .escapement dir or .gitignore is left alone.
 func ensureGitignore(root string) {
+	if config.EnsureDir(root) != nil {
+		return
+	}
 	p := filepath.Join(root, config.Dir, ".gitignore")
+	if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
+		return
+	}
 	data, err := os.ReadFile(p)
 	if err == nil {
 		present := map[string]bool{}
@@ -157,7 +146,7 @@ func ensureGitignore(root string) {
 		if len(missing) == 0 {
 			return
 		}
-		f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o644)
+		f, err := esc.OpenAppend(p)
 		if err != nil {
 			return
 		}
@@ -173,7 +162,5 @@ func ensureGitignore(root string) {
 	if !os.IsNotExist(err) {
 		return // real read error: don't clobber an existing .gitignore
 	}
-	if os.MkdirAll(filepath.Join(root, config.Dir), 0o755) == nil {
-		os.WriteFile(p, []byte(strings.Join(gitignoreEntries, "\n")+"\n"), 0o644)
-	}
+	_ = esc.CreateNew(p, []byte(strings.Join(gitignoreEntries, "\n")+"\n"), 0o644)
 }

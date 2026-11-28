@@ -295,6 +295,9 @@ tagged releases begin.
   target; an older binary rejects the fragment as an unknown target (exit 1).
 
 ### Changed
+- Exit-code change: an unknown name in the `targets` list of `config.json` now exits 2
+  (`ErrConfig`), not 4. A config that fails a semantic check is the same error class
+  as one that fails to decode.
 - Release archives now carry fixed file times, so a rebuild gives the same bytes.
 - The Homebrew cask is published only after the release is verified.
 - The GitHub Action installs a cosign-verified release. It runs on Linux and macOS

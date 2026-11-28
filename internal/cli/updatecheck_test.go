@@ -242,17 +242,19 @@ func TestAcceptSyncFailureRestoresConfig(t *testing.T) {
 	}
 	// The check already found updates; the remote dies before the accept-sync.
 	src := "file://" + repo + "//org"
+	// The remote dies during the check: the command plans before the
+	// check (Decision 11), so the remote must still be there for that plan.
+	gone := repo + ".gone"
 	old := maybeUpdates
 	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer) *updatecheck.Decision {
+		if err := os.Rename(repo, gone); err != nil {
+			t.Fatal(err)
+		}
 		return &updatecheck.Decision{Accepted: true, Packs: []updatecheck.PackStatus{
 			{Source: src, Kind: "tag", Pinned: "v1.0.0", Latest: "v2.0.0", Updates: true},
 		}}
 	}
 	t.Cleanup(func() { maybeUpdates = old })
-	gone := repo + ".gone"
-	if err := os.Rename(repo, gone); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { os.Rename(gone, repo) })
 	_, out := run(t, root, "status")
 	if !strings.Contains(out, "config restored") {
@@ -283,17 +285,19 @@ func TestAcceptSyncFailureNoChangeSkipsRestoreMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := "file://" + repo + "//org"
+	// The remote dies during the check: the command plans before the
+	// check (Decision 11), so the remote must still be there for that plan.
+	gone := repo + ".gone"
 	old := maybeUpdates
 	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer) *updatecheck.Decision {
+		if err := os.Rename(repo, gone); err != nil {
+			t.Fatal(err)
+		}
 		return &updatecheck.Decision{Accepted: true, Packs: []updatecheck.PackStatus{
 			{Source: src, Kind: "branch", Pinned: "main", Latest: "abc123def456", Updates: true},
 		}}
 	}
 	t.Cleanup(func() { maybeUpdates = old })
-	gone := repo + ".gone"
-	if err := os.Rename(repo, gone); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { os.Rename(gone, repo) })
 	_, out := run(t, root, "status")
 	if strings.Contains(out, "config restored") {

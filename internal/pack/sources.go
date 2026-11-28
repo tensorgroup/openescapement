@@ -19,6 +19,9 @@ import (
 // it.
 const SourcesFile = "sources.json"
 
+// oldSourcesFile is the retired YAML provenance file. LoadSources stops on it.
+const oldSourcesFile = "sources.yaml"
+
 type SourceSkill struct {
 	Name   string `json:"name"`
 	Source string `json:"source"`
@@ -33,10 +36,14 @@ type Sources struct {
 	Skills []SourceSkill `json:"skills"`
 }
 
-// LoadSources reads dir/sources.json. Returns (nil, nil) when absent: a pack
+// LoadSources reads dir/sources.json. An old sources.yaml stops it first
+// (ErrManifest + ErrOldFormat). Returns (nil, nil) when absent: a pack
 // with no vendored skills simply has no provenance to record. A file that
 // does not decode strictly wraps esc.ErrManifest.
 func LoadSources(dir string) (*Sources, error) {
+	if err := esc.CheckOldFile(esc.ErrManifest, dir, oldSourcesFile, SourcesFile); err != nil {
+		return nil, err
+	}
 	raw, err := os.ReadFile(filepath.Join(dir, SourcesFile))
 	if os.IsNotExist(err) {
 		return nil, nil

@@ -54,6 +54,12 @@ func cmdServe(root string, args []string, stdout, stderr io.Writer) int {
 		dir = filepath.Join(home, ".escapement", "server")
 	}
 
+	// Check the guidance data dir before anything writes to it, the demo
+	// reset included: an edited models.yaml stops serve with exit 2.
+	if err := guidance.CheckSeed(dir); err != nil {
+		return exitCode(err, stderr)
+	}
+
 	if *demo {
 		if err := resetDemo(dir, stdout); err != nil {
 			fmt.Fprintf(stderr, "esc: %v\n", err)
@@ -62,8 +68,7 @@ func cmdServe(root string, args []string, stdout, stderr io.Writer) int {
 	}
 
 	if err := guidance.Seed(dir); err != nil {
-		fmt.Fprintf(stderr, "esc: %v\n", err)
-		return 4
+		return exitCode(err, stderr)
 	}
 
 	demoRepo := ""

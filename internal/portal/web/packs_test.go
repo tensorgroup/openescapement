@@ -280,3 +280,49 @@ func TestPublishBadVersion422(t *testing.T) {
 		t.Fatal("bad-version page must preserve content and show error")
 	}
 }
+
+// addOldClone adds a "legacy" clone with only pack.yaml to mgrDir.
+func addOldClone(t *testing.T, mgrDir string) {
+	t.Helper()
+	dir := filepath.Join(mgrDir, "legacy")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte("name: legacy\nversion: 1.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	packGit(t, dir, "init", "-q", "-b", "main")
+}
+
+// An old-format clone shows its problem on the packs page, the good clone
+// still renders, and the adopt flow never offers the old one.
+func TestPacksPageShowsOldManifestProblem(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgrDir := newPackClone(t)
+	addOldClone(t, mgrDir)
+	s := New(st, publish.NewManager(mgrDir), "", "test")
+	h := s.Handler()
+	rr := get(t, h, "/packs", nil)
+	if rr.Code != 200 {
+		t.Fatalf("/packs code=%d body=%s", rr.Code, rr.Body.String())
+	}
+	body := rr.Body.String()
+	for _, want := range []string{"org-baseline", "legacy", "pack.json"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/packs missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `href="/packs/legacy"`) {
+		t.Errorf("an old-format clone must not link to a detail page:\n%s", body)
+	}
+	infos, err := s.writablePacks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(infos) != 1 || infos[0].Name != "org-baseline" {
+		t.Errorf("adopt must offer only the good clone, got %+v", infos)
+	}
+}

@@ -460,3 +460,23 @@ func TestOwnerMustBeValidName(t *testing.T) {
 		t.Fatalf("want ErrManifest, got %v", err)
 	}
 }
+
+func TestLoadStopsOnOldPackYAML(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"old only": {"pack.yaml": "name: x\nversion: 1.0.0\n"},
+		"both": {
+			"pack.yaml": "name: x\nversion: 1.0.0\n",
+			"pack.json": `{"schema":2,"name":"x","version":"1.0.0"}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(writePack(t, files))
+			if !errors.Is(err, esc.ErrManifest) || !errors.Is(err, esc.ErrOldFormat) {
+				t.Fatalf("want ErrManifest + ErrOldFormat, got %v", err)
+			}
+			if !strings.Contains(err.Error(), "pack.yaml") || !strings.Contains(err.Error(), "pack.json") {
+				t.Fatalf("error must name both files: %v", err)
+			}
+		})
+	}
+}

@@ -120,8 +120,12 @@ func safeRel(entry string) error {
 	return nil
 }
 
-// Load reads and validates the pack rooted at dir.
+// Load reads and validates the pack rooted at dir. An old pack.yaml stops it
+// first (ErrManifest + ErrOldFormat), even beside a pack.json.
 func Load(dir string) (*Pack, error) {
+	if err := esc.CheckOldFile(esc.ErrManifest, dir, OldManifestFile, ManifestFile); err != nil {
+		return nil, err
+	}
 	raw, err := os.ReadFile(filepath.Join(dir, ManifestFile))
 	if err != nil {
 		return nil, fmt.Errorf("%w: reading %s in %s: %v", esc.ErrManifest, ManifestFile, dir, err)

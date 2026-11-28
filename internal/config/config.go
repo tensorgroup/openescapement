@@ -13,6 +13,9 @@ import (
 const Dir = ".escapement"
 const fileName = "config.json"
 
+// oldFileName is the retired YAML config.
+const oldFileName = "config.yaml"
+
 // Schema is the only config.json schema this esc reads.
 const Schema = 2
 
@@ -57,10 +60,20 @@ func EnsureDir(root string) error {
 	}
 }
 
-// Load reads .escapement/config.json under root. A missing file is a plain
-// error; a file that exists but fails to decode or validate wraps
-// esc.ErrConfig.
+// CheckOld stops when .escapement/config.yaml exists, alone or beside
+// config.json, with esc.ErrConfig + esc.ErrOldFormat (exit 2). It only
+// reads, so every command can run it before it writes anything.
+func CheckOld(root string) error {
+	return esc.CheckOldFile(esc.ErrConfig, filepath.Join(root, Dir), oldFileName, fileName)
+}
+
+// Load reads .escapement/config.json under root. An old config.yaml stops it
+// first (CheckOld). A missing file is a plain error; a file that exists but
+// fails to decode or validate wraps esc.ErrConfig.
 func Load(root string) (*Config, error) {
+	if err := CheckOld(root); err != nil {
+		return nil, err
+	}
 	raw, err := os.ReadFile(Path(root))
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w (run `esc init`?)", Path(root), err)

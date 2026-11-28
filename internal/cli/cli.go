@@ -160,6 +160,11 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 		fmt.Fprintf(stderr, "esc init takes no arguments (got %q); run it from the repository root, or use `cd`\n", fs.Arg(0))
 		return 2
 	}
+	// An old config.yaml stops init before it writes anything: scaffolding
+	// config.json beside it would leave two configs that disagree.
+	if err := config.CheckOld(root); err != nil {
+		return exitCode(err, stderr)
+	}
 	cfgPath := config.Path(root)
 	if _, err := os.Stat(cfgPath); err == nil {
 		return exitCode(fmt.Errorf("%s already exists", cfgPath), stderr)
@@ -170,19 +175,24 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 	if err != nil {
 		return exitCode(err, stderr)
 	}
+	// EnsureDir refuses a symlinked .escapement before the first write.
+	if err := config.EnsureDir(root); err != nil {
+		return exitCode(err, stderr)
+	}
 	if err := configTemplate(detectedTargets(detected)).Save(root); err != nil {
 		return exitCode(err, stderr)
 	}
-	signers := filepath.Join(root, config.Dir, "allowed_signers")
-	if _, err := os.Stat(signers); os.IsNotExist(err) {
-		if err := os.WriteFile(signers, []byte(signersTemplate), 0o644); err != nil {
-			return exitCode(err, stderr)
-		}
-	}
-	gitignore := filepath.Join(root, config.Dir, ".gitignore")
-	if _, err := os.Stat(gitignore); os.IsNotExist(err) {
-		if err := os.WriteFile(gitignore, []byte("update-log.jsonl\n"), 0o644); err != nil {
-			return exitCode(err, stderr)
+	// Scaffold only what is absent. Lstat sees a symlink (even a dangling
+	// one) as present, and CreateNew's O_EXCL never writes through a link.
+	for _, f := range []struct{ name, body string }{
+		{"allowed_signers", signersTemplate},
+		{".gitignore", "update-log.jsonl\n"},
+	} {
+		p := filepath.Join(root, config.Dir, f.name)
+		if _, err := os.Lstat(p); os.IsNotExist(err) {
+			if err := esc.CreateNew(p, []byte(f.body), 0o644); err != nil {
+				return exitCode(err, stderr)
+			}
 		}
 	}
 	if len(detected) == 0 {
@@ -212,35 +222,59 @@ var maybeUpdates = func(ctx context.Context, root string, stderr io.Writer) *upd
 // syncs (a bare sync would keep the old pin for tag-pinned packs). If that
 // sync fails, the original config is restored so an automatic prompt can never
 // strand a pin that was never verified. It never fails the invoking command.
-func checkForUpdates(ctx context.Context, root string, stderr io.Writer) {
+// changed reports that config.json now holds a different pin, so a plan made
+// before the check is stale and the caller must plan again.
+func checkForUpdates(ctx context.Context, root string, stderr io.Writer) (changed bool) {
 	d := maybeUpdates(ctx, root, stderr)
 	if d == nil || !d.Accepted {
-		return
+		return false
 	}
 	cfgPath := config.Path(root)
 	orig, err := os.ReadFile(cfgPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "esc: applying updates failed: %v\n", err)
-		return
+		return false
 	}
-	changed, err := bumpPins(root, d.Packs)
+	changed, err = bumpPins(root, d.Packs)
 	if err != nil {
 		fmt.Fprintf(stderr, "esc: applying updates failed: %v\n", err)
-		return
+		return false
 	}
 	if err := syncOnce(ctx, root, false, stderr, stderr); err != nil {
 		if !changed {
 			// bumpPins never touched config.json, so there is nothing to
 			// restore — reporting a restore would be spurious.
 			fmt.Fprintf(stderr, "esc: update sync failed: %v\n", err)
-			return
+			return false
 		}
 		if rerr := restoreConfig(root, orig); rerr != nil {
 			fmt.Fprintf(stderr, "esc: update sync failed: %v (config restore also failed: %v)\n", err, rerr)
-			return
+			return true
 		}
 		fmt.Fprintf(stderr, "esc: update aborted, config restored: %v\n", err)
+		return false
 	}
+	return changed
+}
+
+// planThenCheckUpdates is the read-before-write order every policy command
+// follows (Decision 11): stop on an old config.yaml, then plan (read-only),
+// and only then run the update check, which can append to the update-check
+// log and, on an accept, sync. A plan error returns before the check, so an
+// old file or a broken config never writes a log entry. A check that moved
+// a pin makes the first plan stale, so the command plans again.
+func planThenCheckUpdates(ctx context.Context, root string, stderr io.Writer) (*engine.PlanResult, error) {
+	if err := config.CheckOld(root); err != nil {
+		return nil, err
+	}
+	plan, err := engine.Plan(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	if checkForUpdates(ctx, root, stderr) {
+		return engine.Plan(ctx, root)
+	}
+	return plan, nil
 }
 
 // restoreConfig puts config.json's original bytes back after a failed
@@ -322,6 +356,9 @@ func cmdSync(ctx context.Context, root string, args []string, stdout, stderr io.
 	asJSON := fs.Bool("json", false, "print a machine-readable JSON report instead of human-readable output")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if err := config.CheckOld(root); err != nil {
+		return exitCode(err, stderr)
 	}
 	if *asJSON {
 		return exitCode(syncJSON(ctx, root, *force, stdout, stderr), stderr)
@@ -555,10 +592,18 @@ func cmdStatus(ctx context.Context, root string, args []string, stdout, stderr i
 	// The interactive update-check prompt writes progress to stderr and can
 	// read from stdin; --json's contract is a clean, non-interactive
 	// machine-readable document, so it must never trigger that prompt.
-	if !*asJSON {
-		checkForUpdates(ctx, root, stderr)
+	var st *engine.StatusResult
+	var err error
+	if *asJSON {
+		if err = config.CheckOld(root); err == nil {
+			st, err = engine.Status(ctx, root)
+		}
+	} else {
+		var plan *engine.PlanResult
+		if plan, err = planThenCheckUpdates(ctx, root, stderr); err == nil {
+			st, err = engine.StatusFromPlan(ctx, root, plan)
+		}
 	}
-	st, err := engine.Status(ctx, root)
 	if err != nil {
 		return exitCode(err, stderr)
 	}
@@ -701,8 +746,7 @@ func cmdDiff(ctx context.Context, root string, args []string, stdout, stderr io.
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	checkForUpdates(ctx, root, stderr)
-	cur, err := engine.Plan(ctx, root)
+	cur, err := planThenCheckUpdates(ctx, root, stderr)
 	if err != nil {
 		return exitCode(err, stderr)
 	}
@@ -734,32 +778,34 @@ func cmdUpdate(ctx context.Context, root string, args []string, stdout, stderr i
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	checkForUpdates(ctx, root, stderr)
+	if err := config.CheckOld(root); err != nil {
+		return err
+	}
 	if *ref == "" {
 		return errors.New("update: --ref is required")
 	}
-	cfg, err := config.Load(root)
+	// Plan with the new pin before the update check and before any save
+	// (Decision 11): a ref that does not resolve, or that carries an old
+	// pack.yaml, stops here with config.json, the lockfile, and the
+	// update-check log untouched. The current pin is not planned, so a
+	// broken pin can still be moved.
+	cfg, idx, old, plan, err := planNewPin(ctx, root, *src, *ref)
 	if err != nil {
 		return err
 	}
-	idx, err := engine.SelectSource(cfg, *src)
-	if err != nil {
-		return err
-	}
-	old := cfg.Packs[idx].Ref
-	cfg.Packs[idx].Ref = *ref
-	if err := cfg.Save(root); err != nil {
-		return err
-	}
-	// Refresh the lock's pack resolution; artifacts stay as last synced.
-	plan, err := engine.Plan(ctx, root)
-	if err != nil {
-		return err
+	if checkForUpdates(ctx, root, stderr) {
+		if cfg, idx, old, plan, err = planNewPin(ctx, root, *src, *ref); err != nil {
+			return err
+		}
 	}
 	prev, err := lockfile.Load(root)
 	if err != nil {
 		return err
 	}
+	if err := cfg.Save(root); err != nil {
+		return err
+	}
+	// Refresh the lock's pack resolution; artifacts stay as last synced.
 	lock := &lockfile.Lock{Schema: 1, Packs: plan.Packs}
 	if prev != nil {
 		lock.Artifacts = prev.Artifacts
@@ -771,6 +817,26 @@ func cmdUpdate(ctx context.Context, root string, args []string, stdout, stderr i
 	return nil
 }
 
+// planNewPin loads config.json, moves the selected pack's pin to ref in
+// memory, and plans that config. Nothing is saved.
+func planNewPin(ctx context.Context, root, src, ref string) (cfg *config.Config, idx int, old string, plan *engine.PlanResult, err error) {
+	cfg, err = config.Load(root)
+	if err != nil {
+		return nil, 0, "", nil, err
+	}
+	idx, err = engine.SelectSource(cfg, src)
+	if err != nil {
+		return nil, 0, "", nil, err
+	}
+	old = cfg.Packs[idx].Ref
+	cfg.Packs[idx].Ref = ref
+	plan, err = engine.PlanConfig(ctx, root, cfg)
+	if err != nil {
+		return nil, 0, "", nil, err
+	}
+	return cfg, idx, old, plan, nil
+}
+
 func cmdRender(ctx context.Context, root string, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("render", flag.ContinueOnError)
 	fs.SetOutput(stdout)
@@ -778,11 +844,10 @@ func cmdRender(ctx context.Context, root string, args []string, stdout, stderr i
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	checkForUpdates(ctx, root, stderr)
 	if !*toStdout {
 		return errors.New("render: only --stdout is supported (sync writes files)")
 	}
-	plan, err := engine.Plan(ctx, root)
+	plan, err := planThenCheckUpdates(ctx, root, stderr)
 	if err != nil {
 		return err
 	}

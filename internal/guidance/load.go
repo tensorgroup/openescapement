@@ -264,9 +264,28 @@ func checkOldRegistry(root string, recorded map[string]string) (retire bool, err
 	if rec, ok := recorded[oldRegistry]; ok && rec == sha256Hex(disk) {
 		return true, nil
 	}
-	return false, fmt.Errorf("%w: %w: %s is the retired YAML registry and was edited, or esc cannot prove it unmodified; "+
-		"convert it to models.json (same fields, as JSON) or move it aside, then run esc serve again",
-		esc.ErrConfig, esc.ErrOldFormat, filepath.Join(root, oldRegistry))
+	return false, esc.OldFileError(esc.ErrConfig, filepath.Join(root, oldRegistry), "models.json",
+		"It was edited, or esc cannot prove it unmodified. Move your edits into models.json (same fields, as JSON), "+
+			"delete models.yaml, then run esc serve again.")
+}
+
+// CheckSeed reports the stop Seed would make on an old models.yaml, and
+// only reads. esc serve runs it before anything touches the data dir,
+// including the --demo reset.
+func CheckSeed(dataDir string) error {
+	root := filepath.Join(dataDir, "guidance")
+	recorded, err := readManifest(filepath.Join(root, seedManifest))
+	if err != nil {
+		return err
+	}
+	if recorded == nil {
+		recorded = map[string]string{}
+		if err := migrateManifest(root, recorded); err != nil {
+			return err
+		}
+	}
+	_, err = checkOldRegistry(root, recorded)
+	return err
 }
 
 // Seed writes the embedded guidance tree into <dataDir>/guidance/ with
@@ -281,6 +300,9 @@ func checkOldRegistry(root string, recorded map[string]string) (retire bool, err
 // manifest shows unmodified is removed once models.json is in place; an edited
 // one stops the seed before any write (checkOldRegistry).
 func Seed(dataDir string) error {
+	if err := CheckSeed(dataDir); err != nil {
+		return err
+	}
 	root := filepath.Join(dataDir, "guidance")
 	manifestPath := filepath.Join(root, seedManifest)
 

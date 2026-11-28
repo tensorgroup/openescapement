@@ -38,6 +38,10 @@ type PackInfo struct {
 	Name, Version, Description, Dir string
 	Fragments                       []string // sorted relative paths from manifest Rules+Skills
 	Tags                            []Tag    // newest first
+	// Problem is set, with only Name (the clone's directory name) and Dir,
+	// for a clone the portal cannot load because it still holds the old
+	// YAML manifest. Nothing may publish into such a clone.
+	Problem string
 }
 
 // Tag is one git tag on a pack clone.
@@ -87,8 +91,10 @@ func (m *Manager) lockFor(name string) *sync.Mutex {
 }
 
 // List returns every pack clone under Dir, sorted by name. Subdirectories
-// that are not both an esc pack (pack.json present) and a git repo (.git
-// present) are skipped.
+// that are not both an esc pack (pack.json or the old pack.yaml present) and
+// a git repo (.git present) are skipped. A clone that still holds the old
+// YAML manifest gets its own entry with Problem set, so one stale clone
+// never takes down the whole list. Any other load error still fails it.
 func (m *Manager) List(ctx context.Context) ([]PackInfo, error) {
 	entries, err := os.ReadDir(m.Dir)
 	if err != nil {
@@ -100,7 +106,9 @@ func (m *Manager) List(ctx context.Context) ([]PackInfo, error) {
 			continue
 		}
 		dir := filepath.Join(m.Dir, e.Name())
-		if _, err := os.Stat(filepath.Join(dir, pack.ManifestFile)); err != nil {
+		_, jerr := os.Stat(filepath.Join(dir, pack.ManifestFile))
+		_, yerr := os.Stat(filepath.Join(dir, pack.OldManifestFile))
+		if jerr != nil && yerr != nil {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
@@ -112,6 +120,10 @@ func (m *Manager) List(ctx context.Context) ([]PackInfo, error) {
 	infos := make([]PackInfo, 0, len(names))
 	for _, name := range names {
 		info, err := m.Get(ctx, name)
+		if errors.Is(err, esc.ErrOldFormat) {
+			infos = append(infos, PackInfo{Name: name, Dir: filepath.Join(m.Dir, name), Problem: err.Error()})
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -367,6 +379,9 @@ func (m *Manager) Publish(ctx context.Context, name, frag string, content []byte
 	dir := filepath.Join(m.Dir, name)
 
 	// Step 1: guards.
+	if err := esc.CheckOldFile(esc.ErrManifest, dir, pack.OldManifestFile, pack.ManifestFile); err != nil {
+		return err // an old manifest stops the publish before any write
+	}
 	if !versionRE.MatchString(newVersion) {
 		return fmt.Errorf("%w: invalid version %q: must match %s", ErrBadVersion, newVersion, versionRE.String())
 	}
@@ -469,6 +484,9 @@ func (m *Manager) AddFragment(ctx context.Context, name, frag string, content []
 
 	dir := filepath.Join(m.Dir, name)
 
+	if err := esc.CheckOldFile(esc.ErrManifest, dir, pack.OldManifestFile, pack.ManifestFile); err != nil {
+		return err // an old manifest stops the publish before any write
+	}
 	if !versionRE.MatchString(newVersion) {
 		return fmt.Errorf("%w: invalid version %q: must match %s", ErrBadVersion, newVersion, versionRE.String())
 	}

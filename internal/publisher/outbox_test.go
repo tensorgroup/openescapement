@@ -504,3 +504,45 @@ func TestFlushOutboxBothEndpointsDownRetainsEverything(t *testing.T) {
 		t.Fatalf("got %d lines remaining, want 2", len(lines))
 	}
 }
+
+// Containment: the outbox never writes through a symlinked .escapement dir
+// or a symlinked outbox file, on the append path or the rewrite path.
+func TestAppendOutboxRefusesSymlinkedEscapementDir(t *testing.T) {
+	root := t.TempDir()
+	elsewhere := t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(root, ".escapement")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := AppendOutbox(root, "https://t.example/i", testEnvelope("a"), now); err == nil {
+		t.Fatal("want a symlink refusal")
+	}
+	if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
+		t.Fatalf("wrote through the symlinked dir: %v", entries)
+	}
+}
+
+func TestAppendOutboxRefusesSymlinkedFile(t *testing.T) {
+	root := t.TempDir()
+	elsewhere := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".escapement"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(elsewhere, "planted")
+	if err := os.WriteFile(target, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, ".escapement", "outbox.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := AppendOutbox(root, "https://t.example/i", testEnvelope("a"), now); err == nil {
+		t.Fatal("want a symlink refusal on the append path")
+	}
+	if err := atomicWriteOutbox(root, nil); err == nil {
+		t.Fatal("want a symlink refusal on the rewrite path")
+	}
+	if b, _ := os.ReadFile(target); len(b) != 0 {
+		t.Fatalf("wrote through the symlink: %q", b)
+	}
+}

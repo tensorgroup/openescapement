@@ -6,6 +6,12 @@
 {{else}}
 <div class="cards">
   {{range .Packs}}
+  {{if .Problem}}
+  <div class="card">
+    <span class="label">{{.Name}}</span>
+    <p class="muted">This clone cannot load: {{.Problem}}</p>
+  </div>
+  {{else}}
   <a class="card" href="/packs/{{.Name}}">
     <span class="num">v{{.Version}}</span>
     <span class="label">{{.Name}}</span>
@@ -13,6 +19,7 @@
     <p class="muted">{{len .Tags}} version{{if ne (len .Tags) 1}}s{{end}} published{{if .Tags}} · last {{(index .Tags 0).Date}}{{end}}</p>
     <span>View</span>
   </a>
+  {{end}}
   {{end}}
 </div>
 {{end}}

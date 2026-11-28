@@ -11,6 +11,10 @@ import (
 // ManifestFile is the pack manifest's file name at the pack root.
 const ManifestFile = "pack.json"
 
+// OldManifestFile is the retired YAML manifest. Load stops on it; the portal
+// lists a clone that still holds it, with a Problem.
+const OldManifestFile = "pack.yaml"
+
 // Schema is the manifest schema version this build reads and writes.
 const Schema = 2
 

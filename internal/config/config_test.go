@@ -181,3 +181,28 @@ func TestSaveRefusesSymlinkedDir(t *testing.T) {
 		t.Fatal("wrote through the symlink")
 	}
 }
+
+func TestLoadStopsOnOldConfigYAML(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, Dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, Dir, "config.yaml"), []byte("packs: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range []func() error{
+		func() error { return CheckOld(root) },
+		func() error { _, err := Load(root); return err },
+	} {
+		err := fn()
+		if !errors.Is(err, esc.ErrConfig) || !errors.Is(err, esc.ErrOldFormat) {
+			t.Fatalf("want ErrConfig + ErrOldFormat, got %v", err)
+		}
+		if !strings.Contains(err.Error(), filepath.Join(Dir, "config.yaml")) || !strings.Contains(err.Error(), "config.json") {
+			t.Fatalf("error must name both files: %v", err)
+		}
+	}
+	if err := CheckOld(t.TempDir()); err != nil {
+		t.Fatalf("a repo with no old file must pass: %v", err)
+	}
+}

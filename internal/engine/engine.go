@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -69,6 +70,22 @@ type PlanResult struct {
 
 var allTargets = targets.Defaults()
 
+// pinContext names the pin behind an old-format pack manifest, because the
+// consumer's fix is to move the pin, not to edit a fetched copy. A local
+// pack (empty ref) names the source only. Other errors pass through.
+func pinContext(ref config.PackRef, dir string, err error) error {
+	if !errors.Is(err, esc.ErrOldFormat) {
+		return err
+	}
+	if ref.Ref == "" {
+		return fmt.Errorf("pack %s: %w", ref.Source, err)
+	}
+	if _, serr := os.Lstat(filepath.Join(dir, pack.ManifestFile)); serr == nil {
+		return fmt.Errorf("pack %s pinned at %s has both pack.yaml and pack.json; move the pin to a release that has only pack.json: %w", ref.Source, ref.Ref, err)
+	}
+	return fmt.Errorf("pack %s pinned at %s has no pack.json; move the pin to a release that has pack.json: %w", ref.Source, ref.Ref, err)
+}
+
 // CacheDir resolves the pack cache location (ESC_CACHE_DIR overrides).
 func CacheDir() (string, error) {
 	if d := os.Getenv("ESC_CACHE_DIR"); d != "" {
@@ -84,6 +101,13 @@ func Plan(ctx context.Context, root string) (*PlanResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	return planFromConfig(ctx, root, cfg)
+}
+
+// PlanConfig is Plan over an in-memory config, so a caller can plan a
+// change (esc update's new pin) before it saves anything. It never writes
+// to the governed repo.
+func PlanConfig(ctx context.Context, root string, cfg *config.Config) (*PlanResult, error) {
 	return planFromConfig(ctx, root, cfg)
 }
 
@@ -121,7 +145,7 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 		}
 		p, err := pack.Load(fetched.Dir)
 		if err != nil {
-			return nil, err
+			return nil, pinContext(ref, fetched.Dir, err)
 		}
 		if err := checkVersionRef(ref.Ref, p.Manifest.Version, ref.Source); err != nil {
 			return nil, err
@@ -153,7 +177,7 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 	} else {
 		for _, t := range targets {
 			if !isBuiltInTarget(t) && !allDeclared[strings.ToLower(t)] {
-				return nil, fmt.Errorf("config: unknown target %q", t)
+				return nil, fmt.Errorf("%w: config: unknown target %q", esc.ErrConfig, t)
 			}
 			if allDeclared[strings.ToLower(t)] {
 				selectedCustom[strings.ToLower(t)] = true
@@ -303,7 +327,7 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 				})
 			}
 		default:
-			return nil, fmt.Errorf("config: unknown target %q", t)
+			return nil, fmt.Errorf("%w: config: unknown target %q", esc.ErrConfig, t)
 		}
 	}
 

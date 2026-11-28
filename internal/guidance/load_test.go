@@ -364,3 +364,33 @@ func TestSeedAdoptsFileMatchingEmbeddedAfterCrash(t *testing.T) {
 		t.Fatalf("models.yaml must still be retired: %v", err)
 	}
 }
+
+// CheckSeed is read-only: it reports the same stop Seed would, and writes
+// nothing, so esc serve can run it before resetting demo data.
+func TestCheckSeedIsReadOnly(t *testing.T) {
+	dir := t.TempDir()
+	gdir := filepath.Join(dir, "guidance")
+	writeOld(t, gdir, false)
+	err := CheckSeed(dir)
+	if !errors.Is(err, esc.ErrConfig) || !errors.Is(err, esc.ErrOldFormat) {
+		t.Fatalf("want ErrConfig + ErrOldFormat, got %v", err)
+	}
+	entries, _ := os.ReadDir(gdir)
+	if len(entries) != 1 || entries[0].Name() != "models.yaml" {
+		t.Fatalf("CheckSeed must write nothing, found %v", entries)
+	}
+	// An unmodified, recorded models.yaml is not a stop: Seed retires it.
+	dir2 := t.TempDir()
+	writeOld(t, filepath.Join(dir2, "guidance"), true)
+	if err := CheckSeed(dir2); err != nil {
+		t.Fatalf("an unmodified models.yaml must pass the check: %v", err)
+	}
+	// An empty data dir passes and stays empty.
+	dir3 := t.TempDir()
+	if err := CheckSeed(dir3); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(dir3); len(entries) != 0 {
+		t.Fatalf("CheckSeed wrote into an empty data dir: %v", entries)
+	}
+}

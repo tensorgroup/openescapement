@@ -153,3 +153,22 @@ func TestPlanRefusesRuleBodyQuotingBlockMarker(t *testing.T) {
 		t.Fatalf("target changed: %q (%v)", got, rerr)
 	}
 }
+
+// Controller ruling (Task 6): a semantic config failure is ErrConfig (exit
+// 2), the same class as a decode failure.
+func TestUnknownTargetIsErrConfig(t *testing.T) {
+	pd := writeRulePack(t, "acme", "1.0.0", map[string]string{"rules/a.md": "body\n"})
+	if _, err := planLocal(t, ruleCfg([]string{"nosuch"}, pd)); !errors.Is(err, esc.ErrConfig) {
+		t.Fatalf("unknown target must be ErrConfig, got %v", err)
+	}
+}
+
+// PlanConfig plans an in-memory config without reading config.json.
+func TestPlanConfigUsesGivenConfig(t *testing.T) {
+	pd := writeRulePack(t, "acme", "1.0.0", map[string]string{"rules/a.md": "body\n"})
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	res, err := PlanConfig(context.Background(), t.TempDir(), ruleCfg(nil, pd))
+	if err != nil || len(res.PackObjs) != 1 {
+		t.Fatalf("PlanConfig = %v, %v", res, err)
+	}
+}

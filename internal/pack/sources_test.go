@@ -105,3 +105,14 @@ func TestLoadSourcesInvalidNameIsPlainError(t *testing.T) {
 		t.Fatalf("want a plain error, got %v", err)
 	}
 }
+
+func TestLoadSourcesStopsOnOldSourcesYAML(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sources.yaml"), []byte("schema: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadSources(dir)
+	if !errors.Is(err, esc.ErrManifest) || !errors.Is(err, esc.ErrOldFormat) {
+		t.Fatalf("want ErrManifest + ErrOldFormat, got %v", err)
+	}
+}
