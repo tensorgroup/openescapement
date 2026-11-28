@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
+	"github.com/tensorgroup/openescapement/internal/config"
 	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/source"
 	"github.com/tensorgroup/openescapement/internal/strictjson"
@@ -81,6 +83,10 @@ func LoadSources(dir string) (*Sources, error) {
 	for _, sk := range s.Skills {
 		if !ValidName.MatchString(sk.Name) {
 			return nil, esc.Containmentf("%s: skill name %q must match %s (it becomes a filesystem path component)", SourcesFile, sk.Name, ValidName)
+		}
+		// The built-in source has no git commit to vendor from.
+		if strings.HasPrefix(strings.ToLower(sk.Source), "builtin:") {
+			return nil, fmt.Errorf("%w: %s: skill %q: %s is not a git source", esc.ErrManifest, SourcesFile, sk.Name, config.BuiltinSource)
 		}
 		// Subdir is joined under a checkout by update-skill: the same rule as
 		// a config source's //subdir applies, and its refusal is containment.

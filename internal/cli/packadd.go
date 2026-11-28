@@ -39,6 +39,9 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 	if fs.NArg() != 1 {
 		return fmt.Errorf("%w: esc pack add-skill takes exactly one URL[#subdir]", esc.ErrUsage)
 	}
+	if u, _ := splitSkillURL(fs.Arg(0)); strings.HasPrefix(strings.ToLower(u), "builtin:") {
+		return fmt.Errorf("%w: %s is built into esc; vendor a skill from a git source", esc.ErrUsage, u)
+	}
 	p, err := loadAuthorPack(root, stderr)
 	if err != nil {
 		return err

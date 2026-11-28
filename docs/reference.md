@@ -456,13 +456,13 @@ Rule-file frontmatter stays YAML-shaped, but esc reads it with a strict reader t
 }
 ```
 
-A local directory needs an empty `ref` and explicit trust:
+A local directory needs no `ref` and explicit trust:
 
 ```json
 {
   "schema": 2,
   "packs": [
-    { "source": "../local-packs/team", "ref": "", "trust": "unsigned" }
+    { "source": "../local-packs/team", "trust": "unsigned" }
   ],
   "allowed_signers_file": ".escapement/allowed_signers"
 }

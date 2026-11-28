@@ -30,3 +30,31 @@ func TestHighestSemverTag(t *testing.T) {
 		}
 	}
 }
+
+func TestIsRelease(t *testing.T) {
+	for _, v := range []string{"1.2.3", "v1.2.3", "0.0.0"} {
+		if !IsRelease(v) {
+			t.Errorf("IsRelease(%q) = false", v)
+		}
+	}
+	for _, v := range []string{"(devel)", "", "1.2", "1.2.3-rc.1", "1.2.3+dirty", "0.1.1-0.20261127120000-abcdef123456", "01.2.3", "v"} {
+		if IsRelease(v) {
+			t.Errorf("IsRelease(%q) = true", v)
+		}
+	}
+}
+
+func TestCompareRelease(t *testing.T) {
+	if CompareRelease("1.0.0", "1.1.0") >= 0 {
+		t.Error("1.0.0 should be below 1.1.0")
+	}
+	if CompareRelease("v1.1.0", "1.0.0") <= 0 {
+		t.Error("v1.1.0 should be above 1.0.0")
+	}
+	if CompareRelease("1.0.0", "v1.0.0") != 0 {
+		t.Error("1.0.0 should equal v1.0.0")
+	}
+	if CompareRelease("1.10.0", "1.9.9") <= 0 {
+		t.Error("1.10.0 should be above 1.9.9")
+	}
+}

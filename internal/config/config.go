@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/strictjson"
@@ -20,10 +21,14 @@ const oldFileName = "config.yaml"
 // Schema is the only config.json schema this esc reads.
 const Schema = 2
 
+// BuiltinSource is the one built-in pack source: content that ships inside the
+// esc binary and follows its version. It has no ref, no trust, and no fetch.
+const BuiltinSource = "builtin:esc"
+
 // PackRef is one pack source pin in config.json.
 type PackRef struct {
 	Source string `json:"source"`
-	Ref    string `json:"ref"`
+	Ref    string `json:"ref,omitempty"`
 	Trust  string `json:"trust,omitempty"` // "" (signed, default) | "unsigned"
 }
 
@@ -111,7 +116,36 @@ func Load(root string) (*Config, error) {
 	if c.Schema != Schema {
 		return nil, fmt.Errorf("%w: %s: unsupported schema %d (want %d)", esc.ErrConfig, Path(root), c.Schema, Schema)
 	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
 	return &c, nil
+}
+
+// Validate checks the rules that do not need the disk or the network: the
+// built-in source takes no ref and no trust, appears at most once, and no
+// other "builtin:" value is accepted. Every refusal wraps esc.ErrConfig.
+func (c *Config) Validate() error {
+	seen := false
+	for _, p := range c.Packs {
+		if strings.HasPrefix(strings.ToLower(p.Source), "builtin:") && p.Source != BuiltinSource {
+			return fmt.Errorf("%w: config.json: unknown built-in source %q (the only built-in source is %s)", esc.ErrConfig, p.Source, BuiltinSource)
+		}
+		if p.Source != BuiltinSource {
+			continue
+		}
+		if p.Ref != "" {
+			return fmt.Errorf("%w: config.json: builtin:esc takes no \"ref\"; it follows the esc binary version", esc.ErrConfig)
+		}
+		if p.Trust != "" {
+			return fmt.Errorf("%w: config.json: builtin:esc takes no \"trust\"; its content comes from the esc binary, not from a signed tag", esc.ErrConfig)
+		}
+		if seen {
+			return fmt.Errorf("%w: config.json: builtin:esc is listed more than once", esc.ErrConfig)
+		}
+		seen = true
+	}
+	return nil
 }
 
 // Encode renders the config in esc's canonical JSON form. A nil Packs is

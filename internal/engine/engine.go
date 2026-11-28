@@ -122,6 +122,9 @@ func PlanConfig(ctx context.Context, root string, cfg *config.Config) (*PlanResu
 }
 
 func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*PlanResult, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
 	lock, err := lockfile.Load(root)
 	if err != nil {
 		return nil, err

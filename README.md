@@ -220,7 +220,7 @@ What each field means:
 
 No pack yet? Copy [`examples/packs/acme-org`](examples/packs/acme-org) into a repo of your
 own and remove its fictional rules first. A local directory needs `"trust": "unsigned"` and an
-empty `ref`, as in [`examples/governed-service`](examples/governed-service/.escapement/config.json).
+no `ref`, as in [`examples/governed-service`](examples/governed-service/.escapement/config.json).
 
 **Add the signer's key.** Put the SSH public key of the person who signs the pack's tags into
 `.escapement/allowed_signers`, one line: `<principal> <key-type> <public-key>` (the file

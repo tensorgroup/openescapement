@@ -228,15 +228,31 @@ func PlanWithRef(ctx context.Context, root, sourceFilter, ref string) (*PlanResu
 // SelectSource picks the pack index matching filter; with one pack and no
 // filter it picks that pack.
 func SelectSource(cfg *config.Config, filter string) (int, error) {
+	// The built-in pack follows the esc binary version and has no pin to move,
+	// so it is never a candidate.
+	var cand []int
+	for i, p := range cfg.Packs {
+		if p.Source != config.BuiltinSource {
+			cand = append(cand, i)
+		}
+	}
 	if filter == "" {
-		if len(cfg.Packs) == 1 {
-			return 0, nil
+		switch {
+		case len(cand) == 1:
+			return cand[0], nil
+		case len(cand) == 0:
+			return 0, fmt.Errorf("no pack with a pin to move; the built-in pack follows the esc binary version")
 		}
 		return 0, fmt.Errorf("multiple packs configured; use --source to pick one")
 	}
-	for i, p := range cfg.Packs {
-		if p.Source == filter || strings.Contains(p.Source, filter) {
+	for _, i := range cand {
+		if p := cfg.Packs[i]; p.Source == filter || strings.Contains(p.Source, filter) {
 			return i, nil
+		}
+	}
+	for _, p := range cfg.Packs {
+		if p.Source == config.BuiltinSource && (filter == p.Source || strings.Contains(p.Source, filter)) {
+			return 0, fmt.Errorf("the built-in pack follows the esc binary version; it has no pin to move")
 		}
 	}
 	return 0, fmt.Errorf("no configured pack matches source %q", filter)

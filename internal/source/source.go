@@ -21,9 +21,10 @@ import (
 
 // Parsed is a decomposed source string.
 type Parsed struct {
-	Local  bool   // plain directory on disk, no git involved
-	URL    string // git URL for remote sources; original path for local
-	Subdir string // pack subdirectory inside the repo ("" = repo root)
+	Builtin bool   // the built-in source builtin:esc: content inside the esc binary
+	Local   bool   // plain directory on disk, no git involved
+	URL     string // git URL for remote sources; original path for local
+	Subdir  string // pack subdirectory inside the repo ("" = repo root)
 }
 
 // FetchResult is a pack checkout on disk.
@@ -39,9 +40,16 @@ type FetchResult struct {
 //	git@host:path//subdir         -> scp-style URL + subdir
 //	https://... | file://...      -> used as-is
 //	./x ../x /abs/x               -> local plain directory
+//	builtin:esc                   -> the pack built into esc (never fetched)
 func ParseSource(s string) (*Parsed, error) {
 	if s == "" {
 		return nil, fmt.Errorf("empty pack source")
+	}
+	if s == config.BuiltinSource {
+		return &Parsed{Builtin: true, URL: s}, nil
+	}
+	if strings.HasPrefix(strings.ToLower(s), "builtin:") {
+		return nil, fmt.Errorf("unknown built-in source %q (the only built-in source is %s)", s, config.BuiltinSource)
 	}
 	if strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") || strings.HasPrefix(s, "/") {
 		return &Parsed{Local: true, URL: s}, nil
@@ -148,6 +156,9 @@ func Fetch(ctx context.Context, ref config.PackRef, cacheDir, repoRoot string) (
 	parsed, err := ParseSource(ref.Source)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", esc.ErrFetch, err)
+	}
+	if parsed.Builtin {
+		return nil, fmt.Errorf("%s is built into esc; it is never fetched", ref.Source)
 	}
 	if parsed.Local {
 		dir := parsed.URL

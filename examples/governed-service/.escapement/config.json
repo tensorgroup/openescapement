@@ -4,7 +4,6 @@
   "packs": [
     {
       "source": "../packs/acme-org",
-      "ref": "",
       "trust": "unsigned"
     }
   ],

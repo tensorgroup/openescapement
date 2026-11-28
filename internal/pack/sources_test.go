@@ -128,3 +128,16 @@ func TestLoadSourcesRefusesBadSubdir(t *testing.T) {
 		t.Fatalf("want ErrManifest and ErrContainment, got %v", err)
 	}
 }
+
+func TestLoadSourcesRefusesBuiltin(t *testing.T) {
+	for _, src := range []string{"builtin:esc", "Builtin:other"} {
+		dir := t.TempDir()
+		body := `{"schema":1,"skills":[{"name":"x","source":"` + src + `","ref":"v1","commit":"abc","hash":"sha256:aa"}]}`
+		if err := os.WriteFile(filepath.Join(dir, SourcesFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadSources(dir); !errors.Is(err, esc.ErrManifest) {
+			t.Errorf("%s: err = %v, want ErrManifest", src, err)
+		}
+	}
+}
