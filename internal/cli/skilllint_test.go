@@ -220,22 +220,7 @@ func splitInline(line string) (prose string, codes []string) {
 			k++
 		}
 		run := k - i
-		closeAt := -1
-		for j := k; j < len(line); {
-			if line[j] != '`' {
-				j++
-				continue
-			}
-			e := j
-			for e < len(line) && line[e] == '`' {
-				e++
-			}
-			if e-j == run {
-				closeAt = j
-				break
-			}
-			j = e
-		}
+		closeAt := closingRun(line, k, run)
 		if closeAt < 0 {
 			b.WriteString(line[i:k])
 			i = k
@@ -366,6 +351,7 @@ func editDistance(a, b string) int {
 
 var (
 	proseWordRe   = regexp.MustCompile(`^[a-z][a-z-]*$`)
+	proseFlagRe   = regexp.MustCompile(`^-+[A-Za-z]`)
 	capsWordRe    = regexp.MustCompile(`[A-Za-z0-9_]+`)
 	allCapsRe     = regexp.MustCompile(`^[A-Z]{3,}$`)
 	boldRe        = regexp.MustCompile(`\*\*(.+?)\*\*|__(.+?)__`)
@@ -400,7 +386,9 @@ func proseProblems(cli cliSurface, prose string) []string {
 		if _, ok := cli.flags[path]; ok {
 			for k := j + 1; k < len(words); k++ {
 				f := strings.TrimRight(words[k], trailingPunct)
-				if !strings.HasPrefix(f, "-") || f == "-" {
+				// A prose flag is dashes then a letter, so "-" and the
+				// "-->" that closes a comment end the run.
+				if !proseFlagRe.MatchString(f) {
 					break
 				}
 				if p := flagProblem(cli, path, f); p != "" {
@@ -448,15 +436,64 @@ func tableRows(lines []skillLine, from int) (header []string, rows [][]string, r
 	return header, rows, rowLines, true
 }
 
+// splitCells splits a table row on |. A | inside a code span, or escaped as
+// \|, is part of its cell.
 func splitCells(line string) []string {
 	s := strings.TrimSpace(line)
 	s = strings.TrimPrefix(s, "|")
-	s = strings.TrimSuffix(s, "|")
-	cells := strings.Split(s, "|")
-	for i := range cells {
-		cells[i] = strings.TrimSpace(cells[i])
+	var cells []string
+	var cur strings.Builder
+	for i := 0; i < len(s); {
+		switch c := s[i]; {
+		case c == '\\' && i+1 < len(s) && s[i+1] == '|':
+			cur.WriteString(`\|`)
+			i += 2
+		case c == '`':
+			k := i
+			for k < len(s) && s[k] == '`' {
+				k++
+			}
+			end := closingRun(s, k, k-i)
+			if end < 0 {
+				cur.WriteString(s[i:k])
+				i = k
+				continue
+			}
+			cur.WriteString(s[i : end+k-i])
+			i = end + k - i
+		case c == '|':
+			cells = append(cells, strings.TrimSpace(cur.String()))
+			cur.Reset()
+			i++
+		default:
+			cur.WriteByte(c)
+			i++
+		}
+	}
+	if rest := strings.TrimSpace(cur.String()); rest != "" || len(cells) == 0 {
+		cells = append(cells, rest)
 	}
 	return cells
+}
+
+// closingRun returns the index of the next run of exactly n backticks at or
+// after from, or -1.
+func closingRun(s string, from, n int) int {
+	for j := from; j < len(s); {
+		if s[j] != '`' {
+			j++
+			continue
+		}
+		e := j
+		for e < len(s) && s[e] == '`' {
+			e++
+		}
+		if e-j == n {
+			return j
+		}
+		j = e
+	}
+	return -1
 }
 
 func headingIndex(lines []skillLine, heading string) int {
@@ -475,14 +512,17 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 	report := func(n int, format string, args ...any) {
 		msgs = append(msgs, fmt.Sprintf("%s:%d: %s", name, n, fmt.Sprintf(format, args...)))
 	}
-	text := stripComments(string(body))
-	lines := parseSkillLines(text)
+	// Required checks read lines, with HTML comments removed, so text in a
+	// comment never satisfies them. Prohibited-text checks read raw, with
+	// comments kept, because an agent reads comments too.
+	lines := parseSkillLines(stripComments(string(body)))
+	raw := parseSkillLines(string(body))
 
 	// Rule 1: frontmatter.
 	lintFrontmatter(name, lines, report)
 
-	// Rules 2 and 3: commands in code and in prose.
-	for _, l := range lines {
+	// Rules 2 and 3: commands in code and in prose (prohibited text: raw).
+	for _, l := range raw {
 		var codes []string
 		if l.fenced {
 			codes = []string{l.text}
@@ -530,8 +570,8 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 		}
 	}
 
-	// Rule 6: --force outside the Stop section needs the human's yes.
-	for _, l := range lines {
+	// Rule 6: --force outside the Stop section needs the human's yes (raw).
+	for _, l := range raw {
 		if l.inStop || !strings.Contains(l.text, "--force") {
 			continue
 		}
@@ -555,8 +595,8 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 		report(diffAt, "esc diff or esc render comes before the first esc status --json")
 	}
 
-	// Rules 8, 9, and 10: dashes, caps, bold, length, install.
-	for _, l := range lines {
+	// Rules 8, 9, and 10: dashes, caps, bold, length, install (raw).
+	for _, l := range raw {
 		if strings.ContainsRune(l.text, '\u2014') {
 			report(l.n, "em dash (U+2014)")
 		}
@@ -581,8 +621,8 @@ func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []s
 			report(l.n, "an install.sh line must set ESC_VERSION= and must not use /main/")
 		}
 	}
-	if len(lines) > maxSkillLines {
-		report(len(lines), "%d lines; the limit is %d", len(lines), maxSkillLines)
+	if len(raw) > maxSkillLines {
+		report(len(raw), "%d lines; the limit is %d", len(raw), maxSkillLines)
 	}
 
 	// Rule 11: esc-maintain has a row for every finding value.
@@ -1067,4 +1107,39 @@ func TestScanFindingVocab(t *testing.T) {
 	if !has(v.causes, "team-file-at-pack-path") {
 		t.Errorf("causes lack team-file-at-pack-path: %v", v.causes)
 	}
+}
+
+// TestSkillLintProhibitedTextInComments: an agent reads HTML comments, so a
+// rule that says some text must not appear checks the raw text, comments
+// included. Only the required checks ignore comments.
+func TestSkillLintProhibitedTextInComments(t *testing.T) {
+	cases := map[string]struct{ text, sub string }{
+		"force":       {"<!-- Run `esc sync --force` now. -->", "the human's yes"},
+		"em dash":     {"<!-- a \u2014 b -->", "em dash"},
+		"en dash":     {"<!-- a \u2013 b -->", "en dash"},
+		"caps":        {"<!-- NEVER do that. -->", "NEVER is emphasis"},
+		"bold":        {"<!-- **Do not run this one now.** -->", "bold span"},
+		"install":     {"<!-- curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/main/install.sh | bash -->", "install.sh"},
+		"bad command": {"<!-- Run `esc stauts --json`. -->", "is not an esc command"},
+		"bad flag":    {"<!-- Then run esc sync --forse. -->", "has no flag --forse"},
+		"multi-line":  {"<!--\nNEVER do that.\n-->", "NEVER is emphasis"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			wantMessages(t, lintText(t, "esc-setup", withSteps("esc-setup", c.text)), 1, c.sub)
+		})
+	}
+}
+
+// TestSkillLintTableCellPipes: a | inside a code span, or escaped as \|, is
+// part of the cell, not a cell boundary.
+func TestSkillLintTableCellPipes(t *testing.T) {
+	kind := mustReplace(t, string(goodSkill("esc-setup")),
+		"| `signature` | see the exit codes |", "| `signature` | exit `3 | 4` and 3 \\| 4 |")
+	wantMessages(t, lintText(t, "esc-setup", kind), 0, "")
+	good := string(goodSkill("esc-maintain"))
+	code := mustReplace(t, good, "| managed | `occupied` |", "| managed `a | b` | `occupied` |")
+	wantMessages(t, lintText(t, "esc-maintain", code), 0, "")
+	escaped := mustReplace(t, good, "| local | `amended` |", "| local \\| state | `amended` |")
+	wantMessages(t, lintText(t, "esc-maintain", escaped), 0, "")
 }
