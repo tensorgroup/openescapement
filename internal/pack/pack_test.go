@@ -495,3 +495,16 @@ func TestLoadSymlinkLoopKeepsCause(t *testing.T) {
 		t.Errorf("text = %q, want prefix %q", err.Error(), want)
 	}
 }
+
+func TestManifestVersionIsOneToken(t *testing.T) {
+	for _, v := range []string{`1.0 <!-- x -->`, `1.0\n`, `1.0 `, `a/b`} {
+		if _, err := loadWith(t, `{"schema":2,"name":"x","version":"`+v+`"}`); !errors.Is(err, esc.ErrManifest) {
+			t.Errorf("version %q: want ErrManifest, got %v", v, err)
+		}
+	}
+	for _, v := range []string{"1.0.0", "1.0.0-rc.1+b5", "builtin"} {
+		if _, err := loadWith(t, `{"schema":2,"name":"x","version":"`+v+`"}`); err != nil {
+			t.Errorf("version %q: %v", v, err)
+		}
+	}
+}

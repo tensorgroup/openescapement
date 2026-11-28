@@ -176,6 +176,9 @@ func namesRulesTarget(f Fragment) bool {
 	return false
 }
 
+// validVersion is the manifest version charset: one semver-shaped token.
+var validVersion = regexp.MustCompile(`^[0-9A-Za-z.+-]+$`)
+
 func (m *Manifest) validate(dir string) error {
 	fail := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", esc.ErrManifest, fmt.Sprintf(format, a...))
@@ -191,6 +194,11 @@ func (m *Manifest) validate(dir string) error {
 	}
 	if m.Version == "" {
 		return fail("version is required")
+	}
+	// The version is printed into managed blocks, reports, and the lockfile:
+	// one token, so it can carry no markup, spaces, or line breaks.
+	if !validVersion.MatchString(m.Version) {
+		return fail("version %q: must match %s", m.Version, validVersion)
 	}
 	for _, rel := range m.Rules {
 		if err := safeRel(rel); err != nil {
