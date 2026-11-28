@@ -45,7 +45,7 @@ git commit -m <message>
    - More than one failing target: work on one target at a time, and tell the human the others.
 3. **Reproduce.** Go minimizes a failing input and writes it to `<package>/testdata/fuzz/<target>/<file>`. Go prints `Failing input written to` with the path.
    - The file starts with the line `go test fuzz v1`. Each line after it is one argument, such as `string("a/00")`.
-   - Run `go test <package> -run '^<target>/<file>$' -v`. The output must have a line `--- FAIL: <target>/<file>`, with the same message as the fuzz run.
+   - Run `go test <package> -run '^<target>/<file>$' -v`. The output must have a line `--- FAIL: <target>/<file>`.
    - That line is missing: stop. A run that matches no seed runs nothing, and that is not a reproduction.
    - A pass, or a different failure: stop. The failure can depend on the OS, the Go version, or the run time. Report it to the human.
    - A failure with no new input file is in a seed that is already in git, or in the target code. Stop and show the human the output.
