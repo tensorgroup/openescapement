@@ -157,6 +157,10 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "fence with trailing tab", in: "---\t\ntargets: [c]\n---\nb\n"},
 	{name: "blank line before fence", in: "\n---\ntargets: [c]\n---\nb\n"},
 	{name: "double bom", in: "\xEF\xBB\xBF\xEF\xBB\xBF---\ntargets: [c]\n---\nb\n"},
+	{name: "fence then comment", in: "--- # c\ntargets: [c]\n---\nb\n"},
+	{name: "fence then tab and key", in: "---\ttargets: [c]\n---\nb\n"},
+	{name: "fence then space and key", in: "--- targets: [c]\n---\nb\n"},
+	{name: "bom fence then comment", in: "\xEF\xBB\xBF--- # c\ntargets: [c]\n---\nb\n"},
 	{name: "indented fence", in: "  ---\ntargets: [c]\n---\nb\n"},
 
 	// Refused: splitter and characters.
@@ -225,6 +229,9 @@ func TestSplitFrontmatter(t *testing.T) {
 		{"double bom", "\xEF\xBB\xBF\xEF\xBB\xBF---\na\n---\n", FenceMalformed, 0},
 		{"lone cr after fence", "---\ra\n", FenceMalformed, 0},
 		{"blank lines then text", "\n\n# x\n", FenceNone, 0},
+		{"fence then comment", "--- # c\na\n---\n", FenceMalformed, 0},
+		{"fence then tab text", "---\tt: [c]\n---\n", FenceMalformed, 0},
+		{"dashes then text", "---x\n", FenceNone, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -259,6 +266,14 @@ func TestPathsFrontmatterForm(t *testing.T) {
 	want := "---\npaths:\n  - \"src/api/**\"\n  - \"a\\\"b\\\\c\"\n---\n"
 	if got := PathsFrontmatter([]string{"src/api/**", `a"b\c`}); got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A paths list with no items is reported on the paths: line itself.
+func TestPathsNoItemsNamesPathsLine(t *testing.T) {
+	_, _, err := ReadRuleMeta([]byte(fm("title: x\npaths:\ntargets: [c]\n")))
+	if err == nil || !strings.Contains(err.Error(), "frontmatter line 2:") {
+		t.Fatalf("err = %v, want it to name frontmatter line 2 (the paths: line)", err)
 	}
 }
 

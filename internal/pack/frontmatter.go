@@ -94,8 +94,11 @@ func SplitFrontmatter(b []byte) Fence {
 }
 
 // fenceLike reports a first line that is "---" once spaces, tabs, and BOMs
-// are trimmed, or a first non-blank line that is, after blank lines. A lone
-// CR counts as a line break here, as it does in YAML.
+// are trimmed, or a first non-blank line that is, after blank lines. A
+// trimmed line that is "---" then a space or tab and more text counts too:
+// YAML reads `--- # c` as a fence with a comment, and `---\tkey: v` as a
+// fence with content on its line. A lone CR counts as a line break here, as
+// it does in YAML.
 func fenceLike(b []byte) bool {
 	const cut = " \t\uFEFF"
 	lines := strings.FieldsFunc(string(b), func(r rune) bool { return r == '\n' || r == '\r' })
@@ -104,7 +107,7 @@ func fenceLike(b []byte) bool {
 		if t == "" {
 			continue
 		}
-		return t == "---"
+		return t == "---" || strings.HasPrefix(t, "--- ") || strings.HasPrefix(t, "---\t")
 	}
 	return false
 }
@@ -221,7 +224,7 @@ func readMeta(fm string) (RuleMeta, error) {
 			if strings.TrimRight(rest, " \t") == "" {
 				var next int
 				paths, next, err = parsePathsBlock(lines, i+1)
-				if err != nil && next < len(lines) {
+				if err != nil && next < len(lines) && !errors.Is(err, errNoPathItems) {
 					n = next + 1 // name the list line that fails
 				}
 				i = next - 1
@@ -276,6 +279,10 @@ func parseTargets(rest string) ([]string, error) {
 	return names, nil
 }
 
+// errNoPathItems is reported on the paths: line itself, since no list line
+// is at fault.
+var errNoPathItems = errors.New("paths: has no list items")
+
 // itemLine matches one block-list item (ruling R6).
 var itemLine = regexp.MustCompile(`^( *)- (.+)$`)
 
@@ -301,7 +308,7 @@ func parsePathsBlock(lines []string, from int) ([]string, int, error) {
 		m := itemLine.FindStringSubmatch(line)
 		if m == nil || (indent >= 0 && len(m[1]) != indent) {
 			if indent < 0 {
-				return nil, i, errors.New("paths: has no list items")
+				return nil, i, errNoPathItems
 			}
 			return nil, i, fmt.Errorf("line %q inside the paths list is not a list item at the item indent", line)
 		}
@@ -313,7 +320,7 @@ func parsePathsBlock(lines []string, from int) ([]string, int, error) {
 		paths = append(paths, p)
 	}
 	if len(paths) == 0 {
-		return nil, i, errors.New("paths: has no list items")
+		return nil, i, errNoPathItems
 	}
 	return paths, i, nil
 }
