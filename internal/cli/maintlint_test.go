@@ -388,7 +388,7 @@ func hasFlag(set map[string]bool, tok string) bool {
 }
 
 // gitValueOpts are git's global options that take the next token as value.
-var gitValueOpts = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true, "--attr-source": true}
+var gitValueOpts = map[string]bool{"-C": true, "-c": true, "--config-env": true, "--git-dir": true, "--work-tree": true, "--namespace": true, "--attr-source": true}
 
 // gitArgs skips git and git's global options (-C <v>, -c <v>,
 // --git-dir[=<v>], --work-tree[=<v>], --namespace[=<v>],
@@ -416,15 +416,21 @@ func gitArgs(tokens []string) (cdir string, sub string, rest []string) {
 	return cdir, "", nil
 }
 
-// gitConfigs returns the values of git's -c options before the subcommand.
+// gitConfigs returns the config settings before the subcommand: the
+// values of -c <kv>, -c<kv>, --config-env <kv>, and --config-env=<kv>. A
+// --config-env value is name=ENVVAR; only the name matters to a ban.
 func gitConfigs(tokens []string) []string {
 	var out []string
 	for i := 1; i < len(tokens); i++ {
 		tok := tokens[i]
 		switch {
-		case tok == "-c" && i+1 < len(tokens):
+		case (tok == "-c" || tok == "--config-env") && i+1 < len(tokens):
 			out = append(out, tokens[i+1])
 			i++
+		case strings.HasPrefix(tok, "--config-env="):
+			out = append(out, strings.TrimPrefix(tok, "--config-env="))
+		case strings.HasPrefix(tok, "-c") && !strings.HasPrefix(tok, "--"):
+			out = append(out, tok[2:])
 		case gitValueOpts[tok]:
 			i++
 		case !strings.HasPrefix(tok, "-"):
@@ -1473,6 +1479,9 @@ func TestMaintLintFixRound1(t *testing.T) {
 		{"commit -n", "2. Run `git commit -n -m x` after the human's yes.", 1, "forbidden"},
 		{"commit -nm", "2. Run `git commit -nm x` after the human's yes.", 1, "forbidden"},
 		{"hooksPath", "2. Run `git -c core.hooksPath=/dev/null commit -m x` after the human's yes.", 1, "forbidden"},
+		{"attached -c hooksPath", "2. Run `git -ccore.hooksPath=x commit -m x` after the human's yes.", 1, "forbidden"},
+		{"--config-env= hooksPath", "2. Run `git --config-env=core.hooksPath=X commit -m x` after the human's yes.", 1, "forbidden"},
+		{"--config-env hooksPath", "2. Run `git --config-env core.hooksPath=X commit -m x` after the human's yes.", 1, "forbidden"},
 		// I5: a yes in a comment, or inside the code, is no yes.
 		{"comment-only yes", "2. Run `git push origin main`. <!-- the human's yes -->", 1, "the human's yes"},
 		{"yes inside code", "2. Run `git push origin main # the human's yes`.", 1, "the human's yes"},
