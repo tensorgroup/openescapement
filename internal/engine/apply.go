@@ -197,6 +197,12 @@ const (
 	// SkipOrphanFileEdited: a KindFile the effective set no longer contains was
 	// hand-edited since the last sync, so it was left in place, not removed.
 	SkipOrphanFileEdited SkipCause = "orphan-file-edited"
+	// SkipTeamFileAtPackPath: a pack upgrade puts a new file in a skill
+	// directory at a path where the team already added one (it is not in
+	// the prior lock entry's Files). The directory is left as found and the
+	// prior lock entry is carried forward. force does NOT override this
+	// cause: the file was never escapement's content.
+	SkipTeamFileAtPackPath SkipCause = "team-file-at-pack-path"
 )
 
 // SyncResult reports what a sync wrote and what it declined to write.
@@ -549,7 +555,11 @@ func checkPlannedFiles(root string, a Artifact, lock *lockfile.Lock) error {
 				// The planned file itself: a regular file is overwritten,
 				// but a directory there is never escapement's (Files holds
 				// files only), and the write would fail part way through.
-				if fi.IsDir() {
+				// The one exception mirrors the file-to-dir rule below: a
+				// pack directory that became a file, when every file under
+				// it is in the prior lock entry's Files. mergeDir removes
+				// them and the emptied directories before the write.
+				if fi.IsDir() && !ownedTree(cur, sub, owned) {
 					return esc.Containmentf("refusing to write %s: it is a directory escapement does not own", rel)
 				}
 				continue
@@ -564,6 +574,33 @@ func checkPlannedFiles(root string, a Artifact, lock *lockfile.Lock) error {
 		}
 	}
 	return nil
+}
+
+// ownedTree reports whether every entry under the directory dir (whose path
+// inside the skill directory is sub) is a regular file in owned or a
+// directory: a pack directory with nothing the team added. A symlink, any
+// other entry, a file not in owned, or a walk error reports false. A
+// directory with no files at all is owned: there is nothing in it to keep.
+func ownedTree(dir, sub string, owned map[string]bool) bool {
+	ok := true
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, rerr := filepath.Rel(dir, p)
+		if rerr != nil {
+			return rerr
+		}
+		if !d.Type().IsRegular() || !owned[path.Join(sub, filepath.ToSlash(rel))] {
+			ok = false
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return err == nil && ok
 }
 
 // unownedDirError is the refusal for a retired lockfile dir entry whose path
@@ -606,6 +643,11 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 
 	res := &SyncResult{}
 	var arts []lockfile.LockArtifact
+	// builtinSkipped records that a built-in skill directory was left as
+	// found. The built-in lock pack then keeps its prior record (Decision
+	// 4): it advances only when every built-in artifact was written, so a
+	// skipped upgrade never makes an older teammate's next sync refuse.
+	builtinSkipped := false
 	desiredDirs := map[string]bool{}
 	for _, a := range p.Artifacts {
 		abs, err := containedPath(root, a.Path)
@@ -642,6 +684,7 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 						Reason:       "an unmanaged file or directory already occupies this path",
 						ExpectedHash: a.Hash,
 					})
+					builtinSkipped = builtinSkipped || a.Builtin
 					continue // no lock entry appended: nothing was adopted
 				}
 			}
@@ -667,12 +710,37 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 				}
 			}
 		}
+		prev := prevLock.Artifact(a.Path)
+		var classified *Finding
+		if a.Kind == KindDir && prev != nil {
+			// Outside the force gate: a file the team added where the pack
+			// now puts one was never escapement's content, so force is no
+			// consent to overwrite it (the same rule as the occupied gate
+			// above). classify reports exactly that case as Occupied once a
+			// prior entry exists.
+			f := classify(root, a, prevLock)
+			if f.State == Occupied {
+				res.Skipped = append(res.Skipped, Skipped{
+					Subject: a.Path, Kind: a.Kind, Cause: SkipTeamFileAtPackPath, Reason: f.Detail,
+					ExpectedHash: a.Hash,
+				})
+				builtinSkipped = builtinSkipped || a.Builtin
+				arts = append(arts, *prev)
+				continue
+			}
+			classified = &f
+		}
 		if !force {
-			prev := prevLock.Artifact(a.Path)
-			if f := classify(root, a, prevLock); handEdited(f, prev) {
+			f := classified
+			if f == nil {
+				fc := classify(root, a, prevLock)
+				f = &fc
+			}
+			if handEdited(*f, prev) {
+				builtinSkipped = builtinSkipped || a.Builtin
 				res.Skipped = append(res.Skipped, Skipped{
 					Subject: a.Path, Kind: a.Kind, Cause: SkipHandEdited, Reason: f.Detail,
-					ExpectedHash: a.Hash, ActualHash: alterationActual(f),
+					ExpectedHash: a.Hash, ActualHash: alterationActual(*f),
 				})
 				// Carry the previous lock entry forward unchanged. classify
 				// distinguishes stale from altered by comparing against
@@ -1013,11 +1081,34 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 		}
 	}
 
-	lock := &lockfile.Lock{Schema: 1, Packs: p.Packs, Artifacts: arts}
+	packs := p.Packs
+	if builtinSkipped {
+		packs = withPriorBuiltin(p.Packs, prevLock)
+	}
+	lock := &lockfile.Lock{Schema: 1, Packs: packs, Artifacts: arts}
 	if err := lock.Save(root); err != nil {
 		return nil, err
 	}
 	return res, nil
+}
+
+// withPriorBuiltin returns packs with the builtin:esc entry replaced by the
+// prior lock's builtin:esc record, or removed when the prior lock has none.
+// The skills on disk are then still the ones that record names. packs is
+// not modified.
+func withPriorBuiltin(packs []lockfile.LockPack, prev *lockfile.Lock) []lockfile.LockPack {
+	prior := prev.Pack(config.BuiltinSource, "")
+	out := make([]lockfile.LockPack, 0, len(packs))
+	for _, lp := range packs {
+		if lp.Source != config.BuiltinSource {
+			out = append(out, lp)
+			continue
+		}
+		if prior != nil {
+			out = append(out, *prior)
+		}
+	}
+	return out
 }
 
 // atomicWrite writes via a temp file + rename in the destination directory.
@@ -1145,6 +1236,15 @@ func mergeDir(root, artPath, src string, srcFS fs.FS, dst string, files, prevFil
 		if err := refuseSymlinks(root, rel); err != nil {
 			return nil, err
 		}
+		// A pack directory that became a file: checkPaths allowed it only
+		// when every file under it was pack-owned, and the loop above removed
+		// those. Remove the directories left empty, deepest first. os.Remove
+		// never removes a directory that still holds anything.
+		if fi, err := os.Lstat(filepath.Join(dst, filepath.FromSlash(f))); err == nil && fi.IsDir() {
+			if err := removeEmptyDirs(filepath.Join(dst, filepath.FromSlash(f))); err != nil {
+				return nil, err
+			}
+		}
 		from := filepath.Join(tree, filepath.FromSlash(f))
 		to := filepath.Join(dst, filepath.FromSlash(f))
 		content, err := os.ReadFile(from)
@@ -1163,6 +1263,33 @@ func mergeDir(root, artPath, src string, srcFS fs.FS, dst string, files, prevFil
 		}
 	}
 	return written, nil
+}
+
+// removeEmptyDirs removes dir and every directory under it, deepest first,
+// with os.Remove: a directory that still holds a file stays, and the write
+// that follows then fails rather than destroying it. A symlink under dir is
+// never followed (WalkDir does not follow one, and os.Remove on it would
+// fail on the non-empty parent anyway).
+func removeEmptyDirs(dir string) error {
+	var dirs []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			dirs = append(dirs, p)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for i := len(dirs) - 1; i >= 0; i-- {
+		if err := os.Remove(dirs[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // copyDir copies exactly files (slash-separated, relative to src) from src

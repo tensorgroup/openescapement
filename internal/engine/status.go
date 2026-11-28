@@ -520,18 +520,58 @@ func classify(root string, a Artifact, lock *lockfile.Lock) Finding {
 			return Finding{Subject: a.Path, Kind: a.Kind, State: Missing, Local: LocalNone, Detail: "skill directory missing — run `esc sync`"}
 		}
 		f := Finding{Subject: a.Path, Kind: a.Kind, Local: LocalNone}
-		unmanaged, err := unmanagedDirFiles(abs, a.Files)
+		prior := priorDirEntry(abs, a, locked)
+		// What escapement owns on disk is what it last wrote (the prior
+		// entry's Files) when there is one: a file the team added where the
+		// pack now puts one is still the team's, and a file the pack
+		// dropped is still escapement's until the next sync removes it.
+		owned := a.Files
+		if prior != nil {
+			owned = prior.Files
+		}
+		unmanaged, err := unmanagedDirFiles(abs, owned)
 		if err != nil {
 			return Finding{Subject: a.Path, Kind: a.Kind, State: Altered, Local: LocalNone, Detail: err.Error()}
 		}
 		if am := newAmendment("", unmanaged); am != nil {
 			f.Local, f.Amendment = LocalAmended, am
 		}
+		if prior != nil {
+			// First, on its own and whatever the hashes say: a new pack path
+			// where the team already put a file. A directory there is not a
+			// team file: checkPlannedFiles allows one only when every file
+			// under it is pack-owned (a pack directory that became a file).
+			if team := teamFileAtPackPath(abs, a.Files, prior.Files); team != "" {
+				f.State = Occupied
+				f.Detail = fmt.Sprintf("a file the team added (%s) is where the pack now puts one; move it aside, then run `esc sync` (`--force` does not override this)", team)
+				return f
+			}
+		}
 		// The managed hash covers only a.Files (the pack-provided paths), not
 		// the whole tree: a file the team added under this directory must
 		// report as an amendment above, not flip the entire directory to
 		// altered.
 		actual, err := pack.DirHashOf(abs, a.Files)
+		if err == nil && actual == a.Hash {
+			f.State = InSync
+			return f
+		}
+		if prior != nil {
+			// Hand-edit detection on an upgrade compares against what
+			// escapement last wrote, not the incoming file list: a file the
+			// pack adds is not on disk yet, so hashing a.Files errors and an
+			// edited SKILL.md would be overwritten. A read error of a prior
+			// file keeps today's handling below (the files are restored).
+			if priorActual, perr := pack.DirHashOf(abs, prior.Files); perr == nil {
+				if priorActual != prior.Hash {
+					f.State, f.Detail = Altered, "skill directory was modified"
+					f.Alteration = &Alteration{ExpectedHash: prior.Hash, ActualHash: priorActual}
+					return f
+				}
+				f.State, f.Detail = Stale, "rendered from an older pack state — run `esc sync`"
+				return f
+			}
+		}
 		if err != nil {
 			f.State, f.Detail = Altered, err.Error()
 			return f
@@ -594,6 +634,44 @@ func classify(root string, a Artifact, lock *lockfile.Lock) Finding {
 		return f
 	}
 	return Finding{Subject: a.Path, Kind: a.Kind, State: Altered, Local: LocalNone, Detail: "unknown artifact kind " + a.Kind}
+}
+
+// priorDirEntry returns the lock entry classify may compare a skill
+// directory against: only one of kind dir at the artifact's own path with a
+// manifest. Its Files list is attacker-controlled, so it is validated here,
+// on that exact list, before anything hashes it. Status and Apply have
+// already refused a hostile list through checkPaths (exit 4); an entry that
+// fails here anyway is ignored, so classify never reads through it.
+func priorDirEntry(abs string, a Artifact, locked *lockfile.LockArtifact) *lockfile.LockArtifact {
+	if locked == nil || locked.Kind != KindDir || locked.Path != a.Path || len(locked.Files) == 0 {
+		return nil
+	}
+	if validateDirEntries(abs, a.Path, locked.Files) != nil {
+		return nil
+	}
+	return locked
+}
+
+// teamFileAtPackPath returns the first path in files (the pack's new list)
+// that is not in prior (what escapement last wrote) and exists on disk as
+// something other than a directory: a file the team added where the pack now
+// puts one. "" when there is none.
+func teamFileAtPackPath(abs string, files, prior []string) string {
+	had := make(map[string]bool, len(prior))
+	for _, p := range prior {
+		had[p] = true
+	}
+	sorted := append([]string(nil), files...)
+	sort.Strings(sorted)
+	for _, f := range sorted {
+		if had[f] {
+			continue
+		}
+		if fi, err := os.Lstat(filepath.Join(abs, filepath.FromSlash(f))); err == nil && !fi.IsDir() {
+			return f
+		}
+	}
+	return ""
 }
 
 // unmanagedDirFiles walks dir and returns the sorted, slash-separated paths
