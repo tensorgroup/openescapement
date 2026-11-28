@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/skills"
 )
 
 // This file is the lint for the built-in esc skills (skills/esc-*). The
@@ -1318,6 +1321,28 @@ func TestSkillLintBlockDescriptionFails(t *testing.T) {
 		t.Run(ind, func(t *testing.T) {
 			body := mustReplace(t, good, "description: Use when", "description: "+ind+"\n  Use when")
 			wantMessages(t, lintText(t, "esc-setup", body), 1, "block scalar")
+		})
+	}
+}
+
+// lintedSkills are the embedded skills that TestEmbeddedSkillsPassLint holds
+// to the lint. Task 9 replaces the list with every skill in pack.json.
+var lintedSkills = []string{"esc-setup"}
+
+// TestEmbeddedSkillsPassLint lints each listed skill exactly as the binary
+// ships it: read from skills.FS, not from disk.
+func TestEmbeddedSkillsPassLint(t *testing.T) {
+	cli := probeCLI(t)
+	vocab := scanFindingVocab(t)
+	for _, name := range lintedSkills {
+		t.Run(name, func(t *testing.T) {
+			body, err := fs.ReadFile(skills.FS, name+"/SKILL.md")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range lintSkill(name, body, cli, vocab) {
+				t.Error(m)
+			}
 		})
 	}
 }

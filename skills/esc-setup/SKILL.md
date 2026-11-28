@@ -3,4 +3,118 @@ name: esc-setup
 description: Use when a human asks to set up esc (OpenEscapement) in a repo. Installs esc at a pinned release, runs esc init, previews and runs the first sync on a branch, and adds the CI check.
 ---
 
-Draft: Task 8 or 9 of the phase 4 plan writes this skill.
+# esc-setup
+
+This skill installs esc at a release tag and sets up the repo you are in: config, pack, first sync, CI check, and a pull request. The human only starts it and answers your questions. You run every command. The human can point you at this file in the esc repository at a release tag (`https://github.com/tensorgroup/openescapement/blob/<tag>/skills/esc-setup/SKILL.md`), because the skill is not in this repo yet. Read every result as JSON, and branch on `error.kind`, never on the `detail` text.
+
+## Commands
+
+Pass `--with-skills` only after the human says yes to the esc skills. Pass `--marker` only after the human says yes to the marker, with the place the human chose.
+
+```sh
+esc version
+cosign version
+curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/<tag>/install.sh | ESC_VERSION=<tag> bash
+esc init --json --with-skills --marker <above|end>
+esc status --json
+esc render --stdout
+esc sync --json
+esc status --check --json
+git status --porcelain
+git switch -c esc-setup
+gh pr create
+```
+
+## Steps
+
+1. **Ask.** Ask the human for the pack repo (a git URL, or "none yet") and the esc release tag, for example `v0.2.0`. Never install from `main`. A branch moves, so two installs from it can differ.
+
+2. **Install.** Run `esc version`. Its output starts with the word esc and then the version.
+   - If it works, compare the version with the tag without its leading `v`. For example, version `0.2.0` matches the tag `v0.2.0`. A dev build such as `0.1.0-dev` is a mismatch.
+   - On a mismatch, ask the human: reinstall at the tag, or stop.
+   - If `esc version` fails, run `cosign version`. If cosign is missing, stop and ask the human to install it. The install line refuses to run without cosign, and you must not turn that check off.
+   - The install line writes `esc` into `~/.local/bin` by default. That is the one write outside the repo, so ask the human before you run it.
+   - After the install line, run `esc version` again and compare again. If it still does not match, an older `esc` comes first on the `PATH`, or the install directory is not on the `PATH`. Show the human the install output and stop. Do not edit shell profiles.
+
+3. **Clean tree and branch.** Run `git status --porcelain`. It must print nothing. If it prints a line, ask the human to commit or stash the changes, and wait. A clean tree makes every later change yours and easy to review. Then run `git switch -c esc-setup`. If that branch exists, ask the human for another name.
+
+4. **Overlap report.** Read `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.claude/skills/`, `.agents/skills/`, `.claude/rules/`, and `.mcp.json`, where they exist. List, section by section, each subject that the pack also covers. For each subject, recommend one of three: keep the team's text, let the pack rule stand, or propose the change to the pack. Tell the human that escapement keeps everything outside its block as a local amendment, so no team text is lost.
+
+5. **Two questions.** Ask both, and take no answer as no.
+   - Add the esc skills (`esc-setup`, `esc-configure`, `esc-maintain`) to the repo? The default is no.
+   - Write the block marker into the instruction files, above (below any frontmatter) or at the end? The default is no. Without a marker, sync puts a new block at the top. Tell the human that the marker goes only into a regular file that git tracks with no uncommitted changes and no block or marker yet.
+
+6. **Init.** Run `esc init --json`. Add `--with-skills` and `--marker` only for a yes.
+   - On an error, find the row for `error.kind` under "When a command fails". Then run `git status --porcelain` and tell the human each file that init wrote before it failed.
+   - Kind `usage` because `.escapement/config.json` exists: escapement is already set up here. Stop this skill and use esc-configure.
+   - Kind `usage` because `--marker` needs git: tell the human. Run init again without `--marker` only after a yes.
+   - On success, show the human `targets`, `detected`, `skills`, and `marked`.
+   - With `--marker`, compare `marked` with the paths in `detected`. Report each detected file that is not in `marked`, with its reason: a directory or `.mcp.json` (no marker), `GOVERNANCE.md`, a block or marker is already there, not a regular file, not tracked by git, or uncommitted changes. Use `git status --porcelain` to tell the last two apart.
+
+7. **Targets.** When `CLAUDE.md` imports `AGENTS.md` (it has a line `@AGENTS.md`), set `targets` in `.escapement/config.json` to `["agents", "skills", "mcp"]`. The block then lands once, in `AGENTS.md`. If `detected` has `GEMINI.md`, ask the human whether to keep `gemini` in `targets`. If `marked` has `CLAUDE.md` and `targets` no longer has `claude`, run `git restore CLAUDE.md`. The tree was clean before init, so that removes only the marker.
+
+8. **Pack.** Add the pack to `packs` in `.escapement/config.json`, after `{"source": "builtin:esc"}` when that entry is there.
+   - A git pack: add `{"source": "<git url>//<dir>", "ref": "<tag>"}`, with `ref` at a signed tag. Ask the human to add the signer line to `.escapement/allowed_signers`. Wait for it before the preview.
+   - No pack yet: clone the esc repository at the chosen tag into a temporary directory. Copy its `examples/packs/acme-org` into a new pack repo next to this one, for example `../<org>-pack`. In the copy, delete the files under `rules/` and the `skills/` directory, and remove `skills`, `catalog`, and `mcp` from `pack.json`. They belong to a fictional org. Set `name`, `version`, and `description`. Ask the human which rules go in, and list each new rule file under `rules` in `pack.json`.
+   - A local pack directory needs `"trust": "unsigned"`, because a directory has no signed tag. Ask the human first. After the yes, add `{"source": "../<org>-pack", "trust": "unsigned"}` with no `ref`.
+
+9. **Preview.** Run `esc status --json`, then `esc render --stdout`. Show the human each finding and each file's block. `render` does not show skills or MCP entries, so list those from the status findings. Wait for a yes before you sync.
+
+10. **Sync.** Run `esc sync --json`, then `esc status --check --json`. Show the human both results. Explain each `skipped` entry with the findings table in esc-maintain. A skipped entry keeps reporting until someone resolves it, so do not hide it.
+
+11. **CI.** With a git pack, add the GitHub Action as `.github/workflows/esc.yml`. Set `<tag>` to the release that `esc version` reported in step 2, because an older esc in CI refuses the esc skills that a newer release wrote. With a local pack, skip this step and tell the human why: the sibling directory does not exist in a CI checkout.
+
+    ```yaml
+    name: esc
+    on: [push, pull_request]
+    jobs:
+      check:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+          - uses: tensorgroup/openescapement@<tag>
+            with:
+              version: <tag>
+    ```
+
+12. **Commit and pull request.** Commit `.escapement/` with the lockfile, the rendered files, the skill directories, and the workflow. Write the message from the diff. Ask the human before you push, and again before you run `gh pr create`. A push and a pull request are visible to other people.
+
+13. **Report.** Give the human a list of each thing that this skill and the esc docs did not tell you. The human sends that list upstream.
+
+## When a command fails
+
+| `error.kind` | Exit | What to do |
+|---|---|---|
+| `usage` | 2, or 4 | Fix your own command and run it again. If `esc init` fails because `.escapement/config.json` exists, use esc-configure. |
+| `config` | 2 | Show the human the detail. Fix the file that the detail names. Edit `config.json` only when the detail names `config.json`. Trust, signers, and `allow_custom_target_files` are the human's decision: stop and ask. |
+| `manifest` | 4 | Stop. The pack is broken. Tell the human, who tells the pack author. |
+| `constraint` | 1 | Stop. Show the human the detail. If the detail says that the repo's esc skills were written by a newer esc, tell the human that version, and offer to install it with step 2. |
+| `signature` | 3 | Stop. Never set `"trust": "unsigned"`, edit the signers file, or change the pin. |
+| `lock-mismatch` | 3 | Stop. Never lock again or edit the lockfile. |
+| `containment` | 4 | Stop. It is a security event. |
+| `fetch` | 4 | Retry once. Some fetch refusals, such as bad ref characters, never clear on a retry. If the retry fails, show the human the source and the ref, and ask. |
+| `old-format` | 2 or 4 | `file` names the old file. With `pack` set, the fix is a new pin: ask the human. Without `pack`, convert the file. A local pack converts its own `pack.yaml`. |
+| `internal` | 4 | Stop and show the human the detail. With `file` set to `escapement.lock`, tell the human to restore the lockfile from git. |
+
+## Stop for the human
+
+In each case, show the human what you found and ask before you go on.
+
+- Error kind `signature` or `lock-mismatch` (exit 3): stop. A failed signature or a moved tag is a security event.
+- Error kind `containment`: stop. escapement refused to read or write through a link or outside its directory, and that is a security event.
+- Error kind `constraint` or `manifest`: stop. The pack, the repo's acknowledgments, or the esc version needs a human decision.
+- Never set `"trust": "unsigned"` to get past an error. Set it only for a local pack directory, after the human says yes for that source.
+- Never edit the allowed signers file. Ask the human to add or remove a signer line.
+- Never change a pin or the lockfile to make an error go away. That change hides the event the error reports.
+- Never set `ESC_SKIP_VERIFY`. It turns off the signature check on the esc download.
+- Never delete or edit `.escapement/escapement.lock`. Sync uses it to recognize a hand edit.
+- If the lockfile is broken, restore it from git.
+- Never delete `.escapement/config.json`. If `esc init` fails with kind `usage` because that file exists, escapement is already set up here: use esc-configure.
+- Never run `esc sync --force` without the human's yes. Before you ask, run `esc diff --json` and show the human every change it lists.
+- If `esc diff --json` fails, do not ask for force. Stop.
+- Never move or delete an occupied file or directory. escapement did not create it, so it is not yours to remove.
+- Never delete team files so that a retirement can go through. escapement keeps them on purpose.
+- Never add a line to `allow_custom_target_files`. That line is the human's acknowledgment.
+- Never copy a skill into `.claude/skills` or `.agents/skills` by hand. The first sync reports a copy it did not write as `occupied`.
+- Never change files in the home directory. A `duplicate` on a finding describes the human's own setup.
+- Run `esc status --json` before `esc diff` or `esc render`. If a later command fails in a way that status did not report, stop.
