@@ -279,14 +279,59 @@ repo to govern, tell the coding agent you already use:
 Set up esc in this repo with the esc-setup skill from github.com/tensorgroup/openescapement at tag <tag>
 ```
 
-Replace `<tag>` with an esc release tag, such as the one `esc version` prints. The skill is
-[`skills/esc-setup/SKILL.md`](skills/esc-setup/SKILL.md). It installs esc at that tag, reads
-the instruction files already in the repo, and lists what a pack would overlap with. It asks
-you before each choice, runs `esc init`, previews and runs the first sync on a branch, adds the
-CI check, and opens a pull request. When you say yes to the esc skills, it runs
-`esc init --with-skills`. After that and a sync, the three esc skills (`esc-setup`,
-`esc-configure`, and `esc-maintain`) live in the repo under `.claude/skills`, and your agent
-can use them again later.
+The esc-setup skill ships from the first esc release after v0.1.0. Replace `<tag>` with
+that release tag or a later one, in the form `vX.Y.Z`. `esc version` prints the version
+without the `v`, so add it. The skill is [`skills/esc-setup/SKILL.md`](skills/esc-setup/SKILL.md).
+It installs esc at that tag, reads the instruction files already in the repo, and lists what a
+pack would overlap with. It asks you before each choice, runs `esc init`, previews and runs the
+first sync on a branch, adds the CI check, and opens a pull request. When you say yes to the
+esc skills, it runs `esc init --with-skills`. After that and a sync, the three esc skills
+(`esc-setup`, `esc-configure`, and `esc-maintain`) live in the repo under `.claude/skills`,
+and your agent can use them again later.
+
+<details>
+<summary>On esc v0.1.0 (a prompt to paste)</summary>
+
+v0.1.0 has no esc-setup skill and no `--with-skills`, and its config is YAML. Paste this
+prompt into the coding agent you already use, from the root of the repo to govern. Fill in
+the first line.
+
+```text
+Set up OpenEscapement (esc) in this repo. My rule-pack repo is <git url or "none yet">;
+the esc source checkout, if I have one, is at <path or "none">.
+
+0. Confirm `esc version` works. If it does not, stop and tell me; the install comes
+   first.
+1. Read the instruction files already here (CLAUDE.md, AGENTS.md, GEMINI.md,
+   .claude/skills/, .mcp.json) and tell me, section by section, what a pack would
+   overlap with. esc preserves everything outside its managed block and reports it as
+   a local amendment, so nothing of mine is lost; what I need from you is the list of
+   subjects both will speak to, and a recommendation for each: keep mine, let the
+   pack's rule stand, or take it to the pack as a PR.
+2. Run `esc init --yes`. It scaffolds `.escapement/config.yaml`, pre-fills `targets`
+   with the files it detected, and adds a signer-file template and a `.gitignore`
+   under `.escapement/`. It writes nothing outside `.escapement/`. If CLAUDE.md imports
+   AGENTS.md, set `targets` to `agents` plus `skills` and `mcp`, so the block lands
+   once and the pack's skills and MCP servers still render.
+3. Point the config at my pack repo: a git source with a `ref` and a trusted signer in
+   `allowed_signers`. If I have none yet, copy `examples/packs/acme-org` from the esc
+   checkout at tag v0.1.0 (`git clone --branch v0.1.0 https://github.com/tensorgroup/openescapement`) into a pack
+   repo of my own next to this one, strip it to my rules before the first sync (its
+   rules, paved paths, skill, and MCP entry belong to a fictional org), and point at
+   it as a local path with `trust: unsigned` and `ref: ""`, as
+   `examples/governed-service/.escapement/config.yaml` does at tag v0.1.0.
+4. Run `esc render --stdout` and show me what will land before it lands. Then
+   `esc sync`, then `esc status --check`, and show me both outputs.
+5. Add the GitHub Action from the README once the pack is a git source; it installs
+   esc and runs `esc status --check` in a bare checkout, where a local sibling path
+   does not exist. Skip it until then and say so.
+6. Commit `.escapement/`, the rendered files, and the lockfile on a branch and open
+   the PR. Never delete the lockfile to "reset"; it is what lets sync recognize a
+   hand-edited block.
+7. Keep a list of everything these docs did not tell you. I will send it upstream.
+```
+
+</details>
 
 If you also run a per-user review panel, the sibling project's README carries the
 matching prompt for a brand-new project; see

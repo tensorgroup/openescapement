@@ -25,10 +25,17 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
 
 ### Upgrade note (built-in skills)
 
-A repo that adds `builtin:esc` must pin the GitHub Action `version` input to the esc
-release that synced the built-in skills. Move the input in the same commit whenever a
-newer release syncs them. CI must run that same release: an older esc refuses the newer
-skills (and an esc from before the built-in pack fails on `builtin:esc`), and a newer esc reports older skills as stale. Both fail `esc status --check`.
+A repo that adds `builtin:esc` must pin the GitHub Action to the esc release that synced
+the built-in skills. Move the pin in the same commit whenever a newer release syncs them.
+CI must run that same release, for three reasons:
+
+- An older esc refuses the newer skills.
+- An esc from before the built-in pack fails on `builtin:esc`.
+- A newer esc reports the older skills as stale.
+
+Each of these fails `esc status --check`. Set the `version` input to the release tag. An
+empty `version` installs the action's own tag when that tag is a version, so a `uses:`
+ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
 
 ### Added
 - The built-in pack `builtin:esc`. The esc binary embeds three skills, `esc-setup`,
@@ -397,8 +404,11 @@ skills (and an esc from before the built-in pack fails on `builtin:esc`), and a 
     element and no `.git` element in any case, and must not run through a symlink in the
     checkout. Every refusal is kind `containment`, exit 4.
   - `esc status` and `esc sync` check the path of every planned skill file before they
-    read it. A symlink, or a file the team added, on that path is kind `containment`,
-    exit 4. A file that the earlier pack version provided is removed before the write.
+    read it. A path that runs through a symlink, or through a file that escapement does
+    not own (a file the team added where the pack now puts a directory), is kind
+    `containment`, exit 4. A file the team added at the pack's own file path is a skip
+    instead (exit 0, cause `team-file-at-pack-path`). A file that the earlier pack
+    version provided is removed before the write.
   - Rule-file frontmatter with a quoted value left open at the end of a line is refused.
   - A `pack.json` `version` must be one token (letters, digits, `.`, `+`, and `-`).
   - Constraint checks and skill copies use the planned file list, and a skill directory

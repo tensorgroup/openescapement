@@ -307,10 +307,10 @@ window.USAGE_MAP_INFRA = {
     },
     {
       id: 'onboard', title: 'Bring a repo under policy', persona: 'p-dev',
-      desc: 'Onboarding writes a config and nothing else until a human says yes. The README has a prompt an agent can run.',
+      desc: 'Onboarding writes a config and nothing else until a human says yes. An agent can run the esc-setup skill for you.',
       steps: [
         { node: 'p-agent', text: 'Ask your agent to run the esc-setup skill. It reads the existing instruction files and lists what a pack would overlap with.' },
-        { node: 'cmd:init', text: 'init scans for existing instruction files and writes .escapement/config.json. On a terminal it offers once to place the block marker; --yes declines and writes nothing else.', command: 'esc init' },
+        { node: 'cmd:init', text: 'init scans for existing instruction files and writes .escapement/config.json. On a terminal it asks whether to add the esc skills, then offers once to place the block marker. --with-skills and --marker answer those questions without a terminal; --yes declines both and writes nothing else.', command: 'esc init' },
         { node: 'gr-config', text: 'Point packs at the pack repo: a git source, a ref, and a trusted signer in allowed_signers. A local path needs trust: unsigned.' },
         { node: 'cmd:render', text: 'Preview what will land, without writing.', command: 'esc render --stdout' },
         { node: 'cmd:sync', text: 'Write the policy, then commit .escapement/, the rendered files and the lockfile on a branch.', command: 'esc sync' },

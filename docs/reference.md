@@ -37,8 +37,9 @@ Most first contact isn't a blank repo, it's one with a hand-written `CLAUDE.md` 
   placeholder marker is told that instead of promised an insert it won't get.
 - **Offers the esc skills**, once, on a TTY: `Add the esc skills to this repo? [y/N]`.
   The default is no. Yes adds `{"source": "builtin:esc"}` as the first entry of
-  `packs` (see [The built-in pack](#the-built-in-pack)). This answer changes only
-  `config.json`.
+  `packs` (see [The built-in pack](#the-built-in-pack)). When the `targets` list
+  that init writes is not empty, yes also adds the `skills` target to it. This answer
+  changes only `config.json`.
 - **Offers**, once, to place the managed-block marker (`<!-- escapement:block -->`),
   on a TTY. One question, defaulting to no: say no and nothing is written, and the
   block lands at the top of each file, below any frontmatter and title, at first
@@ -426,7 +427,8 @@ list (`[]`) means all targets. `detected` lists the instruction files that init
 found. `skills` is `true` when init added `builtin:esc` to `packs`. `marked`
 lists the files that init wrote the marker into. A detected file that is not in
 `marked` was not eligible: it is not a regular file, git does not track it, or it
-has uncommitted changes. All five fields are always present.
+has uncommitted changes. `schema`, `command`, `config`, `targets`, `detected`,
+`skills`, and `marked` are always present.
 
 `--marker` where git cannot vouch for the directory gives a usage error (exit 2)
 and writes nothing:

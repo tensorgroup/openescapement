@@ -668,12 +668,13 @@ reasons. Where an item and section 4 disagree, the item applies.
   `config.json` with `os.Lstat`: a symlink is a containment refusal. In
   `--json` mode init prints no stderr notice (Decision 7).
 - C8. `esc init --marker above|end` writes the marker into every eligible
-  detected file with no TTY. A file is eligible, on the TTY path and the flag
-  path alike, when it is a regular file, git tracks it, and it has no
-  uncommitted changes. Any other file is skipped with a one-line reason.
-  `--marker` with another value, or where git cannot vouch for the directory,
-  is `usage`, exit 2, before any write. The TTY path outside a repository
-  keeps its no-undo warning and its explicit yes. The init result gains
+  detected file with no TTY. In a git repository, a file is eligible, on the
+  TTY path and the flag path alike, when it is a regular file, git tracks it,
+  and it has no uncommitted changes. Any other file is skipped with a one-line
+  reason. Where there is no git repository there is no undo, so the prompt
+  says so and the write still requires an explicit yes. `--marker` with
+  another value, or where git cannot vouch for the directory, is `usage`,
+  exit 2, before any write. The init result gains
   `marked`. This amends B7 to "init --json never writes the marker without
   `--marker`", and the AGENTS.md init rule to "Init writes a detected file
   only on a TTY yes or an explicit `--marker` flag" (Decision 8, R5).
