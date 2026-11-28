@@ -49,6 +49,7 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "brackets in a plain scalar", in: fm("description: see arr[0] and {x\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
 	{name: "brackets in a quoted scalar", in: fm("title: \"a [b {c\"\nnote: 'x ['\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
 	{name: "bracket after a comment", in: fm("title: x # see [\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
+	{name: "paths item extra spaces", in: fm("paths:\n  -  src/**\n  -   \"cmd/*.go\"\n"), ok: true, paths: []string{"src/**", "cmd/*.go"}},
 	{name: "escaped quotes in path", in: fm("paths:\n  - \"a\\\"q\"\n  - \"b\\\\s\"\n"), ok: true, paths: []string{`a"q`, `b\s`}},
 
 	// Refused: targets forms.
@@ -134,6 +135,10 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "paths flow trailing comma", in: fm("paths: [a, ]\n"), errHas: hintPaths},
 	{name: "paths flow nested", in: fm("paths: [[a]]\n"), errHas: hintPaths},
 	{name: "paths dash alone", in: fm("paths:\n  -\n"), errHas: hintPaths},
+	{name: "paths dash and spaces only", in: fm("paths:\n  -   \n"), errHas: hintPaths},
+	{name: "paths tab after dash space", in: fm("paths:\n  - \tsrc/**\n"), errHas: hintPaths},
+	{name: "paths tab after dash", in: fm("paths:\n  -\tsrc/**\n"), errHas: hintPaths},
+	{name: "paths spaces then tab", in: fm("paths:\n  -  \t\"a\"\n"), errHas: hintPaths},
 	{name: "paths aliased list", in: fm("defaults: &d\n  - \"src/api/**\"\ntargets: [rules]\npaths: *d\n"), errHas: hintPaths},
 	{name: "merged paths", in: fm("targets: [rules]\ndefaults: &d\n  paths: [\"src/api/**\"]\n<<: *d\n")},
 

@@ -313,7 +313,9 @@ func parsePathsBlock(lines []string, from int) ([]string, int, error) {
 			return nil, i, fmt.Errorf("line %q inside the paths list is not a list item at the item indent", line)
 		}
 		indent = len(m[1])
-		p, err := parseEntry(m[2], false)
+		// YAML drops the spaces between `-` and the entry. A tab there is
+		// not trimmed: yaml.v3 refuses it, and checkEntry refuses it too.
+		p, err := parseEntry(strings.TrimLeft(m[2], " "), false)
 		if err != nil {
 			return nil, i, err
 		}
