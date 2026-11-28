@@ -254,7 +254,16 @@ const oldRegistry = "models.yaml"
 // file, or one with no record (a pre-manifest dir), stops the seed with
 // ErrConfig + ErrOldFormat before anything is written.
 func checkOldRegistry(root string, recorded map[string]string) (retire bool, err error) {
-	disk, rerr := os.ReadFile(filepath.Join(root, oldRegistry))
+	path := filepath.Join(root, oldRegistry)
+	// Lstat first: ReadFile reads a dangling symlink as absent and a live one
+	// as its target's bytes, and neither is a file esc seeded. Any symlink
+	// at models.yaml is a stop.
+	if fi, lerr := os.Lstat(path); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return false, esc.OldFileError(esc.ErrConfig, path, "models.json",
+			"It is a symlink, which esc never seeds. Move any edits into models.json (same fields, as JSON), "+
+				"delete models.yaml, then run esc serve again.")
+	}
+	disk, rerr := os.ReadFile(path)
 	switch {
 	case os.IsNotExist(rerr):
 		return false, nil

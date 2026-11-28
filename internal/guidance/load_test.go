@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -392,5 +393,45 @@ func TestCheckSeedIsReadOnly(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir3); len(entries) != 0 {
 		t.Fatalf("CheckSeed wrote into an empty data dir: %v", entries)
+	}
+}
+
+// A symlink at models.yaml, dangling or not, is a stop: ReadFile would read
+// a dangling one as absent and a live one as its target's bytes.
+func TestSeedStopsOnSymlinkedModelsYAML(t *testing.T) {
+	for _, dangling := range []bool{true, false} {
+		t.Run(fmt.Sprintf("dangling=%v", dangling), func(t *testing.T) {
+			dir := t.TempDir()
+			gdir := filepath.Join(dir, "guidance")
+			writeOld(t, gdir, true) // the record matches oldYAML
+			target := filepath.Join(t.TempDir(), "models.yaml")
+			if !dangling {
+				if err := os.WriteFile(target, oldYAML, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			link := filepath.Join(gdir, "models.yaml")
+			if err := os.Remove(link); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []func(string) error{CheckSeed, Seed} {
+				err := f(dir)
+				if !errors.Is(err, esc.ErrConfig) || !errors.Is(err, esc.ErrOldFormat) {
+					t.Fatalf("want ErrConfig + ErrOldFormat, got %v", err)
+				}
+			}
+			if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("the symlink must be left in place: %v", err)
+			}
+			entries, _ := os.ReadDir(gdir)
+			for _, e := range entries {
+				if e.Name() != "models.yaml" && e.Name() != ".seeded.json" {
+					t.Errorf("a stopped seed must write nothing, found %s", e.Name())
+				}
+			}
+		})
 	}
 }
