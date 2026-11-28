@@ -16,7 +16,6 @@ err() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 # bash executes main only after the closing brace and the call below have parsed.
 main() {
   REPO="tensorgroup/openescapement"
-  CERT_IDENTITY_REGEXP="^https://github\\.com/${REPO}/\\.github/workflows/release\\.yml@refs/tags/v"
   OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
   os=$(uname -s | tr '[:upper:]' '[:lower:]')
@@ -40,6 +39,10 @@ main() {
     [ -n "$version" ] || err "could not resolve the latest release tag"
   fi
 
+  # The exact signer for this one tag. A pattern over every tag would accept
+  # an older release's signed checksums for this version.
+  CERT_IDENTITY="https://github.com/${REPO}/.github/workflows/release.yml@refs/tags/${version}"
+
   archive="esc_${version#v}_${os}_${arch}.tar.gz"
   base="https://github.com/${REPO}/releases/download/${version}"
 
@@ -55,7 +58,7 @@ main() {
     echo "Verifying signature (cosign keyless)..."
     cosign verify-blob \
       --bundle "$tmp/checksums.txt.sigstore.json" \
-      --certificate-identity-regexp "$CERT_IDENTITY_REGEXP" \
+      --certificate-identity "$CERT_IDENTITY" \
       --certificate-oidc-issuer "$OIDC_ISSUER" \
       "$tmp/checksums.txt" >/dev/null
   elif [ "${ESC_SKIP_VERIFY:-0}" = "1" ]; then

@@ -189,8 +189,9 @@ jobs:
           for f in checksums.txt binaries.txt; do
             cosign verify-blob \
               --bundle "$f.sigstore.json" \
-              --certificate-identity-regexp '^https://github\.com/tensorgroup/openescapement/\.github/workflows/release\.yml@refs/tags/v' \
+              --certificate-identity "https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              --certificate-github-workflow-sha "${GITHUB_SHA}" \
               "$f"
           done
 

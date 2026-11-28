@@ -17,12 +17,28 @@ curl -sSfLO "$BASE/checksums.txt.sigstore.json"
 
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github\.com/tensorgroup/openescapement/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-identity "https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/$TAG" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 ```
 
 Expected output: `Verified OK`.
+
+Use the exact identity with your tag in it. A pattern that accepts any tag
+also accepts a signature from an older release.
+
+In a clone of the repository, you can also make cosign check that the release
+workflow ran on the commit of the tag:
+
+```sh
+COMMIT=$(git rev-parse "$TAG^{commit}")
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity "https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/$TAG" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-sha "$COMMIT" \
+  checksums.txt
+```
 
 Each archive also ships its own `<archive>.sigstore.json` bundle and can be
 verified the same way.
@@ -84,13 +100,15 @@ BASE=https://github.com/tensorgroup/openescapement/releases/download/$TAG
 curl -sSfLO "$BASE/binaries.txt"
 curl -sSfLO "$BASE/binaries.txt.sigstore.json"
 
+# In a clone of the repository, with the tag fetched:
+COMMIT=$(git rev-parse "$TAG^{commit}")
 cosign verify-blob \
   --bundle binaries.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github\.com/tensorgroup/openescapement/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-identity "https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/$TAG" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-sha "$COMMIT" \
   binaries.txt
 
-# In a clone of the repository, with the tag fetched:
 tools/reproduce.sh $TAG local.txt
 diff binaries.txt local.txt
 ```

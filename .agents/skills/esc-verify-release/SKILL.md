@@ -62,7 +62,7 @@ diff <dir>/binaries.txt <dir>/local.txt
    - The workflow sha check makes cosign confirm that the release workflow ran on the tag's commit.
    - Any cosign error is a failed check. Never add an insecure flag.
    - The bundles use the bundle format that cosign v2 writes with `sign-blob --bundle`, with the keys `base64Signature`, `cert`, and `rekorBundle`. The name ends in `.sigstore.json`, but the content is not the Sigstore protobuf bundle. If this cosign cannot read the bundle format, the check is not checked, never passed.
-   - Keep the exact identity with the tag in it. The regexp form in `VERIFYING.md` accepts a signature from any tag of the release workflow, so it cannot show that this tag signed this file.
+   - Keep the exact identity with the tag in it. A regexp identity accepts a signature from any tag of the release workflow, so it cannot show that this tag signed this file. `VERIFYING.md` and `release.yml` use the same exact identity.
 5. **Checksums.** In `<dir>`, run `sha256sum --check checksums.txt`. On macOS without `sha256sum`, run `shasum -a 256 -c checksums.txt`. Every line must say `OK`. Never filter the list: a missing file must fail the check. The list also covers the SBOM of each archive, so the `checksums.txt` signature covers the SBOMs too.
 6. **Provenance.** In `<dir>`, run `slsa-verifier verify-artifact <archive> --provenance-path multiple.intoto.jsonl --source-uri github.com/tensorgroup/openescapement --source-tag <tag>` for each archive. Each run must end with `PASSED: SLSA verification passed`.
 7. **Archive binaries.** For each archive:

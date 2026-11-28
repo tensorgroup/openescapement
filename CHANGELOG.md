@@ -714,6 +714,17 @@ ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
   directory itself is already gone, because sync refuses on ownership before
   it ever looks at the disk.
 
+### Security
+- Signature checks now name the exact signer. The `verify` job of `release.yml`,
+  `install.sh`, and `VERIFYING.md` matched the signer with a pattern over every tag of
+  the release workflow. `binaries.txt` names no version, so a signed copy from an older
+  release also verified for a newer tag. Each check now uses `--certificate-identity`
+  with the one tag in it. The `verify` job and `VERIFYING.md` also add
+  `--certificate-github-workflow-sha`, so cosign checks that the workflow ran on the
+  commit of the tag. `install.sh` does not know that commit, so it checks the identity
+  only. A release test fails when a workflow, `install.sh`, or `VERIFYING.md` uses
+  `--certificate-identity-regexp`.
+
 Planned — see `docs/roadmap/`:
 - v0.2: MCP server surface (live policy queries, connection telemetry, agent-initiated registration)
 - Dashboards & metrics: tool/LLM usage, token consumption per model, pack customization vs. defaults, sync freshness

@@ -574,3 +574,38 @@ func TestGoModRequiresOnlyGoldmark(t *testing.T) {
 		}
 	}
 }
+
+// TestSignerIdentityExact keeps every cosign check on the one exact signer.
+// A regexp over refs/tags/v accepts a signature that any tag of the release
+// workflow made, and binaries.txt names no version, so an older signed copy
+// would verify for a newer tag.
+func TestSignerIdentityExact(t *testing.T) {
+	files := workflowFiles(t)
+	for _, rel := range []string{"install.sh", "VERIFYING.md"} {
+		body, ok := readRoot(t, rel)
+		if !ok {
+			t.Fatal(rel + " missing")
+		}
+		files[rel] = body
+	}
+	for name, body := range files {
+		if strings.Contains(body, "--certificate-identity-regexp") {
+			t.Errorf("%s uses --certificate-identity-regexp; use the exact --certificate-identity", name)
+		}
+	}
+	const identity = `--certificate-identity "https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}"`
+	rel := files[".github/workflows/release.yml"]
+	for _, want := range []string{identity, `--certificate-github-workflow-sha "${GITHUB_SHA}"`} {
+		if !strings.Contains(rel, want) {
+			t.Errorf("release.yml verify job lacks %s", want)
+		}
+	}
+	if !strings.Contains(files["install.sh"], `release.yml@refs/tags/${version}`) {
+		t.Error("install.sh does not pin the signer to the resolved tag")
+	}
+	for _, want := range []string{"release.yml@refs/tags/$TAG", "--certificate-github-workflow-sha"} {
+		if !strings.Contains(files["VERIFYING.md"], want) {
+			t.Errorf("VERIFYING.md lacks %s", want)
+		}
+	}
+}
