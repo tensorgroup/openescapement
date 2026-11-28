@@ -517,7 +517,8 @@ func checkPaths(root string, p *PlanResult, lock *lockfile.Lock) error {
 // element (a pack upgrade that turns file guide into guide/index.md) is
 // allowed only when the prior lock entry of the same kind and path records
 // it: then it is pack-owned and mergeDir removes it before the write. Any
-// other file there is the team's, and the write would destroy it.
+// other file there is the team's, and the write would destroy it. A
+// directory at the planned file's own path is refused too.
 func checkPlannedFiles(root string, a Artifact, lock *lockfile.Lock) error {
 	owned := map[string]bool{}
 	if prev := lock.Artifact(a.Path); prev != nil && prev.Kind == a.Kind {
@@ -544,7 +545,16 @@ func checkPlannedFiles(root string, a Artifact, lock *lockfile.Lock) error {
 			if fi.Mode()&os.ModeSymlink != 0 {
 				return symlinkRefusal(rel, cur)
 			}
-			if fi.IsDir() || i == len(parts) {
+			if i == len(parts) {
+				// The planned file itself: a regular file is overwritten,
+				// but a directory there is never escapement's (Files holds
+				// files only), and the write would fail part way through.
+				if fi.IsDir() {
+					return esc.Containmentf("refusing to write %s: it is a directory escapement does not own", rel)
+				}
+				continue
+			}
+			if fi.IsDir() {
 				continue
 			}
 			if !owned[sub] {

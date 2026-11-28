@@ -303,6 +303,12 @@ func parityCases() []parityCase {
 				writeFiles(t, root, map[string]string{vaultSkill + "/guide": "team notes\n"})
 				return root, nil
 			}},
+		{name: "planned skill file is a team directory", detail: "refusing to write " + vaultSkill + "/extra.md: it is a directory escapement does not own",
+			setup: func(t *testing.T) (string, []string) {
+				root, _ := upgradedVaultRepo(t, nil, map[string]string{"a-first.md": "first\n", "extra.md": "extra\n"})
+				writeFiles(t, root, map[string]string{vaultSkill + "/extra.md/team.txt": "ours\n"})
+				return root, nil
+			}},
 		{name: "planned skill file under a symlink", detail: vaultSkill + "/guide/index.md: refusing to read or write through a symlink",
 			setup: func(t *testing.T) (string, []string) {
 				root, _ := upgradedVaultRepo(t, map[string]string{"guide": "v1 guide\n"}, map[string]string{"guide/index.md": "guide\n"})
