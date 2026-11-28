@@ -152,6 +152,31 @@ artifact that is not in sync. Run `esc sync --force` to overwrite a
 hand-edited managed region and converge; `--force` only touches content
 escapement owns and never overwrites a local amendment.
 
+When no pack declares an MCP server any more, or the repo drops the `mcp`
+target, `esc status` reports `.mcp.json` as `orphan`. Sync removes only the
+servers that escapement wrote. Your own servers stay, and so does the file,
+even when no server is left in it. When you edited a server that escapement
+wrote, sync leaves the file as it is and reports the skip (cause
+`orphan-mcp-edited`), and `esc sync --force` removes the servers. When a pack
+drops one server and keeps others, `.mcp.json` is `stale` until sync removes
+the dropped server, or `altered` when that server has a hand edit: then a
+plain sync leaves the file as it is.
+
+A skill directory in which a pack file is missing and another pack file is
+still there is `altered`. The edit check cannot run, so a plain sync leaves the
+directory as it is and keeps the lock entry; `esc sync --force` restores the
+files. Before, sync restored every file, and an edit to the other file was
+lost. When no pack file is left at all, there is nothing to lose, and sync
+restores the files.
+
+Two more team-content cases are `occupied`, and `--force` does not override
+them: a file (not a directory) where a new skill directory goes, and a
+directory where a new version of a pack puts a file in a skill directory
+(cause `team-file-at-pack-path`). Before, both stopped status and sync with
+exit 4. Sync writes every other artifact. A file at a new pack path that holds
+exactly the pack's bytes is the pack's file: an upgrade that stopped part way
+through left it, and the next sync converges.
+
 If a pack manifest declares `reporting: { amendments: metrics, endpoint:
 https://... }` (or `amendments: content`), a repo publishes local amendments
 to that endpoint at that level on every `esc sync` and `esc status`; a
@@ -171,7 +196,9 @@ runs after the lockfile is written and all normal output is printed, so a
 telemetry outage never changes a command's exit code or suppresses its
 output. An unset token with an endpoint configured is one stderr warning and
 a skipped publish, not a failure. Anything that could not be sent queues to
-the gitignored `.escapement/outbox.jsonl` (capped at 200 entries or 14 days,
+the gitignored `.escapement/outbox.jsonl` (`esc init` lists it in
+`.escapement/.gitignore`, and the outbox writer adds the line when it is
+missing; capped at 200 entries or 14 days,
 oldest evicted first, every drop reported on stderr) and flushes oldest-first
 on the next successful publish.
 
@@ -278,7 +305,10 @@ recorded version. When they differ, sync writes the new skills and records the
 running version. So two teammates on releases with the same skills never rewrite
 the lockfile in turn. The built-in lock record moves only when sync writes every
 built-in skill directory. When sync skips one (a hand edit, a team file, an
-occupied path), the lock keeps the earlier record.
+occupied path), the lock keeps the earlier record. With no `skills` or
+`agents-skills` target, `builtin:esc` writes no skill directory: sync records no
+new esc version, the lock keeps any earlier record, and no esc version can
+refuse.
 
 A release is a version of the form `X.Y.Z`, with an optional leading `v`, no
 pre-release part, and no build metadata. Every other version is a dev build:
@@ -364,7 +394,7 @@ structs:
 | `packs[]` | array | One entry per pinned pack: `source`, `ref`, `pinned` (resolved content hash), `latest` (omitted if unknown), `signed`, and `builtin: true` for `builtin:esc` (omitted otherwise) |
 | `findings[]` | array | Every classified artifact, pack pin, or subsystem signal (see below) |
 | `collection` | object | `amendments` (`off` / `metrics` / `content`) and `source` (`default` / `pack` / `repo-override`): the resolved reporting level and where it came from |
-| `skipped[]` | array | `sync` only, always present (possibly `[]`); omitted entirely for `status`. What sync declined to write or remove: `subject`, `kind`, `cause`, `reason`, `expected_hash`, `actual_hash`. `cause` is the machine-readable discriminator (`hand-edited`, `orphan-dir-unmanaged`, `orphan-dir-edited`, `orphan-block-edited`, `unmanaged-dir-at-target`, `unmanaged-file-at-target`, `orphan-file-edited`, `team-file-at-pack-path`); `reason` is prose for a human and nothing should branch on it |
+| `skipped[]` | array | `sync` only, always present (possibly `[]`); omitted entirely for `status`. What sync declined to write or remove: `subject`, `kind`, `cause`, `reason`, `expected_hash`, `actual_hash`. `cause` is the machine-readable discriminator (`hand-edited`, `orphan-dir-unmanaged`, `orphan-dir-edited`, `orphan-block-edited`, `unmanaged-dir-at-target`, `unmanaged-file-at-target`, `orphan-file-edited`, `team-file-at-pack-path`, `orphan-mcp-edited`); `reason` is prose for a human and nothing should branch on it |
 
 Each `findings[]` entry carries `subject` (an artifact path, a pack source
 URL, `builtin:esc`, or the literal `"update-check"`), `kind` (`block` / `file` /
@@ -474,12 +504,18 @@ A change `action` is one of these:
 - `untrack`: a retired skill directory that holds only files the team added (its
   pack files are already gone). Sync keeps those files and drops the lock entry.
 
+A retired `.mcp.json` entry is a `json-keys` change with the action `remove`.
+Its `servers` lists the servers that escapement wrote and that sync removes.
+The file stays.
+
 A file or server `action` is `add`, `update`, or `remove`.
 
 A `diff` is on a `block` change (an update, or the removal of a retired
 block), on a `file` change that sync writes, and on an updated skill file. A
 retired whole file has no `diff`: sync deletes it. The diff headers name
-`actual/<path>` and `expected/<path>` only.
+`actual/<path>` and `expected/<path>` only. The path goes only into the
+headers: diff writes its two scratch files at fixed names in its own temp
+directory, so no lockfile path can choose a file name.
 
 `layout_only: true` is on a `json-keys` update that changes no owned server
 value. Sync rewrites `.mcp.json` in its own JSON layout. The human output
@@ -571,13 +607,24 @@ stops on. These conditions are:
   the retired directory is already gone, too.
 - A retired lockfile skill-directory entry whose path escapement does not
   own (not exactly one element below `.claude/skills` or `.agents/skills`).
+- A lockfile entry of any kind whose path is not a canonical relative path
+  (`x/../CLAUDE.md`, `./a`, `a//b`, `/a`).
+- A lockfile entry at a path that escapement writes as another kind, for
+  example a `block` entry at a skill directory.
+- A retired `.mcp.json` (`json-keys`) entry at any path other than
+  `.mcp.json`.
 - A planned skill file whose path runs through a symlink, or through a file
   that escapement does not own (a file the team added where the pack now puts
   a directory). A file that the earlier version of the pack provided is not an
-  obstruction: sync removes it before it writes.
+  obstruction: sync removes it before it writes. A team directory at a new
+  pack file path is not on this list: it is `occupied`.
 - A pack subdirectory (`source//subdir`) that is not a clean relative path,
   holds a `..` element or a `.git` element in any case, or runs through a
   symlink in the checkout.
+
+A rule or skill path in `pack.json` with a `.git` element in any case is a
+pack error (kind `manifest`, exit 4). The pack hash does not cover what is
+under `.git`, so esc never renders or installs it.
 
 `esc sync` checks all of these before it writes anything, so a refused sync
 leaves the repository as it found it.
@@ -592,7 +639,7 @@ There's also a GitHub Action:
 - uses: tensorgroup/openescapement@main
   # runs `esc status --check` — policy drift fails the build
   with:
-    version: v0.1.0   # pin a release for a repeatable install
+    version: vX.Y.Z   # pin a release tag for a repeatable install
 ```
 
 The action installs a cosign-verified release of `esc`. It runs on Linux and macOS runners only, and `version` must be a release tag. Without `version`, a SHA or branch ref installs the latest release with a warning.

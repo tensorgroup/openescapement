@@ -7,21 +7,11 @@ tagged releases begin.
 
 ## [Unreleased]
 
-### Upgrade note (YAML to JSON)
+### Upgrade note (esc serve data dir)
 
-esc moves every file it authors from YAML to JSON. v0.1.0 shipped on 2026-09-02, so
-repos can hold the old files. An old `esc` cannot read the new files, and a new `esc`
-stops on the old ones and writes nothing. Convert the files and raise the GitHub Action
-`version` input in the same commit. Run `esc sync` in the same commit too, because the
-rendered `.claude/rules` bytes change and `esc status --check` reports them stale until
-then. The steps are in `docs/reference.md`, "Converting from YAML".
-
-- Order for an org: convert and release the pack first (`pack.json`, a new version tag).
-  Then convert each governed repo and move its pin to that release. A repo that pins an
-  older tag stops with an error that names the pin.
-- A data dir for `esc serve` made by a pre-release build has no `.seeded.json` record, so
-  esc cannot prove `models.yaml` is unmodified and stops. Move `models.yaml` aside and run
-  `esc serve` again.
+A data dir for `esc serve` made by a pre-release build has no `.seeded.json` record, so
+esc cannot prove `models.yaml` is unmodified and stops. Move `models.yaml` aside and run
+`esc serve` again.
 
 ### Upgrade note (built-in skills)
 
@@ -380,6 +370,29 @@ ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
   target; an older binary rejects the fragment as an unknown target (exit 1).
 
 ### Changed
+- `.mcp.json` retirement. When no pack declares an MCP server, or the repo drops the
+  `mcp` target, `esc status` reports `.mcp.json` as `orphan`, `esc diff` lists the owned
+  servers it removes, and `esc sync` removes only those servers. The team's servers and
+  the file stay. A hand-edited owned server is left in place with the new skip cause
+  `orphan-mcp-edited`, and `--force` removes it. Before, sync dropped the lock entry and
+  left the servers in the file while `esc status --check` passed. A server that the pack
+  drops while others stay now makes `.mcp.json` `stale` (or `altered` with a hand edit),
+  not `in-sync`.
+- A skill directory with a missing pack file and another pack file still on disk is
+  `altered` with an `alteration`, so a plain sync leaves it and keeps the lock entry, and
+  `--force` restores the files. This reverses the earlier rule, in which sync restored
+  every file and an edit to the other file was lost.
+- A file where a new skill directory goes, and a team directory where a new pack version
+  puts a file in a skill directory, are `occupied` (cause `unmanaged-dir-at-target` and
+  `team-file-at-pack-path`). Before, both stopped `esc status`, `esc sync`, and
+  `esc diff` with exit 4 (kind `containment`).
+- `esc init` writes `outbox.jsonl` into `.escapement/.gitignore` beside
+  `update-log.jsonl`, and the telemetry outbox writer adds the line when it is missing.
+  Before, a repo whose update check never ran could commit queued reports.
+- `esc init` checks each file again right before it writes the marker, after the TTY
+  answers, and skips a file that changed with its reason. An explicit empty `--marker=`
+  is a usage error (exit 2), and a bare repository counts as a directory git cannot
+  vouch for.
 - An older esc refuses to sync different built-in skills. When the lock's `esc_version`
   is a release and the running esc is an older release or a dev build, `esc sync` writes
   nothing and exits 1, kind `constraint`, unless `--force`. `esc sync --force` installs
@@ -638,6 +651,19 @@ ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
   hash-equal short-circuit), the same as `GOVERNANCE.md` already was.
 
 ### Fixed
+- `esc diff` writes its scratch files at fixed names. Before, a lockfile path that
+  `path.Join` cleans, such as `x/../CLAUDE.md`, could name a file outside the temp
+  directory or make both sides one file. A lockfile entry whose path is not canonical,
+  of any kind, and an entry at a planned path with another kind, are now containment
+  refusals (exit 4) in `esc status`, `esc sync`, and `esc diff`.
+- A rule or skill path in `pack.json` with a `.git` element in any case is refused (kind
+  `manifest`, exit 4). The pack hash skips `.git`, so the bytes under it were not covered.
+- A skill upgrade that stopped part way through its writes now converges. A file at a new
+  pack path with exactly the pack's bytes is the pack's, not a team file.
+- `builtin:esc` with no skills target records no esc version, so an older esc no longer
+  refuses over skills that are not on disk.
+- `esc diff` reads the `mcpServers` key of `.mcp.json` exactly, as sync does. A user key
+  that differs only in case no longer changes the preview or fails it.
 - Skill entries in `pack.json` no longer escape `<`, `>`, and `&` as `\u003c` and the
   like when esc writes them. `pack.json`, `config.json`, and `sources.json` have no HTML
   escaping. The lockfile keeps `json.MarshalIndent`, which escapes them, by design, so its
