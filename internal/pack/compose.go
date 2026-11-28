@@ -27,7 +27,7 @@ func ComposeFragments(parts [][]byte) ([]byte, error) {
 	for i, p := range parts {
 		meta, body, err := ReadRuleMeta(p)
 		if err != nil {
-			return nil, fmt.Errorf("%w: compose part %d frontmatter: %v", esc.ErrManifest, i, err)
+			return nil, fmt.Errorf("%w: compose part %d frontmatter: %w", esc.ErrManifest, i, err)
 		}
 		if meta.HasPaths {
 			return nil, fmt.Errorf("%w: compose part %d: a path-scoped rule fragment cannot be composed", esc.ErrManifest, i)

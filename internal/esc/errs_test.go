@@ -3,6 +3,7 @@ package esc_test
 import (
 	"errors"
 	"fmt"
+	"syscall"
 	"testing"
 
 	"github.com/tensorgroup/openescapement/internal/esc"
@@ -38,5 +39,19 @@ func TestOldFileErrorNamesFile(t *testing.T) {
 	}
 	if !errors.Is(err, esc.ErrConfig) || !errors.Is(err, esc.ErrOldFormat) {
 		t.Fatal("sentinels lost")
+	}
+}
+
+func TestWithCauseKeepsText(t *testing.T) {
+	first := errors.New("a")
+	err := esc.WithCause(first, syscall.ENOTDIR)
+	if err.Error() != "a" {
+		t.Errorf("text = %q, want a", err.Error())
+	}
+	if !errors.Is(err, first) || !errors.Is(err, syscall.ENOTDIR) {
+		t.Errorf("want a match on both the first error and the cause")
+	}
+	if got := esc.WithCause(first, nil); got != first {
+		t.Errorf("nil cause must return the error itself")
 	}
 }

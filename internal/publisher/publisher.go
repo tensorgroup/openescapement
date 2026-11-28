@@ -234,7 +234,7 @@ func postEnvelope(ctx context.Context, endpoint, token string, e Envelope) error
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		err := fmt.Errorf("publish to %s: unexpected status %d", endpoint, resp.StatusCode)
 		if permanentStatus(resp.StatusCode) {
-			return fmt.Errorf("%w: %v", errPermanent, err)
+			return fmt.Errorf("%w: %w", errPermanent, err)
 		}
 		return err
 	}

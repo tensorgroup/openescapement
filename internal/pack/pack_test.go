@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/tensorgroup/openescapement/internal/esc"
@@ -478,5 +479,19 @@ func TestLoadStopsOnOldPackYAML(t *testing.T) {
 				t.Fatalf("error must name both files: %v", err)
 			}
 		})
+	}
+}
+
+func TestLoadSymlinkLoopKeepsCause(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink(ManifestFile, filepath.Join(dir, ManifestFile)); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(dir)
+	if !errors.Is(err, esc.ErrManifest) || !errors.Is(err, syscall.ELOOP) {
+		t.Fatalf("want ErrManifest and ELOOP, got %v", err)
+	}
+	if want := "invalid pack manifest: reading " + ManifestFile + " in " + dir + ": "; !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("text = %q, want prefix %q", err.Error(), want)
 	}
 }

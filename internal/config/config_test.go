@@ -206,3 +206,49 @@ func TestLoadStopsOnOldConfigYAML(t *testing.T) {
 		t.Fatalf("a repo with no old file must pass: %v", err)
 	}
 }
+
+func TestCheckDirRefusesWithoutWriting(t *testing.T) {
+	// Symlinked .escapement.
+	root := t.TempDir()
+	target := t.TempDir()
+	dir := filepath.Join(root, Dir)
+	if err := os.Symlink(target, dir); err != nil {
+		t.Fatal(err)
+	}
+	err := CheckDir(root)
+	if !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("symlink: want containment, got %v", err)
+	}
+	if want := "refusing to write under " + dir + ": it is a symlink"; err.Error() != want {
+		t.Errorf("symlink text = %q, want %q", err.Error(), want)
+	}
+	// Regular file at .escapement.
+	root = t.TempDir()
+	dir = filepath.Join(root, Dir)
+	if err := os.WriteFile(dir, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = CheckDir(root)
+	if !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("file: want containment, got %v", err)
+	}
+	if want := dir + " is not a directory"; err.Error() != want {
+		t.Errorf("file text = %q, want %q", err.Error(), want)
+	}
+	// Absent: nil and nothing created.
+	root = t.TempDir()
+	if err := CheckDir(root); err != nil {
+		t.Fatalf("absent: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, Dir)); !os.IsNotExist(err) {
+		t.Errorf("CheckDir created the directory: %v", err)
+	}
+	// EnsureDir keeps the same texts.
+	root = t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, Dir), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureDir(root); err == nil || err.Error() != filepath.Join(root, Dir)+" is not a directory" {
+		t.Errorf("EnsureDir text changed: %v", err)
+	}
+}

@@ -64,7 +64,7 @@ func LoadSources(dir string) (*Sources, error) {
 	}
 	var s Sources
 	if err := strictjson.Decode(raw, &s, strictjson.Options{}); err != nil {
-		return nil, fmt.Errorf("%w: parsing %s: %v", esc.ErrManifest, SourcesFile, err)
+		return nil, fmt.Errorf("%w: parsing %s: %w", esc.ErrManifest, SourcesFile, err)
 	}
 	if s.Schema != 1 {
 		return nil, fmt.Errorf("%w: %s: unsupported schema %d (want 1)", esc.ErrManifest, SourcesFile, s.Schema)

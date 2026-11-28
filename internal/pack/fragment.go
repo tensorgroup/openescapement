@@ -33,11 +33,11 @@ var ruleStem = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 func loadFragment(packDir, packName, rel string, customNames map[string]bool) (*Fragment, error) {
 	raw, err := os.ReadFile(filepath.Join(packDir, rel))
 	if err != nil {
-		return nil, fmt.Errorf("%w: rule %s: %v", esc.ErrManifest, rel, err)
+		return nil, fmt.Errorf("%w: rule %s: %w", esc.ErrManifest, rel, err)
 	}
 	meta, body, err := ReadRuleMeta(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%w: pack %q: rule %s: %v", esc.ErrManifest, packName, rel, err)
+		return nil, fmt.Errorf("%w: pack %q: rule %s: %w", esc.ErrManifest, packName, rel, err)
 	}
 	for _, tgt := range meta.Targets {
 		if !targets.IsFragmentTarget(tgt) && !customNames[tgt] {

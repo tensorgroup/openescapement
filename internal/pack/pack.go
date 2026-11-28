@@ -128,7 +128,7 @@ func Load(dir string) (*Pack, error) {
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, ManifestFile))
 	if err != nil {
-		return nil, fmt.Errorf("%w: reading %s in %s: %v", esc.ErrManifest, ManifestFile, dir, err)
+		return nil, fmt.Errorf("%w: reading %s in %s: %w", esc.ErrManifest, ManifestFile, dir, err)
 	}
 	m, err := DecodeManifest(raw)
 	if err != nil {

@@ -49,6 +49,20 @@ func Containmentf(format string, a ...any) error {
 	return &containmentError{msg: fmt.Sprintf(format, a...)}
 }
 
+type withCause struct{ err, cause error }
+
+func (e *withCause) Error() string   { return e.err.Error() }
+func (e *withCause) Unwrap() []error { return []error{e.err, e.cause} }
+
+// WithCause keeps cause in err's chain without changing err's text. A nil
+// cause returns err.
+func WithCause(err, cause error) error {
+	if cause == nil {
+		return err
+	}
+	return &withCause{err: err, cause: cause}
+}
+
 // FileError names the esc-owned file an error is about. Error returns the
 // wrapped text unchanged.
 type FileError struct {

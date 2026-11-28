@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/tensorgroup/openescapement/internal/config"
@@ -131,5 +133,66 @@ func TestFetchLocalPlainDir(t *testing.T) {
 	}
 	if res.Dir != filepath.Join(dir, "team") {
 		t.Errorf("dir: %q", res.Dir)
+	}
+}
+
+func TestFetchLocalNotDirKeepsCause(t *testing.T) {
+	tmp := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmp, "file"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(tmp, "file", "pack")
+	_, err := Fetch(context.Background(), config.PackRef{Source: src}, t.TempDir(), tmp)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if want := "pack fetch failed: local pack " + src + ": not a directory"; err.Error() != want {
+		t.Errorf("text = %q, want %q", err.Error(), want)
+	}
+	if !errors.Is(err, esc.ErrFetch) || !errors.Is(err, syscall.ENOTDIR) {
+		t.Errorf("want ErrFetch and ENOTDIR, got %v", err)
+	}
+}
+
+func TestFetchLocalMissingIsFetchOnly(t *testing.T) {
+	tmp := t.TempDir()
+	_, err := Fetch(context.Background(), config.PackRef{Source: filepath.Join(tmp, "nope")}, t.TempDir(), tmp)
+	if !errors.Is(err, esc.ErrFetch) {
+		t.Fatalf("want ErrFetch, got %v", err)
+	}
+	if errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ELOOP) {
+		t.Errorf("a missing directory must not match ENOTDIR or ELOOP: %v", err)
+	}
+}
+
+func TestFetchLocalLoopKeepsCause(t *testing.T) {
+	tmp := t.TempDir()
+	loop := filepath.Join(tmp, "loop")
+	if err := os.Symlink("loop", loop); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Fetch(context.Background(), config.PackRef{Source: loop}, t.TempDir(), tmp)
+	if !errors.Is(err, esc.ErrFetch) || !errors.Is(err, syscall.ELOOP) {
+		t.Errorf("want ErrFetch and ELOOP, got %v", err)
+	}
+}
+
+func TestFetchCacheUnderFileKeepsCause(t *testing.T) {
+	tmp := t.TempDir()
+	file := filepath.Join(tmp, "file")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(file, "cache")
+	_, err := Fetch(context.Background(), config.PackRef{Source: "file:///nonexistent//x", Ref: "v1"}, cache, tmp)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if got := err.Error(); !strings.HasPrefix(got, "pack fetch failed: mkdir ") || !strings.HasSuffix(got, ": not a directory") {
+		t.Errorf("text = %q, want the mkdir text unchanged", got)
+	}
+	_ = cache
+	if !errors.Is(err, esc.ErrFetch) || !errors.Is(err, syscall.ENOTDIR) {
+		t.Errorf("want ErrFetch and ENOTDIR, got %v", err)
 	}
 }

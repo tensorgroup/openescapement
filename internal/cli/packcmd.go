@@ -89,7 +89,7 @@ func resolveSkillRef(ctx context.Context, url, refFlag string, stderr io.Writer)
 func fetchSkillSource(ctx context.Context, root, url, subdir, fetchRef string) (*source.FetchResult, error) {
 	parsed, err := source.ParseSource(url)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", esc.ErrFetch, err)
+		return nil, fmt.Errorf("%w: %w", esc.ErrFetch, err)
 	}
 	if parsed.Local {
 		return nil, fmt.Errorf("%w: %s is a plain directory; vendoring needs a git source (use file://) so a commit can be recorded", esc.ErrFetch, url)

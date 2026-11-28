@@ -38,10 +38,9 @@ type Config struct {
 
 func Path(root string) string { return filepath.Join(root, Dir, fileName) }
 
-// EnsureDir creates the .escapement directory under root. A symlink at that
-// path is refused with a plain error (a containment refusal): the atomic
-// writers check only the final path element, so the directory is checked here.
-func EnsureDir(root string) error {
+// CheckDir refuses a .escapement path that is a symlink or not a directory,
+// with a containment error. An absent directory is fine. It writes nothing.
+func CheckDir(root string) error {
 	dir := filepath.Join(root, Dir)
 	fi, err := os.Lstat(dir)
 	switch {
@@ -54,10 +53,24 @@ func EnsureDir(root string) error {
 		}
 		return nil
 	case os.IsNotExist(err):
-		return os.MkdirAll(dir, 0o755)
+		return nil
 	default:
 		return err
 	}
+}
+
+// EnsureDir creates the .escapement directory under root. A symlink at that
+// path is refused with a containment error: the atomic writers check only the
+// final path element, so the directory is checked here (CheckDir).
+func EnsureDir(root string) error {
+	if err := CheckDir(root); err != nil {
+		return err
+	}
+	dir := filepath.Join(root, Dir)
+	if _, err := os.Lstat(dir); err == nil {
+		return nil
+	}
+	return os.MkdirAll(dir, 0o755)
 }
 
 // CheckOld stops when .escapement/config.yaml exists, alone or beside
@@ -80,7 +93,7 @@ func Load(root string) (*Config, error) {
 	}
 	var c Config
 	if err := strictjson.Decode(raw, &c, strictjson.Options{}); err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", esc.ErrConfig, Path(root), err)
+		return nil, fmt.Errorf("%w: %s: %w", esc.ErrConfig, Path(root), err)
 	}
 	if c.Schema != Schema {
 		return nil, fmt.Errorf("%w: %s: unsupported schema %d (want %d)", esc.ErrConfig, Path(root), c.Schema, Schema)

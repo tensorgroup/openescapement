@@ -24,7 +24,7 @@ const Schema = 2
 func DecodeManifest(data []byte) (*Manifest, error) {
 	var m Manifest
 	if err := strictjson.Decode(data, &m, strictjson.Options{}); err != nil {
-		return nil, fmt.Errorf("%w: parsing %s: %v", esc.ErrManifest, ManifestFile, err)
+		return nil, fmt.Errorf("%w: parsing %s: %w", esc.ErrManifest, ManifestFile, err)
 	}
 	return &m, nil
 }

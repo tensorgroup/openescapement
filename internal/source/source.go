@@ -95,7 +95,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 func Fetch(ctx context.Context, ref config.PackRef, cacheDir, repoRoot string) (*FetchResult, error) {
 	parsed, err := ParseSource(ref.Source)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", esc.ErrFetch, err)
+		return nil, fmt.Errorf("%w: %w", esc.ErrFetch, err)
 	}
 	if parsed.Local {
 		dir := parsed.URL
@@ -104,7 +104,7 @@ func Fetch(ctx context.Context, ref config.PackRef, cacheDir, repoRoot string) (
 		}
 		info, err := os.Stat(dir)
 		if err != nil || !info.IsDir() {
-			return nil, fmt.Errorf("%w: local pack %s: not a directory", esc.ErrFetch, ref.Source)
+			return nil, esc.WithCause(fmt.Errorf("%w: local pack %s: not a directory", esc.ErrFetch, ref.Source), err)
 		}
 		return &FetchResult{Dir: dir}, nil
 	}
@@ -121,29 +121,29 @@ func Fetch(ctx context.Context, ref config.PackRef, cacheDir, repoRoot string) (
 	checkout := filepath.Join(cacheDir, cacheKey(parsed.URL))
 	if _, statErr := os.Stat(filepath.Join(checkout, ".git")); statErr != nil {
 		if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-			return nil, fmt.Errorf("%w: %v", esc.ErrFetch, err)
+			return nil, fmt.Errorf("%w: %w", esc.ErrFetch, err)
 		}
 		if _, err := git(ctx, "", "clone", "--quiet", "--", parsed.URL, checkout); err != nil {
-			return nil, fmt.Errorf("%w: cloning %s: %v", esc.ErrFetch, parsed.URL, err)
+			return nil, fmt.Errorf("%w: cloning %s: %w", esc.ErrFetch, parsed.URL, err)
 		}
 	} else {
 		if _, err := git(ctx, checkout, "fetch", "--quiet", "--tags", "--force", "origin"); err != nil {
-			return nil, fmt.Errorf("%w: fetching %s: %v", esc.ErrFetch, parsed.URL, err)
+			return nil, fmt.Errorf("%w: fetching %s: %w", esc.ErrFetch, parsed.URL, err)
 		}
 	}
 	if _, err := git(ctx, checkout, "checkout", "--quiet", "--detach", ref.Ref); err != nil {
-		return nil, fmt.Errorf("%w: source %s: ref %q not found: %v", esc.ErrFetch, ref.Source, ref.Ref, err)
+		return nil, fmt.Errorf("%w: source %s: ref %q not found: %w", esc.ErrFetch, ref.Source, ref.Ref, err)
 	}
 	commit, err := git(ctx, checkout, "rev-parse", "HEAD")
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", esc.ErrFetch, err)
+		return nil, fmt.Errorf("%w: %w", esc.ErrFetch, err)
 	}
 	dir := checkout
 	if parsed.Subdir != "" {
 		dir = filepath.Join(checkout, filepath.FromSlash(parsed.Subdir))
 	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("%w: source %s: subdir %q not found at %s", esc.ErrFetch, ref.Source, parsed.Subdir, ref.Ref)
+		return nil, esc.WithCause(fmt.Errorf("%w: source %s: subdir %q not found at %s", esc.ErrFetch, ref.Source, parsed.Subdir, ref.Ref), err)
 	}
 	return &FetchResult{Dir: dir, RepoDir: checkout, Commit: commit}, nil
 }
@@ -165,7 +165,7 @@ func LsRemoteTags(ctx context.Context, url string) (map[string]string, error) {
 	}
 	out, err := git(ctx, "", "ls-remote", "--tags", "--", url)
 	if err != nil {
-		return nil, fmt.Errorf("%w: ls-remote %s: %v", esc.ErrFetch, url, err)
+		return nil, fmt.Errorf("%w: ls-remote %s: %w", esc.ErrFetch, url, err)
 	}
 	tags := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
@@ -204,7 +204,7 @@ func LsRemoteHash(ctx context.Context, url, ref string) (string, error) {
 	// already-validated ref, so the injection guard above still holds.
 	out, err := git(ctx, "", "ls-remote", "--", url, ref, ref+"^{}")
 	if err != nil {
-		return "", fmt.Errorf("%w: ls-remote %s %s: %v", esc.ErrFetch, url, ref, err)
+		return "", fmt.Errorf("%w: ls-remote %s %s: %w", esc.ErrFetch, url, ref, err)
 	}
 	hash := ""
 	for _, line := range strings.Split(out, "\n") {

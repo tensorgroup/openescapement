@@ -449,7 +449,7 @@ func collectCustomTargets(packs []*pack.Pack) (map[string]custom, map[string]boo
 	for _, p := range packs {
 		for _, ct := range p.Manifest.CustomTargets {
 			if err := targets.ValidateCustom(ct.Name, ct.File); err != nil {
-				return nil, nil, fmt.Errorf("%w: pack %s: custom target %q: %v", esc.ErrConstraint, p.Manifest.Name, ct.Name, err)
+				return nil, nil, fmt.Errorf("%w: pack %s: custom target %q: %w", esc.ErrConstraint, p.Manifest.Name, ct.Name, err)
 			}
 			ln, lf := strings.ToLower(ct.Name), strings.ToLower(ct.File)
 			if other, ok := seenName[ln]; ok {

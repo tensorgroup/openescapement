@@ -34,7 +34,7 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 	ref := fs.String("ref", "", "ref to vendor (default: highest semver tag, else default branch head)")
 	only := fs.String("only", "", "comma-separated skill names to vendor from a multi-skill repo")
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
-		return fmt.Errorf("%w: %v", esc.ErrUsage, err)
+		return fmt.Errorf("%w: %w", esc.ErrUsage, err)
 	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("%w: esc pack add-skill takes exactly one URL[#subdir]", esc.ErrUsage)
