@@ -239,6 +239,10 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "open single-quoted value", in: "---\nnote: 'a\ntargets: [claude]\n---\nb\n", errHas: "unterminated quoted value"},
 	{name: "open quoted value after an anchor", in: "---\nnote: &a \"hello\ntargets: [claude]\n---\nb\n", errHas: "unterminated quoted value"},
 	{name: "open quoted value after a tag", in: "---\nnote: !!str 'x\ntargets: [claude]\n---\nb\n", errHas: "unterminated quoted value"},
+	{name: "text after a closed quoted value", in: "---\nnote: \"a\" \"b\ntargets: [claude]\n---\nb\n", errHas: "after a closed quoted value"},
+	{name: "text right after an empty quoted value", in: "---\nnote: \"\"a\ntargets: [claude]\n---\nb\n", errHas: "after a closed quoted value"},
+	{name: "single-quoted text after a closed value", in: "---\nnote: 'a' x\ntargets: [claude]\n---\nb\n", errHas: "after a closed quoted value"},
+	{name: "comment after a closed quoted value", in: "---\nnote: \"a\" # it's \"fine\ntargets: [claude]\n---\nb\n", ok: true, targets: []string{"claude"}, body: "b\n"},
 	{name: "quote inside a plain scalar opens nothing", in: "---\nnote: it's fine\ntargets: [claude]\n---\nb\n", ok: true, targets: []string{"claude"}, body: "b\n"},
 }
 

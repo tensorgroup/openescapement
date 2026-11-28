@@ -53,7 +53,6 @@ internal/pack/frontmatter.go	checkOtherLine	"a flow collection (`[` or `{`) that
 internal/pack/frontmatter.go	checkOtherLine	"a line that opens with the value indicator `:` is not supported in rule frontmatter"
 internal/pack/frontmatter.go	checkOtherLine	"explicit keys (`?`) are not supported in rule frontmatter"
 internal/pack/frontmatter.go	checkOtherLine	"the word targets or paths appears outside a quoted string; quote the value, or " + targetsForm
-internal/pack/frontmatter.go	checkOtherLine	"unterminated quoted value; a quoted value that continues onto the next line is not supported in rule frontmatter; close the quote on the same line"
 internal/pack/frontmatter.go	parseEntry	"text after the quoted paths entry %q"
 internal/pack/frontmatter.go	parsePathsBlock	"line %q inside the paths list is not a list item at the item indent"
 internal/pack/frontmatter.go	parsePathsFlow	"paths flow list is not closed with ]"
@@ -82,7 +81,9 @@ internal/pack/frontmatter.go	readMeta	"frontmatter line %d: the first line must 
 internal/pack/frontmatter.go	scanFlowEntry	"paths flow list is not closed with ]"
 internal/pack/frontmatter.go	scanQuoted	"a quoted paths entry is not closed on its line"
 internal/pack/frontmatter.go	scanQuoted	`a double-quoted paths entry may use only the escapes \\ and \"`
+internal/pack/frontmatter.go	var errAfterQuote	"text after a closed quoted value; only a comment may follow it on the line"
 internal/pack/frontmatter.go	var errNoPathItems	"paths: has no list items"
+internal/pack/frontmatter.go	var errOpenQuote	"unterminated quoted value; a quoted value that continues onto the next line is not supported in rule frontmatter; close the quote on the same line"
 internal/pack/pack.go	ParseEvery	"duration must be positive: %q"
 internal/pack/pack.go	ParseEvery	"empty duration"
 internal/pack/pack.go	ParseEvery	"invalid day duration %q (use e.g. 7d)"
