@@ -2,170 +2,181 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `esc` embeds three adopter skills (`esc-setup`, `esc-configure`, `esc-maintain`) as a built-in pack named `esc`. A repo opts in with `{"source": "builtin:esc"}`, and `esc sync` writes the skills into `.claude/skills` (and `.agents/skills` when that target is on). A Go test lints every skill against the real CLI.
+**Goal:** `esc` embeds three adopter skills (`esc-setup`, `esc-configure`, `esc-maintain`) as a built-in pack named `esc`. A repo opts in with `{"source": "builtin:esc"}`, and `esc sync` writes the skills into `.claude/skills` (and `.agents/skills` when that target is on). A Go test lints every skill against the real CLI. Task 0 first fixes what the plan panel found in phases 1 to 3.
 
-**Architecture:** `pack` gets an `fs.FS` read path beside its disk path. The disk path keeps its calls and its error text. A root-level package `skills` embeds the canonical skill files. The engine plans `builtin:esc` from that `fs.FS`, never from a cache or temp directory. The lock records the esc version whose skills are on disk. `status` on a binary whose skills differ compares the disk with the lock only and adds one `builtin-version` note. `esc init` gets one TTY question, `--with-skills`, and `--marker`. A skill lint test probes the real CLI with `-h`, so a renamed flag fails CI.
+**Architecture:** `pack` gets an `fs.FS` read path beside its disk path. A root-level package `skills` embeds the canonical skill files. The engine plans `builtin:esc` from that `fs.FS`, never from a cache or temp directory, and classifies its artifacts exactly like any other pack's. The lock records the esc version whose skills are on disk. A release binary that is older than the lock's release refuses to sync different skills unless `--force`. Hand-edit detection on an upgrade compares the disk with the previous lock entry, for every skill pack. `esc diff` shows everything `--force` would change. `esc init` gets one TTY question, `--with-skills`, and `--marker`.
 
-**Tech Stack:** Go 1.27.4, `embed`, `io/fs`, `testing/fstest`, and `go/parser` in tests. No new dependency.
+**Tech Stack:** Go 1.27.4, `embed`, `io/fs`, `testing/fstest`, `runtime/debug`, and `go/parser` in tests. No new dependency.
 
-**Spec:** `docs/superpowers/specs/2026-11-27-ai-maintained-esc-design.md`, sections 3, 4, 5 (adopter skills and "Stop for the human" only; maintainer skills are phase 5), 6, and every "Review changes" section at the end. The phase 3 plan `docs/superpowers/plans/2026-11-27-json-errors.md` (Kinds table, Decisions 1 to 12) and its ledger `.superpowers/sdd/2026-11-27-json-errors/progress.md` are binding where they do not conflict with the "Decisions this plan makes" below. Where they conflict, this plan wins, and Task 9 writes the change into the spec.
+**Spec:** `docs/superpowers/specs/2026-11-27-ai-maintained-esc-design.md`, sections 3, 4, 5 (adopter skills and "Stop for the human" only; maintainer skills are phase 5), 6, and every "Review changes" section at the end. The phase 3 plan `docs/superpowers/plans/2026-11-27-json-errors.md` (Kinds table, Decisions 1 to 12) and its ledger `.superpowers/sdd/2026-11-27-json-errors/progress.md` bind where they do not conflict with "Decisions this plan makes". Where they conflict, this plan wins, and Task 10 writes the change into the spec. The plan panel rulings R1 to R9 (2026-11-27) are folded into the decisions and tasks below.
 
-Worktree: `/Users/billyz/code/openescapement/.claude/worktrees/supply-chain`, branch `feat/supply-chain-checks`. Phase 4 base: `4b6f26f`. `feat/rules-targets` is merged: `ownedSkillPath` (`internal/engine/apply.go:326`) already accepts exactly one element below `.claude/skills` or `.agents/skills`, and the status orphan-dir pass (`internal/engine/status.go:286`) uses it. This plan relies on that. It adds no new ownership rule.
+Worktree: `/Users/billyz/code/openescapement/.claude/worktrees/supply-chain`, branch `feat/supply-chain-checks`. Phase 4 base: `4b6f26f`. `feat/rules-targets` is merged: `ownedSkillPath` in `internal/engine/apply.go` accepts exactly one element below `.claude/skills` or `.agents/skills`, and the status orphan-dir pass uses it. This plan adds no ownership rule.
 
 ## Global Constraints
 
-- Dependencies: the product `go.mod` gains nothing. `embed`, `io/fs`, and `testing/fstest` are stdlib.
+- Dependencies: the product `go.mod` gains nothing.
 - Exit codes go through the sentinels in `internal/esc/errs.go`. A containment refusal is a plain error made with `esc.Containmentf` (exit 4, kind `containment`), never `ErrConstraint`.
-- Every new `fmt.Errorf` that wraps an esc sentinel goes into `internal/cli/testdata/sentinel-wrappers.tsv` with a real reason that starts with `not a containment refusal:`. Every new plain constructor goes into `internal/cli/testdata/plain-errors.tsv`. Regenerate with `go test ./internal/cli -run TestSentinelWrappersReviewed -update-sentinel-wrappers` and `go test ./internal/cli -run TestPlainErrorsReviewed -update-plain-errors`, then replace each `REVIEW` reason by hand. A function moved or renamed in Task 1 changes its key; regenerate in that task.
-- Human output of every command does not change for a repo that does not use `builtin:esc` and does not pass the new init flags. Two exceptions: `esc init` on a TTY asks one more question (Task 5), and the `-h` listing of `init` gains `-with-skills` and `-marker`. `report_golden_test.go` passes with no edit.
-- The JSON shapes from phase 3 stay. New fields only: `ReportPack.builtin` (`omitempty`), the `init` result fields `skills` and `marked` (always present), and the finding kind `builtin-version`.
+- Every new `fmt.Errorf` that wraps an esc sentinel goes into `internal/cli/testdata/sentinel-wrappers.tsv` with a real reason that starts with `not a containment refusal:`. Every new plain constructor goes into `internal/cli/testdata/plain-errors.tsv`. Regenerate with `go test ./internal/cli -run TestSentinelWrappersReviewed -update-sentinel-wrappers` and `go test ./internal/cli -run TestPlainErrorsReviewed -update-plain-errors`, then replace each `REVIEW` reason by hand. A moved or renamed function changes its key; regenerate in that task.
+- Human output does not change for a repo that does not use `builtin:esc` and does not pass a new flag, with these exceptions: `esc init` on a TTY asks one more question (Task 6); the `-h` listings of `init` and `diff` gain flags; `esc diff` on a skill directory, a retired artifact, or an MCP entry prints more (Task 5); and the Task 0 and Task 4 fixes change behavior where they say so. `report_golden_test.go` passes with no edit.
+- New JSON fields only: `ReportPack.builtin` (`omitempty`), the `init` result fields `skills` and `marked` (always present), the finding kind `builtin-version` with the state `version-behind`, the skip cause `team-file-at-pack-path`, and the `diff --json` object (Task 5).
 - The built-in source string is exactly `builtin:esc`. The skill directory names are exactly `esc-setup`, `esc-configure`, `esc-maintain`.
-- The embedded content is read through `fs.FS` only. No code path writes the built-in skill bytes to a cache, a temp directory, or any directory other than the target skill directory (the existing staging directory inside the target's parent, made by `mergeDir`, is part of the target write and stays).
-- Files written from an `fs.FS` source get mode `0o644`, directories `0o755`. Disk sources keep their mode, as today.
-- AGENTS.md invariants stay. Byte preservation, the two axes (`managed`, `local`), skip-on-hand-edit, never-adopt-unless-identical, manifest-only deletion, and retirement that never deletes team files apply to the built-in pack with no exception.
-- Docs and skill prose: ASD-STE100 style (short sentences, active voice, one instruction per sentence). No em dash (U+2014) and no en dash (U+2013). Skills follow `docs/pack-authoring.md`.
-- Run `go run ./docs/usage-map/gen` in every task. Commit `docs/usage-map/data.generated.js` in the same commit when anything other than its `generatedAt` and `commit` lines changes. Tasks 5 and 9 change it for sure (flags, journey text). The generator scans `internal/**` only; the root `skills` package does not appear there, and that is correct.
+- The embedded content is read through `fs.FS` only. No code writes the built-in skill bytes to a cache, a temp directory, or any directory other than the target skill directory (the staging directory that `mergeDir` makes inside the target's parent is part of the target write).
+- Files written from an `fs.FS` source get mode `0o644`, directories `0o755`. Disk sources keep their mode.
+- AGENTS.md invariants stay. Byte preservation, the two axes, skip-on-hand-edit, never-adopt-unless-identical, manifest-only deletion, and retirement that never deletes team files apply to the built-in pack with no exception.
+- Docs and skill prose: ASD-STE100 style. No em dash (U+2014) and no en dash (U+2013). Skills follow `docs/pack-authoring.md`.
+- Run `go run ./docs/usage-map/gen` in every task. Commit `docs/usage-map/data.generated.js` in the same commit when anything other than its `generatedAt` and `commit` lines changes. Tasks 5, 6, and 10 change it for sure. The generator scans `internal/**` only; the root `skills` package does not appear there, and that is correct.
 - Before every commit: `gofmt -l .` prints nothing, `go vet ./...` passes, `go test ./...` passes.
 
 ## Decisions this plan makes
 
-Each decision is binding for the executor. The reason follows the decision.
-
-1. **Lock shape.** `lockfile.LockPack` gets `EscVersion string \`json:"esc_version,omitempty"\``. Only the `builtin:esc` entry sets it. Its `Ref` is `""` and its `Commit` is `""`. `lockfile.LockArtifact` gets `Builtin bool \`json:"builtin,omitempty"\``, set on every artifact the built-in pack produced. Reason: `lock.Pack(source, ref)` keeps working with the config's empty ref, and status can find the built-in entries a different binary wrote. An older esc ignores both fields (the lockfile allows unknown keys).
-2. **The recorded version is the version whose skills are on disk.** Plan sets `EscVersion` to the locked value when the embedded hash equals the locked hash, and to the running esc version when it differs. Reason: two teammates on releases with identical skills never rewrite the lockfile in turn.
-3. **Pinned status.** Status is "pinned" when the lock has a `builtin:esc` pack, its `Hash` differs from the planned hash, and the relation (Task 4) is `RelNewer`, `RelOlder`, or `RelDevOnRelease`. `RelEqual` (equal semver, or a dev build on a dev lock) is ordinary drift, not pinned (Decisions 4 and 14). In pinned status:
-   - A planned built-in artifact with a lock entry at the same path is classified against the lock entry's `Hash` and `Files`, not the plan's.
-   - A planned built-in artifact with no lock entry is classified as usual, and the finding is dropped only when its state is `missing`. Reason: an `occupied` path must still report.
-   - A lock entry with `Builtin: true`, `Kind: "dir"`, an owned skill path (`ownedSkillPath`), and no planned artifact is classified against itself (in-sync, altered, or missing) instead of reported as `orphan`. The flag is ignored on any other entry.
-   - Status adds exactly one finding: `{subject: "builtin:esc", kind: "builtin-version", managed: "in-sync", local: "none", detail: D}`. `Clean()` stays true because the state is `in-sync`. D is exactly one of three texts, chosen by the comparison (Decision 14):
-     - running newer: `the esc skills on disk come from esc <locked>; this esc is <running>. ` + "`esc sync`" + ` replaces them with this version's skills`
-     - running older: `the esc skills on disk come from esc <locked>; this esc is <running>, which is older, so ` + "`esc sync`" + ` leaves them as they are`
-     - running dev build on a release lock: `the esc skills on disk come from esc <locked>; this esc is a dev build (<running>), so ` + "`esc sync`" + ` leaves them as they are`
-   - Reason: spec section 4, "status with a different binary compares the disk with the lock only". A finding (not a new array) keeps one kinded list, the contract `Finding` documents.
-4. **Dev builds.** A version is a dev build when `source.CompareSemver` cannot parse it; the running dev build is `"(devel)"` (Decision 10). A release supersedes a dev build (coordinator refinement): a release binary on a lock whose `esc_version` is a dev build is `RelNewer`, so sync replaces the skills and status shows the "replaces them" note. A dev binary on a release lock is `RelDevOnRelease`: a hold. A dev binary on a dev lock with different skills is `RelEqual`: ordinary drift (`stale`), and sync updates them, because that is the maintainer's own loop. Equal semver versions with different skills (two `+dirty` builds of one commit, say) are also `RelEqual`. No workaround is needed, so none is documented.
-5. **The built-in pack is not policy.** It is left out of `render.Compose`, `render.PackLabels`, and `render.Governance`. Reason: `GOVERNANCE.md` prints each pack's version, and block headers print `name@version`, so adding skills (or two teammates on different esc builds) would otherwise change every managed block and `GOVERNANCE.md`. The built-in `pack.json` may carry only `schema`, `name`, `version`, `description`, `notes`, and `skills`; anything else is `esc.ErrManifest`. Other packs' `constraints` still apply to the built-in skill files: an org can forbid what lands on disk, whoever ships it.
+1. **Lock shape.** `lockfile.LockPack` gets `EscVersion string \`json:"esc_version,omitempty"\``. Only the `builtin:esc` entry sets it. Its `Ref` and `Commit` are `""`. No flag on lock artifacts: nothing classifies against the lock (R1a), so nothing needs to know which entries are built-in. An older esc ignores the field.
+2. **The recorded version is the version whose skills are on disk** (R1d). Plan sets `EscVersion` to the locked value when the embedded hash equals the locked hash, and to the running esc version when it differs. Two teammates on releases with identical skills never rewrite the lockfile in turn.
+3. **Release and dev versions** (R1c). A release is a version that parses as plain `X.Y.Z` with an optional leading `v`, no pre-release, and no build metadata. Everything else is a dev build: `(devel)`, pseudo-versions, `+dirty`, `-rc.1`, an empty string. `source.IsRelease(v string) bool` and `source.CompareRelease(a, b string) int` (both arguments must be releases; the sign is `a` minus `b`) are the only comparison helpers.
+4. **An older esc refuses to sync different skills** (R1b). "Behind" holds when the lock has a `builtin:esc` pack, its `Hash` differs from the running binary's embedded hash, its `EscVersion` is a release, and the running version is a dev build or `CompareRelease(running, locked) < 0`. Then:
+   - `esc sync` refuses before its first write: `esc.ErrConstraint`, kind `constraint`, exit 1, detail exactly `this repo's esc skills were written by esc <locked>; upgrade esc to <locked> or later, or run ` + "`esc sync --force`" + ` to install this binary's skills`. Apply decides it against the lock it loads itself, before any write, so a plan made earlier cannot race it. `esc sync --force` writes the running binary's skills and records its version.
+   - `esc status` adds one finding `{subject: "builtin:esc", kind: "builtin-version", managed: "version-behind", local: "none", detail: <the same text>}` and does not classify the built-in artifacts. It is not clean: `esc status --check` exits 1.
+   - Same hash: no refusal and no finding. A release on a dev lock, a dev build on a dev lock, and a newer release are ordinary packs: classified against the running skills, and sync updates them.
+   - Reason: R1 replaces the hold and pinned status of earlier revisions. Classifying against the lock let a hostile `esc_version` freeze tampered skills while `--check` passed.
+5. **The built-in pack is not policy** (R4). It is left out of `render.Compose`, `render.PackLabels`, `render.Governance`, and `PolicyDiff`. When no policy pack is configured (only `builtin:esc`), plan makes no managed block, no `GOVERNANCE.md`, no rule file, and no MCP artifact. The built-in `pack.json` may carry only `schema`, `name`, `version`, `description`, `notes`, and `skills`; anything else is `esc.ErrManifest`. Other packs' `constraints` still apply to the built-in skill files.
 6. **Error kinds for the new failure modes.**
-   - A config source that starts with `builtin:` (any case) and is not exactly `builtin:esc`: `esc.ErrConfig`, kind `config`, exit 2. Reason: it is a typo in a file the repo owns. `fetch` would tell a skill to retry, `manifest` names a pack file, and `usage` names command arguments.
-   - `trust` or `ref` set on `builtin:esc`, or `builtin:esc` listed twice: `esc.ErrConfig`, exit 2. Same reason.
-   - `esc update --source builtin:esc` (or a filter that matches only the built-in source), and `esc update` when the only pack is the built-in one: kind `usage`, exit 4, through the existing `SelectSource` usage path (phase 3 Decision 5). Reason: the built-in pack has no pin; the fix is to install another esc.
-   - `esc pack add-skill builtin:esc`: `esc.ErrUsage`, exit 2. Reason: wrong argument for an author command.
-   - `source.Fetch` on the built-in source: a plain error (`internal`, exit 4). The engine never calls it; the error only fails closed if a future caller forgets.
-7. **Init.** On a TTY, after detection and before the first write, init asks `Add the esc skills to this repo? [y/N] `. The default is no. EOF, an empty answer, and any answer other than `y` or `yes` mean no. Asked before the first write, so config.json is written once and a Ctrl-C at the question leaves nothing behind. Flag interplay:
-   - `--with-skills` answers yes. No question is asked.
-   - `--yes` takes the recommended answer (no) for every question no flag answered. `--yes --with-skills` adds the skills.
-   - `--json` never prompts. `--json --with-skills` adds the skills. The success object gains `"skills": true|false`.
-   - Yes adds `{"source": "builtin:esc"}` as the first entry of `packs`. When init writes a non-empty `targets` list and it lacks `skills`, init adds `skills`, keeping `targetOrder` order. An empty `targets` already means every default target, `skills` included.
-8. **The marker flag.** `esc init --marker above|end` writes the placeholder into every eligible detected file without a TTY. Eligibility is exactly the TTY offer's (`offerPlacement`: a file target, not `GOVERNANCE.md`, no block, no placeholder, no unusable placeholder, no uncommitted changes). A dirty file is skipped with the existing notice. Any other value is kind `usage`, exit 2, before any write. `--marker` outside a git repository (where `isGitRepo` says no) is kind `usage`, exit 2, before any write: there is no undo, and no TTY to warn (coordinator ruling 3). The TTY path keeps its no-undo warning and its explicit yes. With `--marker`, the TTY placement questions are not asked. `--json --marker` writes the marker; the success object gains `"marked": [paths]` (always present, `[]` when none). Reason: spec section 5 says esc-setup passes "the marker flag", and phase 3 Decision 10 deferred it to phase 4. This changes phase 3 ruling B7 ("init --json never writes the placement marker") to "never writes it without `--marker`", and the AGENTS.md init rule; Task 9 writes both.
-9. **The `fs.FS` seam.** `pack` gets one internal reader interface with two adapters. The disk adapter makes exactly today's calls (`os.ReadFile`, `os.Stat`, `filepath.Join`, `filepath.WalkDir`), so disk error text does not change. The FS adapter uses `fs.ReadFile`, `fs.Stat`, and `fs.WalkDir` with slash paths. Both walks share one per-entry check: refuse a symlink with `esc.Containmentf`, skip `.git`, refuse a non-canonical name with `esc.ErrManifest`. Reason: one rule for what makes up a skill directory, the lesson recorded at `pack.DirFiles`.
-10. **The running version reaches the engine** through `engine.EscVersion` (a package `string` var, default `"(devel)"`). `internal/cli` sets it in an `init()` function: `engine.EscVersion = resolveVersion(Version, debug.ReadBuildInfo)`. `resolveVersion` returns `Version` when `-ldflags` stamped it (it differs from `const devVersion = "0.1.0-dev"`, which `Version` is initialized from). Otherwise it returns the build info's `Main.Version` with a leading `v` removed (a `go install ...@v0.3.0` build gives `0.3.0`), and `"(devel)"` when that is empty, `"(devel)"`, or the build info is missing. Reason: `-X` stamps `cli.Version` before package `init()` runs, so no second `-X` flag is needed, and nothing writes the var during a run (no race between parallel tests). `esc version` output does not change; only the engine uses the resolved value.
-11. **Config `ref` becomes `omitempty`.** `config.PackRef.Ref` is tagged `json:"ref,omitempty"`, so init writes `{"source": "builtin:esc"}` exactly as the spec shows. A local pack saved by esc loses its `"ref": ""` line; both forms decode the same.
-12. **No CLI command edits `packs`.** esc-configure edits `config.json` and validates the edit with `esc status --json`. Reason: YAGNI. The strict reader and `Validate` already give a `config` kind for a bad edit.
-13. **Skill lint is black-box.** The lint finds subcommands in the `usage` text and flags by running `Run(dir, [cmd..., "-h"])`, then parsing the flag listing with the same pattern `docs/usage-map/gen/main.go:350` uses. It never reads a hand-kept flag list. Kinds come from `allKinds` (`internal/cli/errjson.go:37`). Finding vocabulary comes from a `go/parser` scan of `internal/engine` source. So a renamed flag, a new kind, or a new finding state fails the lint until a skill handles it.
-14. **Never downgrade (coordinator ruling).** When the lock has a `builtin:esc` pack whose `Hash` differs from the planned hash, plan compares `source.CompareSemver(locked.EscVersion, EscVersion)`:
-    - running newer: sync updates the skills, as a pack update.
-    - equal: sync updates them (ordinary drift, Decision 4).
-    - dev binary on a release lock: a hold, the same as running older (Decision 4). A release binary on a dev lock updates; a dev binary on a dev lock updates.
-    - running older, or a dev binary on a release lock: plan sets `PlanResult.BuiltinHold` and adds one notice. Sync then writes no built-in artifact, removes none, adds none, and carries every built-in lock entry and the built-in lock pack forward unchanged. It exits 0. `--force` changes nothing here: there is no downgrade path at all (YAGNI).
-    The notice (stderr, through `PlanResult.Notices`) is exactly `the esc skills on disk come from esc <locked>; this esc is <running> and does not replace them (esc never downgrades its skills). Install esc <locked> or newer to update them.` for an older binary, and `the esc skills on disk come from esc <locked>; this esc is a dev build (<running>) and does not replace skills from a release. Install esc <locked> or newer to update them.` for a dev binary on a release lock. Removing `builtin:esc` from config is not held: no built-in pack is planned, so retirement runs as usual. Reason: two teammates on different releases can no longer rewrite the skills in turn; only the newer binary moves them, and only forward. This replaces spec section 4's "the same as a pack update" for the downgrade case.
+   - A config source that starts with `builtin:` (any case) and is not exactly `builtin:esc`; `trust` or `ref` on `builtin:esc`; `builtin:esc` listed twice: `esc.ErrConfig`, kind `config`, exit 2. It is a mistake in a file the repo owns; `fetch` would tell a skill to retry.
+   - `esc update` aimed at the built-in source, or with only the built-in source configured: kind `usage`, exit 4, through the `SelectSource` path (phase 3 Decision 5).
+   - `esc pack add-skill builtin:esc`: `esc.ErrUsage`, exit 2, before `resolveSkillRef` runs (no git call).
+   - A `sources.json` entry whose `source` is `builtin:esc`: `esc.ErrManifest` from `LoadSources` (R8). `esc pack outdated` therefore needs no skip.
+   - `source.Fetch` on the built-in source: a plain error (`internal`, exit 4). The engine never calls it.
+   - The older-esc refusal: Decision 4.
+7. **Init.** On a TTY, after detection and before the first write, init asks `Add the esc skills to this repo? [y/N] `. The default is no. EOF, empty, and any answer other than `y` or `yes` mean no. One write of `config.json`; a Ctrl-C at the question leaves nothing behind.
+   - `--with-skills` answers yes. `--yes` takes the recommended answer (no) for every question no flag answered. `--json` never prompts; `--json --with-skills` adds the skills; the success object gains `"skills": true|false`.
+   - Yes adds `{"source": "builtin:esc"}` as the first entry of `packs`. When init writes a non-empty `targets` list that lacks `skills`, init adds `skills` in `targetOrder` order.
+   - `config.json` is checked with `os.Lstat`: a symlink, dangling or not, is a containment refusal (exit 4) (R5).
+   - In `--json` mode init prints no stderr notice (R9).
+8. **The marker flag and eligibility** (R5). `esc init --marker above|end` writes the placeholder into every eligible detected file without a TTY. A detected file is eligible, on the TTY path and the flag path alike, when it is a file target other than `GOVERNANCE.md`, has no block, no placeholder, and no unusable placeholder, is a regular file by `os.Lstat`, is tracked (`git ls-files --error-unmatch -- <path>` succeeds), and has no uncommitted changes. An untracked or ignored file has no git undo. A file that fails a check is skipped with a one-line reason. `--marker` with any other value is kind `usage`, exit 2, before any write. `--marker` when git cannot vouch for the directory (not a repository, `git` missing, or dubious ownership) is kind `usage`, exit 2, before any write, and the detail says which. The TTY path keeps its no-undo warning and its explicit yes. `applyMarker` returns at once on `placeDefault`, with no git call. `--json --marker` writes the marker; the success object gains `"marked": [paths]` (always present). This changes phase 3 ruling B7 to "init --json never writes the marker without `--marker`", and the AGENTS.md init rule to: "Init writes a detected file only on a TTY yes or an explicit `--marker` flag."
+9. **The `fs.FS` seam.** `pack` gets one internal reader interface with two adapters. The disk adapter makes today's calls, so disk error text does not change. The FS adapter uses `fs.ReadFile`, `fs.Stat`, `fs.WalkDir` with slash paths. Both walks share one per-entry check: a symlink is refused with `esc.Containmentf`, `.git` is skipped, a non-canonical name is refused with `esc.ErrManifest`.
+10. **The running version** is `engine.EscVersion` (a `string` var, default `"(devel)"`). `internal/cli` sets it in `init()`: `engine.EscVersion = resolveVersion(Version, debug.ReadBuildInfo)`. `resolveVersion` returns `Version` when `-ldflags` stamped it (it differs from `const devVersion = "0.1.0-dev"`). Otherwise it returns the build info's `Main.Version` without a leading `v` (a `go install ...@v0.3.0` build gives `0.3.0`), and `"(devel)"` when that is empty or `"(devel)"`, or the build info is missing. `esc version` output does not change.
+11. **Config `ref` becomes `omitempty`.** Init writes `{"source": "builtin:esc"}` as the spec shows. A local pack saved by esc loses its `"ref": ""` line; both forms decode the same. `examples/governed-service/.escapement/config.json` is rewritten in canonical form in the same commit (R8).
+12. **No CLI command edits `packs`.** esc-configure edits `config.json` and validates the edit with `esc status --json`.
+13. **Skill lint is black-box** (R7). Commands come from the `usage` text, flags from running `Run(dir, [cmd..., "-h"])` and the flag pattern that `docs/usage-map/gen/main.go` (`flagLine`) uses, kinds from `allKinds`, finding vocabulary from a `go/parser` scan of `internal/engine`. A renamed flag, a new kind, or a new finding state fails the lint until a skill handles it.
+14. **Hand-edit detection on an upgrade uses the previous lock entry** (R2), for every skill pack. Today `classify` hashes the incoming `a.Files`; a file the pack adds is absent, `DirHashOf` errors, `Alteration` stays nil, `handEdited` returns false, and sync overwrites an edited `SKILL.md`. New rule, for a dir artifact with a prior lock entry that has `Files`:
+    - Hash the prior entry's `Files` against its `Hash`. A mismatch is `altered` with an `Alteration`, so sync skips it (exit 0) and keeps the lock entry. A read error keeps today's handling (the files are restored).
+    - Else, a path in `a.Files` that is not in the prior `Files` and exists on disk is a file the team added where the pack now puts one. Status reports the directory `occupied` with detail naming the file. Sync skips it with cause `team-file-at-pack-path`, and `--force` does not override it (force is consent to overwrite escapement's own content, as for `occupied`).
+    - Else today's comparison against `a.Hash`.
+15. **`esc diff` shows everything `--force` changes** (R3). `esc diff` (human, and new `--json`) lists: a unified diff per altered or stale block and file (today); for a skill directory, a unified diff per pack-provided file that differs, and the names of files it adds and removes; each retired block, file, and skill-directory file that sync would remove, and with `--force` would remove when edited; each MCP server name it overwrites or removes. `--json` is `{"schema": 1, "command": "diff", "changes": [Change]}` with `Change = {"path", "kind", "action": "write"|"remove", "files": [{"path", "action": "write"|"add"|"remove", "diff"}], "servers": [{"name", "action": "write"|"remove"}], "diff"}`. Empty arrays and empty `diff` are omitted. Exit 1 when `changes` is not empty, as today. `--json --against` is kind `usage`, exit 2. `diff --json` never publishes. This amends phase 3 B6: `diff` now has `--json`. Skills still run `esc status --json` first.
 
 ## Review Focus
 
-1. **A repo that already has a hand-copied `.claude/skills/esc-setup`** and no lock entry. Expected: the first sync skips it (`unmanaged-dir-at-target`, exit 0) and status reports `occupied`; force does not adopt it; only a byte-identical copy is adopted, with nothing written. Test in Task 3 (`TestBuiltinHandCopiedDir`).
-2. **Two teammates on esc versions with different skills.** Expected: status on either binary is clean apart from one `builtin-version` note, writes nothing, and leaves the lockfile bytes unchanged; sync on the newer binary updates the skills; sync on the older binary (with or without `--force`) writes nothing, prints one notice, exits 0, and leaves the lockfile bytes unchanged; a dev build on a release lock behaves like the older binary, a release on a dev lock behaves like the newer one, and a dev build on a dev lock syncs normally; identical skills across versions never rewrite the lockfile. Tests in Task 4 (`TestBuiltinTwoVersions*`, `TestBuiltinNeverDowngrades`, `TestBuiltinDevBuildHolds`, `TestReleaseReplacesDevLock`).
-3. **A team file added inside a built-in skill directory.** Expected: it survives every sync, including a version change, and reports `local: amended`; it is never hashed into the managed hash. Test in Task 3 (`TestBuiltinTeamFileSurvives`).
-4. **Removing `builtin:esc` from config.** Expected: status reports each built-in directory in both roots as `orphan`; sync removes only the pack-provided files, keeps team files (`orphan-dir-unmanaged`), declines a directory with an edited pack file (`orphan-dir-edited`, nothing removed), and drops the built-in lock pack. Test in Task 3 (`TestBuiltinRetirement`).
-5. **A hostile lockfile entry that claims to be built-in.** Expected: the flag never authorizes a read, a write, or a delete (under a hold it can only keep an entry); containment checks run as before (exit 4); the flag is ignored outside an owned skill directory; a `builtin:esc` lock pack with a `commit` causes no lock-mismatch and no fetch. Test in Task 4 (`TestBuiltinHostileLockClaims`).
+1. **A repo that already has a hand-copied `.claude/skills/esc-setup`** and no lock entry. Expected: the first sync skips it (`unmanaged-dir-at-target`, exit 0), status reports `occupied`, force does not adopt it, and only a byte-identical copy is adopted with nothing written. Test: Task 3 `TestBuiltinHandCopiedDir`.
+2. **Two teammates on esc releases with different skills.** Expected: the newer binary's status reports ordinary drift and its sync updates the skills; the older binary's sync refuses with kind `constraint`, exit 1, and writes nothing; its `status --check` exits 1 with one `builtin-version` finding; `--force` on the older binary installs its skills; identical skills never rewrite the lockfile; a release replaces a dev lock; a dev build on a release lock behaves as older. Tests: Task 4 `TestBuiltinOlderRefuses`, `TestBuiltinNewerUpdates`, `TestBuiltinSameSkillsNoChurn`, `TestReleaseReplacesDevLock`, `TestDevBuildOnReleaseLockRefuses`, `TestDevBuildOnDevLockSyncs`.
+3. **A team file inside a built-in skill directory, and an upgrade.** Expected: a team file survives every sync and reports `local: amended`; an upgrade that adds a file while `SKILL.md` was hand-edited skips the directory and keeps the lock entry; an upgrade that adds a path where the team already put a file skips and reports, and force does not override. Tests: Task 3 `TestBuiltinTeamFileSurvives`; Task 4 `TestUpgradeAddsFileKeepsHandEdit`, `TestUpgradeCollidesWithTeamFile`.
+4. **Removing `builtin:esc` from config.** Expected: status reports each built-in directory in both roots as `orphan`; sync removes only pack-provided files, keeps team files (`orphan-dir-unmanaged`), declines a directory with an edited pack file (`orphan-dir-edited`), and drops the built-in lock pack. Test: Task 3 `TestBuiltinRetirement`.
+5. **A hostile lockfile about the built-in pack.** Expected: `esc_version: "99.0.0"` with a different hash makes sync refuse (exit 1, nothing written) and `status --check` exit 1, and `--force` restores the running skills; with the running hash it changes nothing and tampered skills on disk still report `altered`; a `commit` on the built-in lock pack causes no lock-mismatch and no fetch. Test: Task 4 `TestBuiltinHostileLock`.
+
+---
+
+### Task 0: Fixes to phases 1 to 3 found by the plan panel (R9)
+
+Each step is one fix with its own test. One commit per fix.
+
+**Files:**
+- Modify: `internal/source/source.go` (`ParseSource`, `Fetch`), `internal/pack/sources.go` (`LoadSources`)
+- Modify: `internal/engine/apply.go` (`checkPaths`, `copyDir`, `mergeDir`), `internal/engine/engine.go` (the KindDir constraint walk)
+- Modify: `internal/pack/frontmatter.go` (open-quote check), `internal/pack/frontmatter_test.go` (`ruleMetaCases`)
+- Modify: `internal/releasecheck/pins_test.go` (`yamlLines`)
+- Modify: `internal/pack/pack.go` (`validate`: version token)
+- Modify: `internal/render/mcp.go` (`OwnedMCPHash`)
+- Modify: `internal/cli/cli.go` (`cmdInit` scaffold notice in `--json` mode)
+- Modify: `action.yml`
+- Test: `internal/source/subdir_test.go`, `internal/pack/sources_test.go`, `internal/cli/containment_parity_test.go`, `internal/engine/constraint_walk_test.go`, `internal/pack/frontmatter_test.go`, `internal/releasecheck/pins_test.go`, `internal/pack/pack_test.go`, `internal/render/mcp_test.go`, `internal/cli/jsonok_test.go`
+
+**Interfaces:**
+- Produces: `func validSubdir(s string) error` in `internal/source` (lexical rule, also used by `LoadSources` through an exported `source.ValidSubdir`; if that would make `pack` import `source` and close a cycle, duplicate the rule in `pack` with a shared test table instead, and say so in the commit).
+
+- [ ] **Step 1: Subdir escape (neon 1, critical).** Tests in `internal/source/subdir_test.go`:
+
+```go
+func TestParseSourceRefusesBadSubdir(t *testing.T) {
+	for _, s := range []string{"github.com/a/b//../x", "github.com/a/b//x/../../y", "github.com/a/b///abs", `github.com/a/b//a\b`,
+		"github.com/a/b//.git/hooks", "github.com/a/b//x/./y", "github.com/a/b//x/"} {
+		// ParseSource(s) err != nil
+	}
+	// "github.com/a/b//org/sub" -> Subdir "org/sub", err nil
+}
+func TestFetchRefusesSymlinkedSubdir(t *testing.T) {
+	// git repo whose "org" is a symlink to "../elsewhere": Fetch with //org -> errors.Is(err, esc.ErrContainment)
+}
+func TestLoadSourcesRefusesBadSubdir(t *testing.T) { // in internal/pack/sources_test.go
+	// sources.json skill entry with "subdir": "../x" -> err != nil, errors.Is(err, esc.ErrManifest)
+}
+```
+
+Implement: the subdir rule is canonical (`path.Clean(s) == s`), relative, no `..` element, no backslash, no `.git` element, not empty after `//`. `Fetch` refuses a symlink on any element of the subdir under the checkout with `esc.Containmentf("refusing to read pack subdirectory %s: %s is a symlink", ...)`. Commit `fix(source): refuse a pack subdirectory that leaves the signed checkout`.
+
+- [ ] **Step 2: Planned skill files behind a symlink (neon 2).** Test: add a case to `TestStatusRefusesWhatSyncRefuses` (`internal/cli/containment_parity_test.go`): a synced skill pack gains a new file `extra.md`; the repo has `.claude/skills/<dir>/extra.md` as a symlink to a file outside the repo. Both `esc status --json` and `esc sync --json` exit 4, kind `containment`, and sync writes nothing (snapshot the tree). Implement: `checkPaths` runs `refuseSymlinks(root, path.Join(a.Path, f))` for every `f` in `a.Files` of every planned `KindDir`. Commit `fix(engine): check every planned skill file path before status or sync reads it`.
+
+- [ ] **Step 3: Open quoted scalar in frontmatter (neon 4).** Add to `ruleMetaCases` (must fail): `"---\nnote: \"a\ntargets: [claude]\n---\nb\n"` and the same with `'`. Add (must succeed): `"---\nnote: it's fine\ntargets: [claude]\n---\nb\n"` (a quote inside a plain scalar opens nothing). Implement in `readMeta`: a value whose first non-space character is `"` or `'` and that does not close on the same line is an error (`unterminated quoted value`). Only a quote at the start of a value opens a quoted scalar. Commit `fix(pack): refuse frontmatter with a quoted value left open at the end of a line`.
+
+- [ ] **Step 4: Pins test indent (neon 3).** Add a mutation case to `pins_test.go` whose lines carry inline ` # comments`. Implement: in `yamlLines`, compute the indent from `raw` before the comment strip. Commit `test(releasecheck): count indent before stripping an inline comment`.
+
+- [ ] **Step 5: Manifest version token (neon 6).** Test: `pack.json` with `"version": "1.0 <!-- x -->"` and `"version": "1.0\n"` -> `ErrManifest`; `"1.0.0"`, `"1.0.0-rc.1+b5"`, `"builtin"` pass. Implement in `validate`: `^[0-9A-Za-z.+-]+$`. Commit `fix(pack): constrain the manifest version to one token`.
+
+- [ ] **Step 6: One file list for constraint checks and copies (neon 7).** Test `TestConstraintWalkSkipsGit` (`internal/engine/constraint_walk_test.go`): a local skill pack whose skill dir holds `.git/config` with a forbidden pattern plans with no violation, and sync writes no `.git` under the target. Implement: the KindDir constraint walk iterates `a.Files`; `mergeDir` and `copyDir` take the file list and copy exactly `a.Files`. Commit `fix(engine): constraint checks and skill copies use the planned file list`.
+
+- [ ] **Step 7: Nits (neon).** One commit `fix: small consistency fixes from the plan panel`:
+  - `LoadSources`: the skill-name refusal uses `esc.Containmentf` (keep the text). Update `plain-errors.tsv`.
+  - `OwnedMCPHash`: treat a whitespace-only file as empty with `bytes.TrimSpace`, as `MergeMCP` does. Test: `OwnedMCPHash([]byte(" \n"), nil)` equals `OwnedMCPHash(nil, nil)`.
+  - `cmdInit`: the scaffold symlink notice goes to stderr only in human mode. Test in `jsonok_test.go`: `esc init --json` with `.escapement/allowed_signers` as a symlink prints nothing on stderr.
+  - `action.yml`: when the `version` input is `latest`, print the same `::warning::` as for a non-tag action ref.
+
+- [ ] **Step 8: Verify** `go test ./...`, `go vet ./...`, `gofmt -l .`.
 
 ---
 
 ### Task 1: An `fs.FS` read path in `internal/pack`
 
 **Files:**
-- Modify: `internal/pack/pack.go` (`Load`, `validate`, new `LoadFS`, `Pack` struct)
-- Modify: `internal/pack/fragment.go` (`loadFragment` reads through the reader)
-- Modify: `internal/pack/hash.go` (shared entry check, new FS functions)
-- Create: `internal/pack/reader.go` (reader interface and the two adapters)
+- Modify: `internal/pack/pack.go` (`Load`, `validate`, new `LoadFS`, `Pack` struct), `internal/pack/fragment.go` (`loadFragment`), `internal/pack/hash.go`
+- Create: `internal/pack/reader.go`
 - Test: `internal/pack/fs_test.go`
-- Modify: `internal/cli/testdata/plain-errors.tsv`, `internal/cli/testdata/sentinel-wrappers.tsv` (regenerated keys)
+- Modify: the two TSVs (regenerated keys)
 
 **Interfaces:**
-- Consumes: nothing new.
 - Produces:
-  - `type Pack struct { ...; FS fs.FS; Builtin bool }`: `FS` is nil for a disk pack. `Builtin` is set by the engine (Task 3), never by `pack`.
-  - `func LoadFS(fsys fs.FS, label string) (*Pack, error)`: loads the pack at the root of `fsys`. `label` is `Pack.Dir` and the location in error text. It does not run `esc.CheckOldFile` (an embedded pack has no old file; Task 3 tests that).
-  - `func DirFilesFS(fsys fs.FS, dir string) ([]string, error)`, `func DirHashOfFS(fsys fs.FS, dir string, rel []string) (string, error)`, `func DirHashFS(fsys fs.FS, dir string) (string, error)`: `dir` is a slash path valid for `fs.ValidPath` (`"."` for the root).
-  - `Load`, `DirFiles`, `DirHash`, `DirHashOf` keep their signatures and their error text.
+  - `type Pack struct { ...; FS fs.FS; Builtin bool }`: `FS` is nil for a disk pack. The engine sets `Builtin` (Task 3).
+  - `func LoadFS(fsys fs.FS, label string) (*Pack, error)`: `label` is `Pack.Dir` and the location in error text. It does not run `esc.CheckOldFile`.
+  - `func DirFilesFS(fsys fs.FS, dir string) ([]string, error)`, `func DirHashOfFS(fsys fs.FS, dir string, rel []string) (string, error)`, `func DirHashFS(fsys fs.FS, dir string) (string, error)`; `dir` passes `fs.ValidPath` (`"."` for the root).
+  - `Load`, `DirFiles`, `DirHash`, `DirHashOf` keep their signatures and error text.
 
 - [ ] **Step 1: Write the failing tests** in `internal/pack/fs_test.go`:
 
 ```go
 func TestLoadFSMatchesLoad(t *testing.T) {
-	// For each example pack dir (examples/packs/acme-org, examples/packs/model-seats,
-	// and the vendored-skills fixture the existing pack tests use):
-	disk, err := Load(dir)
-	// require err == nil
-	viaFS, err := LoadFS(os.DirFS(dir), dir)
-	// require err == nil
-	// reflect.DeepEqual(disk.Manifest, viaFS.Manifest) and DeepEqual(disk.Fragments, viaFS.Fragments)
-	// viaFS.FS != nil; disk.FS == nil
+	// for examples/packs/acme-org, examples/packs/model-seats, and the vendored-skills fixture:
+	// Load(dir) and LoadFS(os.DirFS(dir), dir) both succeed; Manifest and Fragments DeepEqual; viaFS.FS != nil; disk.FS == nil
 }
-
 func TestDirHashFSMatchesDirHash(t *testing.T) {
-	// same dirs: DirHash(dir) == DirHashFS(os.DirFS(dir), ".")
-	// and DirFiles(dir) DeepEqual DirFilesFS(os.DirFS(dir), ".")
+	// same dirs: DirHash(dir) == DirHashFS(os.DirFS(dir), "."); DirFiles(dir) DeepEqual DirFilesFS(os.DirFS(dir), ".")
 }
-
 func TestDirFilesFSRefusesSymlink(t *testing.T) {
 	fsys := fstest.MapFS{"s/SKILL.md": {Data: []byte("x")}, "s/link": {Mode: fs.ModeSymlink, Data: []byte("/etc/passwd")}}
-	_, err := DirFilesFS(fsys, "s")
-	// errors.Is(err, esc.ErrContainment)
+	// DirFilesFS(fsys, "s"): errors.Is(err, esc.ErrContainment)
 }
-
-func TestDirFilesFSRefusesNonCanonicalName(t *testing.T) {
-	fsys := fstest.MapFS{`s/a\b.md`: {Data: []byte("x")}}
-	_, err := DirFilesFS(fsys, "s")
-	// errors.Is(err, esc.ErrManifest)
-}
-
-func TestDirFilesFSSkipsGit(t *testing.T) {
-	fsys := fstest.MapFS{"s/SKILL.md": {Data: []byte("x")}, "s/.git/HEAD": {Data: []byte("y")}}
-	// files == []string{"SKILL.md"}
-}
-
+func TestDirFilesFSRefusesNonCanonicalName(t *testing.T) { /* `s/a\b.md` -> errors.Is(err, esc.ErrManifest) */ }
+func TestDirFilesFSSkipsGit(t *testing.T)               { /* s/SKILL.md + s/.git/HEAD -> ["SKILL.md"] */ }
 func TestLoadFSReadsFragments(t *testing.T) {
-	// MapFS with pack.json (schema 2, name "p", version "1.0.0", rules ["rules/a.md"])
-	// and rules/a.md "---\ntargets: [claude]\n---\nBody\n": Fragments[0].Targets == ["claude"], Body == "Body\n"
+	// pack.json (schema 2, name "p", version "1.0.0", rules ["rules/a.md"]) + "---\ntargets: [claude]\n---\nBody\n":
+	// Fragments[0].Targets == ["claude"], Body == "Body\n"
 }
-
-func TestLoadFSMissingRuleIsManifest(t *testing.T) {
-	// pack.json names rules/missing.md: errors.Is(err, esc.ErrManifest)
-}
+func TestLoadFSMissingRuleIsManifest(t *testing.T) { /* rules/missing.md -> errors.Is(err, esc.ErrManifest) */ }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [ ] **Step 2: Run** `go test ./internal/pack -run 'TestLoadFS|TestDirHashFS|TestDirFilesFS' -v`. Expected: FAIL to compile.
 
-Run: `go test ./internal/pack -run 'TestLoadFS|TestDirHashFS|TestDirFilesFS' -v`
-Expected: FAIL to compile (`LoadFS`, `DirFilesFS`, `DirHashFS` undefined).
+- [ ] **Step 3: Implement `internal/pack/reader.go`.** `type packReader interface { readFile(rel string) ([]byte, error); stat(rel string) (fs.FileInfo, error) }` with `diskReader{dir}` (`os.ReadFile(filepath.Join(r.dir, rel))`, `os.Stat(...)`: today's calls) and `fsReader{fsys}` (`fs.ReadFile(r.fsys, path.Clean(rel))`, `fs.Stat`). `Load(dir)` runs `CheckOldFile`, then `load(diskReader{dir}, dir)`. `LoadFS` runs `load(fsReader{fsys}, label)` and sets `p.FS`. `validate` and `loadFragment` take the reader.
 
-- [ ] **Step 3: Implement `internal/pack/reader.go`**
+- [ ] **Step 4: Implement the FS hash functions.** Extract the per-entry body of `DirFiles` into `walkEntry` (symlink refusal, `.git` skip, `canonicalFileName` refusal; same texts). `DirFilesFS` uses `fs.WalkDir`. `DirHashOf` and `DirHashOfFS` share one hashing loop through a `func(rel string) ([]byte, error)` argument.
 
-`type packReader interface { readFile(rel string) ([]byte, error); stat(rel string) (fs.FileInfo, error) }` with `diskReader{dir string}` (`os.ReadFile(filepath.Join(r.dir, rel))`, `os.Stat(filepath.Join(r.dir, rel))`: today's exact calls) and `fsReader{fsys fs.FS}` (`fs.ReadFile(r.fsys, path.Clean(rel))`, `fs.Stat`). `Load(dir)` runs `CheckOldFile`, then `load(diskReader{dir}, dir)`. `LoadFS(fsys, label)` runs `load(fsReader{fsys}, label)` and sets `p.FS = fsys`. `validate` and `loadFragment` take the reader instead of the dir for every file read and stat. Keep the `os.Stat` error text in `validate` byte-identical on the disk path.
+- [ ] **Step 5: Run** `go test ./...`. Expected: PASS. Regenerate the TSVs if keys moved.
 
-- [ ] **Step 4: Implement the FS hash functions in `internal/pack/hash.go`**
-
-Extract the per-entry body of `DirFiles` into `func walkEntry(name, rel string, d fs.DirEntry, dir string) (skip bool, err error)`: symlink refusal with `esc.Containmentf` (same text), `.git` skip, `canonicalFileName` refusal with `esc.ErrManifest` (same text). `DirFiles` keeps `filepath.WalkDir`; `DirFilesFS` uses `fs.WalkDir(fsys, dir, ...)` with `rel` from `strings.TrimPrefix` on the slash path (for `dir == "."` the path is already relative). `DirHashOfFS` reads with `fs.ReadFile(fsys, path.Join(dir, r))` and hashes exactly as `DirHashOf` does (share the hashing loop through a `func(rel string) ([]byte, error)` reader argument).
-
-- [ ] **Step 5: Run the tests to verify they pass**
-
-Run: `go test ./internal/pack/... -v -run 'TestLoadFS|TestDirHashFS|TestDirFilesFS'` then `go test ./...`
-Expected: PASS. If the inventory tests fail on moved keys, regenerate both TSVs (Global Constraints) and write real reasons.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add internal/pack internal/cli/testdata docs/usage-map/data.generated.js
-git commit -m "feat(pack): read a pack and hash a skill directory through fs.FS"
-```
+- [ ] **Step 6: Commit** `feat(pack): read a pack and hash a skill directory through fs.FS`.
 
 ---
 
@@ -173,162 +184,108 @@ git commit -m "feat(pack): read a pack and hash a skill directory through fs.FS"
 
 **Files:**
 - Modify: `internal/config/config.go` (`BuiltinSource`, `PackRef.Ref` tag, `Validate`, call in `Load`)
-- Modify: `internal/source/source.go` (`Parsed.Builtin`, `ParseSource`, `Fetch`)
-- Modify: `internal/source/source_fuzz_test.go` (one property)
-- Modify: `internal/engine/diff.go:230` (`SelectSource`)
-- Modify: `internal/engine/engine.go` (`planFromConfig` calls `cfg.Validate()` first)
-- Modify: `internal/updatecheck/updatecheck.go:66` (`check` skips built-in)
-- Modify: `internal/cli/packoutdated.go` (skip built-in), `internal/cli/packcmd.go:89` (`fetchSkillSource` refuses built-in)
-- Test: `internal/config/builtin_test.go`, `internal/source/builtin_test.go`, `internal/engine/selectsource_test.go`, `internal/updatecheck/builtin_test.go`, `internal/cli/builtin_source_test.go`
+- Modify: `internal/source/source.go` (`Parsed.Builtin`, `ParseSource`, `Fetch`), `internal/source/semver.go` (`IsRelease`, `CompareRelease`), `internal/source/source_fuzz_test.go`
+- Modify: `internal/engine/diff.go` (`SelectSource`), `internal/engine/engine.go` (`planFromConfig` calls `cfg.Validate()` first)
+- Modify: `internal/updatecheck/updatecheck.go` (`check`), `internal/pack/sources.go` (`LoadSources`), `internal/cli/packadd.go` (`cmdPackAddSkill`)
+- Modify: `examples/governed-service/.escapement/config.json` (canonical form, Decision 11)
+- Test: `internal/config/builtin_test.go`, `internal/source/builtin_test.go`, `internal/source/semver_test.go`, `internal/engine/selectsource_test.go`, `internal/updatecheck/builtin_test.go`, `internal/pack/sources_test.go`, `internal/cli/builtin_source_test.go`
 
 **Interfaces:**
-- Consumes: nothing from Task 1.
 - Produces:
-  - `const config.BuiltinSource = "builtin:esc"`
-  - `func (c *Config) Validate() error`: returns `esc.ErrConfig` errors (Decision 6). `Load` calls it after the schema check. `planFromConfig` calls it first, so `PlanConfig` (used by `esc update`) is covered.
+  - `const config.BuiltinSource = "builtin:esc"`; `func (c *Config) Validate() error` (Decision 6), called by `Load` after the schema check and first in `planFromConfig`.
   - `source.Parsed.Builtin bool`; `ParseSource("builtin:esc")` returns `&Parsed{Builtin: true, URL: "builtin:esc"}`.
+  - `func source.IsRelease(v string) bool`; `func source.CompareRelease(a, b string) int` (Decision 3; panics if either is not a release, since callers check `IsRelease` first).
   - `engine.SelectSource` never returns the index of a built-in source.
-  - `func source.CompareSemver(a, b string) (c int, ok bool)`: wraps the existing unexported `parseSemver` and `compareSemver` in `internal/source/semver.go`. `ok` is false when either side does not parse. Task 4 uses it.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```go
 // internal/config/builtin_test.go
 func TestValidateBuiltin(t *testing.T) {
-	cases := []struct{ name string; packs []PackRef; ok bool; want string }{
-		{"plain", []PackRef{{Source: "builtin:esc"}}, true, ""},
-		{"with git pack", []PackRef{{Source: "builtin:esc"}, {Source: "github.com/a/b", Ref: "v1.0.0"}}, true, ""},
-		{"ref", []PackRef{{Source: "builtin:esc", Ref: "v1"}}, false, `builtin:esc takes no "ref"`},
-		{"trust", []PackRef{{Source: "builtin:esc", Trust: "unsigned"}}, false, `builtin:esc takes no "trust"`},
-		{"twice", []PackRef{{Source: "builtin:esc"}, {Source: "builtin:esc"}}, false, "listed more than once"},
-		{"other", []PackRef{{Source: "builtin:other"}}, false, `unknown built-in source "builtin:other"`},
-		{"case", []PackRef{{Source: "Builtin:esc"}}, false, `unknown built-in source "Builtin:esc"`},
-		{"empty name", []PackRef{{Source: "builtin:"}}, false, "unknown built-in source"},
-	}
-	// ok: err == nil; else errors.Is(err, esc.ErrConfig) && strings.Contains(err.Error(), c.want)
+	// ok: [{builtin:esc}], [{builtin:esc}, {github.com/a/b v1.0.0}]
+	// ErrConfig with text: ref set -> `builtin:esc takes no "ref"`; trust set -> `builtin:esc takes no "trust"`;
+	// twice -> "listed more than once"; "builtin:other", "Builtin:esc", "builtin:" -> `unknown built-in source`
 }
+func TestEncodeBuiltinHasNoRef(t *testing.T) { /* {builtin:esc} encodes with no "ref" key; a git pack keeps "ref": "v1.0.0" */ }
 
-func TestEncodeBuiltinHasNoRef(t *testing.T) {
-	c := &Config{Schema: Schema, Packs: []PackRef{{Source: BuiltinSource}}}
-	out, _ := c.Encode()
-	// bytes.Contains(out, []byte(`"ref"`)) == false
-	// a git pack with Ref "v1.0.0" still encodes "ref": "v1.0.0"
+// internal/source/semver_test.go
+func TestIsRelease(t *testing.T) {
+	// true: "1.2.3", "v1.2.3", "0.0.0"
+	// false: "(devel)", "", "1.2", "1.2.3-rc.1", "1.2.3+dirty", "0.1.1-0.20261127120000-abcdef123456", "01.2.3", "v"
 }
-
-// internal/source/semver_test.go (add)
-func TestCompareSemver(t *testing.T) {
-	// ("1.0.0","1.1.0") -> -1, true; ("v1.1.0","1.0.0") -> 1, true; ("1.0.0","v1.0.0") -> 0, true
-	// ("1.0.0-rc.1","1.0.0") -> -1, true; ("0.1.1-0.20261127120000-abcdef123456+dirty","0.1.1-0.20261127120000-abcdef123456") -> 0, true
-	// ("(devel)","1.0.0"), ("1.0.0",""), ("dev","dev") -> ok == false
-}
+func TestCompareRelease(t *testing.T) { /* ("1.0.0","1.1.0") < 0; ("v1.1.0","1.0.0") > 0; ("1.0.0","v1.0.0") == 0; ("1.10.0","1.9.9") > 0 */ }
 
 // internal/source/builtin_test.go
-func TestParseSourceBuiltin(t *testing.T) {
-	// "builtin:esc" -> Builtin true, Local false, URL "builtin:esc"
-	// "builtin:x", "builtin:", "builtin:esc/x", "BUILTIN:esc" -> err != nil
-}
-func TestFetchRefusesBuiltin(t *testing.T) {
-	// Fetch(ctx, config.PackRef{Source: "builtin:esc"}, t.TempDir(), t.TempDir()) -> err != nil,
-	// and errors.Is(err, esc.ErrFetch) == false (plain error, Decision 6)
-}
+func TestParseSourceBuiltin(t *testing.T) { /* exact -> Builtin; "builtin:x", "builtin:", "builtin:esc/x", "BUILTIN:esc" -> err */ }
+func TestFetchRefusesBuiltin(t *testing.T) { /* err != nil, not ErrFetch */ }
 
 // internal/engine/selectsource_test.go
 func TestSelectSourceIgnoresBuiltin(t *testing.T) {
-	two := &config.Config{Packs: []config.PackRef{{Source: "builtin:esc"}, {Source: "github.com/acme/esc-policy", Ref: "v1.0.0"}}}
-	// SelectSource(two, "") == 1, nil
-	// SelectSource(two, "esc") == 1, nil (the substring matches both; the built-in one is not a candidate)
-	// SelectSource(two, "builtin:esc") -> err containing "follows the esc binary"
-	only := &config.Config{Packs: []config.PackRef{{Source: "builtin:esc"}}}
-	// SelectSource(only, "") -> err containing "no pack with a pin"
+	// [builtin, github.com/acme/esc-policy]: "" -> 1; "esc" -> 1; "builtin:esc" -> err "follows the esc binary"
+	// [builtin] only: "" -> err "no pack with a pin"
 }
 
 // internal/updatecheck/builtin_test.go
-func TestCheckSkipsBuiltin(t *testing.T) {
-	cfg := &config.Config{Packs: []config.PackRef{{Source: "builtin:esc"}}}
-	st, err := check(context.Background(), cfg, nil)
-	// err == nil, len(st) == 0 (no git call: the source is not a URL)
-}
+func TestCheckSkipsBuiltin(t *testing.T) { /* cfg [builtin:esc]: no statuses, no error */ }
+
+// internal/pack/sources_test.go
+func TestLoadSourcesRefusesBuiltin(t *testing.T) { /* entry "source": "builtin:esc" -> errors.Is(err, esc.ErrManifest) */ }
 
 // internal/cli/builtin_source_test.go
-func TestStatusJSONBuiltinTrustIsConfigKind(t *testing.T) {
-	// repo with config {"schema":2,"packs":[{"source":"builtin:esc","trust":"unsigned"}]}
-	// esc status --json -> exit 2, one object, kind "config"
-}
-func TestStatusJSONUnknownBuiltinIsConfigKind(t *testing.T) { /* "builtin:foo" -> exit 2, kind "config" */ }
-func TestUpdateBuiltinIsUsageExit4(t *testing.T) {
-	// config [builtin:esc]; esc update --json --source builtin:esc --ref v1 -> exit 4, kind "usage"
-}
-func TestPackAddSkillRefusesBuiltin(t *testing.T) { /* in a pack repo: esc pack add-skill builtin:esc -> exit 2 */ }
-func TestPackOutdatedSkipsBuiltin(t *testing.T) {
-	// pack repo whose sources.json has one entry with source "builtin:esc":
-	// esc pack outdated -> exit 0, stdout has no row naming that entry, no git call
+func TestStatusJSONBuiltinTrustIsConfigKind(t *testing.T)   { /* trust on builtin -> exit 2, kind config */ }
+func TestStatusJSONUnknownBuiltinIsConfigKind(t *testing.T) { /* "builtin:foo" -> exit 2, kind config */ }
+func TestUpdateBuiltinIsUsageExit4(t *testing.T)            { /* esc update --json --source builtin:esc --ref v1 -> exit 4, kind usage */ }
+func TestPackAddSkillRefusesBuiltin(t *testing.T) {
+	// t.Setenv("PATH", t.TempDir()) so any git call fails loudly; esc pack add-skill builtin:esc -> exit 2,
+	// stderr has the built-in refusal text and no "git" error
 }
 ```
 
-If `pack.LoadSources` refuses a `builtin:esc` source today, `TestPackOutdatedSkipsBuiltin` asserts that refusal instead (record which in the commit message). Either way `outdated` must not call `git`.
-
-- [ ] **Step 2: Run the tests to verify they fail**
-
-Run: `go test ./internal/config ./internal/source ./internal/engine ./internal/updatecheck ./internal/cli -run 'Builtin' -v`
-Expected: FAIL (undefined `BuiltinSource`, `Validate`, `Parsed.Builtin`; wrong kinds).
+- [ ] **Step 2: Run** `go test ./internal/config ./internal/source ./internal/engine ./internal/updatecheck ./internal/pack ./internal/cli -run 'Builtin|Release' -v`. Expected: FAIL.
 
 - [ ] **Step 3: Implement**
+  - `config.Validate`: each error `fmt.Errorf("%w: config.json: <text>", esc.ErrConfig)`. Texts: `unknown built-in source %q (the only built-in source is builtin:esc)`; `builtin:esc takes no "ref"; it follows the esc binary version`; `builtin:esc takes no "trust"; its content comes from the esc binary, not from a signed tag`; `builtin:esc is listed more than once`. Prefix test: `strings.HasPrefix(strings.ToLower(src), "builtin:") && src != BuiltinSource`.
+  - `ParseSource`: the exact match first, then the case-insensitive prefix as a plain error with the first text.
+  - `Fetch`: `if parsed.Builtin { return nil, fmt.Errorf("%s is built into esc; it is never fetched", ref.Source) }`.
+  - `SelectSource`: built-in sources are never candidates. Errors: `the built-in pack follows the esc binary version; it has no pin to move` (the filter matches only built-in sources); `no pack with a pin to move; the built-in pack follows the esc binary version` (no candidate). Other errors keep their text.
+  - `updatecheck.check`: `if parsed.Local || parsed.Builtin { continue }`.
+  - `LoadSources`: an entry whose `Source` equals `config.BuiltinSource` (or starts with `builtin:` in any case) is `fmt.Errorf("%w: %s: skill %q: builtin:esc is not a git source", esc.ErrManifest, SourcesFile, sk.Name)`. If `pack` cannot import `config` without a cycle, compare against the literal and name it in a comment.
+  - `cmdPackAddSkill`: right after the argument count check and before `resolveSkillRef`, refuse a URL that is `builtin:esc` or starts with `builtin:` with `fmt.Errorf("%w: %s is built into esc; vendor a skill from a git source", esc.ErrUsage, url)`.
+  - Fuzz property: `ParseSource(s)` with `Builtin == true` implies `s == "builtin:esc"`.
+  - Rewrite `examples/governed-service/.escapement/config.json` with `config.Encode` (drops `"ref": ""`). In README "Quick start", change "an empty `ref`" to "no `ref`".
 
-- `config.Validate`: one pass over `c.Packs`. Each error is `fmt.Errorf("%w: config.json: <text>", esc.ErrConfig, ...)`. The base name, not the absolute path, so `Validate` needs no root. Texts:
-  - `unknown built-in source %q (the only built-in source is builtin:esc)`
-  - `builtin:esc takes no "ref"; it follows the esc binary version`
-  - `builtin:esc takes no "trust"; its content comes from the esc binary, not from a signed tag`
-  - `builtin:esc is listed more than once`
-  The prefix check is `strings.HasPrefix(strings.ToLower(src), "builtin:") && src != BuiltinSource`.
-- `ParseSource`: the exact match first, then the case-insensitive `builtin:` prefix as a plain error with the first text above.
-- `Fetch`: `if parsed.Builtin { return nil, fmt.Errorf("%s is built into esc; it is never fetched", ref.Source) }` before the local branch.
-- `SelectSource`: build the candidate list without built-in sources. Errors (both usage through the existing `asUsage` in `planNewPin`): `the built-in pack follows the esc binary version; it has no pin to move` when the filter matches only built-in sources; `no pack with a pin to move; the built-in pack follows the esc binary version` when no candidate is left. The other two errors keep their text.
-- `updatecheck.check`: `if parsed.Local || parsed.Builtin { continue }`.
-- `cmdPackOutdated`: `if e.Source == config.BuiltinSource { continue }` before the ls-remote.
-- `fetchSkillSource`: `if parsed.Builtin { return nil, fmt.Errorf("%w: %s is built into esc; vendor a skill from a git source", esc.ErrUsage, url) }`.
-- Fuzz property in `source_fuzz_test.go`: when `ParseSource(s)` returns `Builtin == true`, `s == "builtin:esc"`.
+- [ ] **Step 4: Run** `go test ./...`. Expected: PASS. Update the TSVs.
 
-- [ ] **Step 4: Run the tests to verify they pass**
-
-Run: `go test ./... `
-Expected: PASS. Update the two TSVs for the new constructors.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add internal docs/usage-map/data.generated.js
-git commit -m "feat(config): accept builtin:esc as a pack source and refuse every other builtin value"
-```
+- [ ] **Step 5: Commit** `feat(config): accept builtin:esc as a pack source and refuse every other builtin value`.
 
 ---
 
 ### Task 3: Embed the skills and sync the built-in pack
 
 **Files:**
-- Create: `skills/embed.go`, `skills/embed_test.go`, `skills/pack.json`
-- Create: `skills/esc-setup/SKILL.md`, `skills/esc-configure/SKILL.md`, `skills/esc-maintain/SKILL.md` (frontmatter and a one-line draft body; Tasks 7 and 8 write the content)
-- Modify: `internal/engine/engine.go` (`EscVersion`, `builtinFS`, `planBuiltin`, `Artifact.SrcFS`, `Artifact.Builtin`, `planSkillDirs`, the KindDir constraint walk, policy-pack filter)
-- Modify: `internal/engine/apply.go` (`mergeDir` signature, `copyDirFS`, `LockArtifact.Builtin` on every constructed entry)
-- Modify: `internal/engine/report.go` (`ReportPack.Builtin`, `packSigned`)
-- Modify: `internal/engine/status.go:147` (the "not in lockfile" detail for the built-in pack)
-- Modify: `internal/lockfile/lockfile.go` (`EscVersion`, `Builtin`)
-- Modify: `internal/cli/cli.go` (`init()` sets `engine.EscVersion`)
-- Modify: `internal/publisher/redact_test.go` (fixture gains `Builtin: true` on a pack)
+- Create: `skills/embed.go`, `skills/embed_test.go`, `skills/pack.json`, `skills/esc-setup/SKILL.md`, `skills/esc-configure/SKILL.md`, `skills/esc-maintain/SKILL.md` (frontmatter and a one-line draft body; Tasks 8 and 9 write the content)
+- Modify: `internal/engine/engine.go` (`EscVersion`, `builtinFS`, `planBuiltin`, `Artifact.SrcFS`, `Artifact.Builtin`, `planSkillDirs`, the constraint walk, `policyPacks`, the empty-policy rule)
+- Modify: `internal/engine/diff.go` (`PolicyDiff` uses `policyPacks`)
+- Modify: `internal/engine/apply.go` (`mergeDir` source, `copyDirFS`)
+- Modify: `internal/engine/report.go` (`ReportPack.Builtin`, `packSigned`), `internal/engine/status.go` (the "not in lockfile" detail)
+- Modify: `internal/lockfile/lockfile.go` (`EscVersion`)
+- Modify: `internal/cli/cli.go` (`devVersion`, `resolveVersion`, `init()`)
+- Modify: `internal/publisher/redact_test.go` (fixture gains `Builtin: true`)
 - Test: `internal/engine/builtin_test.go`, `internal/cli/builtin_sync_test.go`, `internal/cli/version_test.go`
 
 **Interfaces:**
 - Consumes: Task 1 `LoadFS`, `DirFilesFS`, `DirHashOfFS`, `DirHashFS`, `Pack.FS`, `Pack.Builtin`. Task 2 `config.BuiltinSource`, `Config.Validate`.
 - Produces:
   - `package skills; var FS embed.FS` with `//go:embed pack.json esc-setup esc-configure esc-maintain`.
-  - `var engine.EscVersion = "(devel)"`; `var builtinFS fs.FS = skills.FS` (unexported test seam).
-  - `func resolveVersion(stamped string, readBuildInfo func() (*debug.BuildInfo, bool)) string` in `internal/cli/cli.go` (Decision 10), and `const devVersion = "0.1.0-dev"` with `Version = devVersion`.
-  - `func withBuiltin(t *testing.T, fsys fs.FS, version string)` test helper in `internal/engine/builtin_test.go`: sets `builtinFS` and `EscVersion`, restores both with `t.Cleanup`. Task 4 uses it. Tests that use it do not call `t.Parallel`.
-  - `Artifact.SrcFS fs.FS` (nil = disk), `Artifact.Builtin bool`.
-  - `lockfile.LockPack.EscVersion string \`json:"esc_version,omitempty"\``, `lockfile.LockArtifact.Builtin bool \`json:"builtin,omitempty"\``.
+  - `var engine.EscVersion = "(devel)"`; `var builtinFS fs.FS = skills.FS` (test seam).
+  - `func planBuiltin(lock *lockfile.Lock) (*pack.Pack, lockfile.LockPack, error)`: the one signature for every task.
+  - `func withBuiltin(t *testing.T, fsys fs.FS, version string)` and `func builtinMapFS(skillBody string, extra ...string) fstest.MapFS` (test helpers in `internal/engine/builtin_test.go`; `extra` adds more skill names to `pack.json` and the FS). Tests that use them do not call `t.Parallel`.
+  - `Artifact.SrcFS fs.FS` (nil means disk), `Artifact.Builtin bool`.
+  - `lockfile.LockPack.EscVersion string \`json:"esc_version,omitempty"\``.
   - `engine.ReportPack.Builtin bool \`json:"builtin,omitempty"\``.
-  - `func planBuiltin(lock *lockfile.Lock) (*pack.Pack, lockfile.LockPack, error)`.
+  - `func resolveVersion(stamped string, readBuildInfo func() (*debug.BuildInfo, bool)) string` and `const devVersion = "0.1.0-dev"` in `internal/cli/cli.go`.
 
-`skills/pack.json` (exact):
+`skills/pack.json` (exact, canonical `strictjson.Encode` form):
 
 ```json
 {
@@ -344,665 +301,497 @@ git commit -m "feat(config): accept builtin:esc as a pack source and refuse ever
 }
 ```
 
-Write it in the canonical form `strictjson.Encode` produces (two-space indent, final newline), so a test can compare bytes.
-
 - [ ] **Step 1: Write the failing tests**
 
 ```go
-// skills/embed_test.go (package skills)
-func TestEmbedMatchesDisk(t *testing.T) {
-	// walk "." on disk (os.DirFS(".")), skipping *.go files; walk FS; the sorted file lists are equal.
-	// Reason: go:embed drops names that start with "." or "_"; such a file must fail here, not vanish.
-}
+// skills/embed_test.go
+func TestEmbedMatchesDisk(t *testing.T) { /* files under "." on disk except *.go == files in FS (go:embed drops "." and "_" names) */ }
 
 // internal/engine/builtin_test.go
-func builtinMapFS(skillBody string) fstest.MapFS // pack.json as above (three skills) + <name>/SKILL.md = "---\nname: <name>\ndescription: d\n---\n" + skillBody
-
 func TestRealBuiltinPackLoads(t *testing.T) {
-	p, err := pack.LoadFS(skills.FS, config.BuiltinSource)
-	// err == nil; p.Manifest.Name == "esc"; DirName of the three entries == esc-setup, esc-configure, esc-maintain
-	// len(p.Fragments) == 0, MCP.Servers empty, Catalog empty, Constraints zero, CustomTargets empty, Reporting nil, UpdateCheck nil
-	// fs.Stat(skills.FS, "pack.yaml") returns fs.ErrNotExist
+	// LoadFS(skills.FS, "builtin:esc"): name "esc"; DirNames esc-setup, esc-configure, esc-maintain; no rules, MCP,
+	// catalog, constraints, custom targets, reporting, update_check; fs.Stat(skills.FS, "pack.yaml") is ErrNotExist
 }
-
 func TestBuiltinPlanReadsFS(t *testing.T) {
-	withBuiltin(t, builtinMapFS("v1\n"), "1.0.0")
-	t.Setenv("ESC_CACHE_DIR", filepath.Join(t.TempDir(), "never-made"))
-	// PlanConfig with packs [builtin:esc], targets [skills]
-	// 3 artifacts at .claude/skills/esc-{setup,configure,maintain}, each SrcFS != nil, Builtin true,
-	// Hash == pack.DirHashOfFS(fsys, name, Files)
-	// plan.Packs[0] == LockPack{Source: "builtin:esc", Ref: "", Commit: "", Hash: DirHashFS(fsys, "."), EscVersion: "1.0.0"}
-	// the ESC_CACHE_DIR path does not exist afterwards
+	// withBuiltin(builtinMapFS("v1\n"), "1.0.0"); ESC_CACHE_DIR = a path that does not exist
+	// PlanConfig packs [builtin], targets [skills]: 3 dir artifacts with SrcFS != nil, Builtin true, Hash == DirHashOfFS(...)
+	// plan.Packs[0] == {Source "builtin:esc", Hash DirHashFS(fsys, "."), EscVersion "1.0.0"}; the cache path still does not exist
 }
-
-func TestBuiltinManifestOnlySkills(t *testing.T) {
-	// MapFS pack.json that also has "rules": ["rules/a.md"] (and the file) -> errors.Is(err, esc.ErrManifest)
+func TestBuiltinOnlyMakesNoPolicyArtifacts(t *testing.T) { // R4
+	// packs [builtin], targets empty (all defaults): plan.Artifacts are only the three skill dirs
 }
-
-func TestBuiltinSymlinkRefused(t *testing.T) {
-	// MapFS with esc-setup/link Mode fs.ModeSymlink -> PlanConfig err, errors.Is(err, esc.ErrContainment)
-}
-
+func TestBuiltinManifestOnlySkills(t *testing.T)  { /* pack.json with "rules" -> ErrManifest */ }
+func TestBuiltinSymlinkRefused(t *testing.T)      { /* MapFS entry with fs.ModeSymlink -> ErrContainment */ }
 func TestBuiltinSyncBothRoots(t *testing.T) {
-	withBuiltin(t, builtinMapFS("v1\n"), "1.0.0")
-	// Apply with targets [skills, agents-skills]: six dirs exist; every file mode is 0o644
-	// lock: Packs[0].EscVersion == "1.0.0"; six artifacts with Builtin true
-	// a second Apply leaves every file's bytes and the lockfile bytes unchanged
+	// targets [skills, agents-skills]: six dirs; file modes 0o644; lock pack esc_version "1.0.0"
+	// a second Apply leaves every file and the lockfile byte-identical
 }
-
 func TestBuiltinLeavesPolicyOutputUnchanged(t *testing.T) {
-	// org pack (local, unsigned) with one rule + catalog. Plan A: [org]. Plan B: [builtin:esc, org].
-	// Same body and BlockPacks for CLAUDE.md, AGENTS.md, GEMINI.md; same GOVERNANCE.md Body.
+	// org pack (local, unsigned) with a rule and a catalog. [org] vs [builtin, org]: same block bodies and BlockPacks
+	// for CLAUDE.md, AGENTS.md, GEMINI.md; same GOVERNANCE.md; PolicyDiff between the two plans is ""
 }
-
-func TestBuiltinConstraintsApply(t *testing.T) {
-	// org pack with constraints.forbidden_patterns ["v1"]; builtin SKILL.md body "v1\n" -> a Violation whose Path starts with ".claude/skills/esc-setup/"
-}
-
+func TestBuiltinConstraintsApply(t *testing.T) { /* org forbidden_patterns ["v1"] -> Violation under .claude/skills/esc-setup/ */ }
 func TestBuiltinHandCopiedDir(t *testing.T) { // Review Focus 1
-	// (a) write .claude/skills/esc-setup/SKILL.md with other bytes, no lock: Apply -> Skipped has {Subject ".claude/skills/esc-setup", Cause SkipUnmanagedDirAtTarget}; file bytes unchanged
-	//     Status -> finding State Occupied for that path
-	//     Apply(force=true) -> still skipped, bytes unchanged
-	// (b) fresh repo, write the exact embedded files: Apply -> Adopted contains the path; lock entry has Builtin true; bytes unchanged
+	// (a) other bytes at .claude/skills/esc-setup, no lock: Apply skips (SkipUnmanagedDirAtTarget), bytes unchanged;
+	//     Status Occupied; Apply(force) still skips
+	// (b) the exact embedded files: Apply adopts (Adopted has the path), writes nothing
 }
-
 func TestBuiltinTeamFileSurvives(t *testing.T) { // Review Focus 3
-	// sync at "1.0.0" with body v1; add .claude/skills/esc-setup/TEAM.md
-	// withBuiltin(body v2, "1.1.0"); sync -> SKILL.md has v2; TEAM.md unchanged; lock Files for esc-setup == ["SKILL.md"]
-	// Status -> esc-setup finding Local == LocalAmended, Amendment.Items == ["TEAM.md"], State InSync
+	// sync (v1, "1.0.0"); add esc-setup/TEAM.md; withBuiltin(v2, "1.1.0"); sync -> SKILL.md v2, TEAM.md unchanged,
+	// lock Files == ["SKILL.md"]; Status: Local amended, Items ["TEAM.md"], InSync
 }
-
 func TestBuiltinRetirement(t *testing.T) { // Review Focus 4
-	// sync with packs [builtin:esc], targets [skills, agents-skills]; add .claude/skills/esc-setup/TEAM.md;
-	// edit .agents/skills/esc-maintain/SKILL.md
-	// config now packs []: Status -> Orphan for all six paths; the .agents esc-maintain finding has Alteration != nil
-	// Apply -> .claude/skills/esc-setup keeps only TEAM.md (Skipped cause SkipOrphanDirUnmanaged);
-	//          .agents/skills/esc-maintain untouched (Skipped cause SkipOrphanDirEdited), its lock entry carried forward;
-	//          the other four dirs are gone; lock.Pack("builtin:esc", "") == nil
+	// packs [builtin], targets [skills, agents-skills]; add .claude/skills/esc-setup/TEAM.md; edit .agents/skills/esc-maintain/SKILL.md
+	// packs []: Status Orphan for six paths (the edited one has Alteration);
+	// Apply: esc-setup keeps only TEAM.md (SkipOrphanDirUnmanaged); .agents esc-maintain untouched (SkipOrphanDirEdited);
+	//        four dirs gone; lock.Pack("builtin:esc", "") == nil
 }
 
 // internal/cli/version_test.go
 func TestResolveVersion(t *testing.T) {
-	bi := func(v string) func() (*debug.BuildInfo, bool) { return func() (*debug.BuildInfo, bool) { return &debug.BuildInfo{Main: debug.Module{Version: v}}, true } }
-	// resolveVersion("0.2.0", bi("v9.9.9")) == "0.2.0"        (ldflags wins)
-	// resolveVersion(devVersion, bi("v0.3.0")) == "0.3.0"     (go install at a tag)
-	// resolveVersion(devVersion, bi("v0.1.1-0.20261127120000-abcdef123456")) == "0.1.1-0.20261127120000-abcdef123456"
-	// resolveVersion(devVersion, bi("(devel)")) == "(devel)"; resolveVersion(devVersion, bi("")) == "(devel)"
-	// resolveVersion(devVersion, func() (*debug.BuildInfo, bool) { return nil, false }) == "(devel)"
+	// ("0.2.0", Main "v9.9.9") -> "0.2.0"; (devVersion, "v0.3.0") -> "0.3.0";
+	// (devVersion, "v0.1.1-0.20261127120000-abcdef123456") -> "0.1.1-0.20261127120000-abcdef123456";
+	// (devVersion, "(devel)"), (devVersion, ""), (devVersion, no build info) -> "(devel)"
 }
 
 // internal/cli/builtin_sync_test.go
 func TestStatusJSONReportsBuiltinPack(t *testing.T) {
-	// repo config {"schema":2,"packs":[{"source":"builtin:esc"}],"targets":["skills"]}; esc sync; esc status --json
-	// packs == [{"source":"builtin:esc","ref":"","pinned":<hash>,"signed":false,"builtin":true}]; exit 0
+	// packs [builtin], targets [skills]; esc sync; esc status --json: packs == [{"source":"builtin:esc","ref":"","pinned":H,"signed":false,"builtin":true}]
+}
+func TestInitWithSkillsThenSyncWritesOnlySkills(t *testing.T) { // R4; runs after Task 6, so add it in Task 6 if --with-skills is not there yet
+	// greenfield git repo: esc init --with-skills; esc sync: the only new paths are .escapement/* and .claude/skills/esc-*/
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [ ] **Step 2: Run** `go test ./skills ./internal/engine ./internal/cli -run 'Builtin|Embed|ResolveVersion' -v`. Expected: FAIL to compile.
 
-Run: `go test ./skills ./internal/engine ./internal/cli -run 'Builtin|Embed' -v`
-Expected: FAIL to compile (`skills` package, `withBuiltin`, new fields missing).
-
-- [ ] **Step 3: Create the `skills` package and the three draft skills**
-
-Each `SKILL.md` gets the final frontmatter now (Tasks 7 and 8 keep it) and the body line `Draft: Task 7 or 8 of the phase 4 plan writes this skill.`:
-
-- `esc-setup`: `description: Use when a human asks to set up esc (OpenEscapement) in a repo. Installs esc at a pinned release, runs esc init, previews and runs the first sync on a branch, and adds the CI check.`
-- `esc-configure`: `description: Use when a human asks to change how esc governs a repo. Adds or removes a pack or the esc skills, moves a pack pin, chooses targets, or sets report_amendments.`
-- `esc-maintain`: `description: Use when esc status reports findings, a sync skipped something, or esc stops on an old YAML file. Reads esc status --json and acts on each finding.`
+- [ ] **Step 3: Create the `skills` package and three drafts.** Frontmatter now (Tasks 8 and 9 keep it), body `Draft: Task 8 or 9 of the phase 4 plan writes this skill.`:
+  - `esc-setup`: `description: Use when a human asks to set up esc (OpenEscapement) in a repo. Installs esc at a pinned release, runs esc init, previews and runs the first sync on a branch, and adds the CI check.`
+  - `esc-configure`: `description: Use when a human asks to change how esc governs a repo. Adds or removes a pack or the esc skills, moves a pack pin, chooses targets, or sets report_amendments.`
+  - `esc-maintain`: `description: Use when esc status reports findings, a sync skipped or refused something, or esc stops on an old YAML file. Reads esc status --json and acts on each finding.`
 
 - [ ] **Step 4: Implement the engine changes**
+  - `planFromConfig`: in the pack loop, `if ref.Source == config.BuiltinSource { p, lp, err := planBuiltin(lock); ...; continue }`. No `verifyTrust`, no lock-integrity check, no `checkVersionRef`.
+  - `planBuiltin`: hash with `DirHashFS(builtinFS, ".")`; `LoadFS(builtinFS, config.BuiltinSource)`; `p.Builtin = true`; refuse a field outside Decision 5 with `fmt.Errorf("%w: the built-in pack may carry only skills", esc.ErrManifest)`; `EscVersion` per Decision 2.
+  - `verifyTrust`: return nil first for the built-in source.
+  - `policyPacks(ps []*pack.Pack) []*pack.Pack` drops `p.Builtin`. It feeds `Compose`, `PackLabels`, `Governance`, the rules loop, the MCP loop, and `PolicyDiff`. When it is empty, plan skips the block, governance, rules, and MCP targets (R4).
+  - `planSkillDirs`: for `p.FS != nil` use the FS functions and set `SrcFS`, `SrcDir: e.Path`, `Builtin: p.Builtin`.
+  - The constraint walk reads `a.Files` (Task 0) through `fs.ReadFile(a.SrcFS, ...)` when `SrcFS` is set.
+  - `mergeDir` takes `srcFS fs.FS`; with it set, `copyDirFS` copies `a.Files` (Task 0 list), refuses a symlink with the `copyDir` text, writes files `0o644` and directories `0o755`.
+  - `NewReport`: `Builtin: lp.Source == config.BuiltinSource`. `packSigned` is false for it.
+  - Status "never synced" detail for the built-in pack: `the esc skills are not in the lockfile; run ` + "`esc sync`".
+  - `cli`: `const devVersion = "0.1.0-dev"`, `Version = devVersion`, `func init() { engine.EscVersion = resolveVersion(Version, debug.ReadBuildInfo) }`.
+  - `redact_test.go`: add a second `ReportPack` with `Builtin: true`; the walk passes with no other edit.
 
-- `planFromConfig`: in the pack loop, `if ref.Source == config.BuiltinSource { p, lp, err := planBuiltin(lock); ...append p and lp; continue }`. No `verifyTrust`, no lock-integrity check, no `checkVersionRef` for it.
-- `planBuiltin`: `hash := pack.DirHashFS(builtinFS, ".")`; `p := pack.LoadFS(builtinFS, config.BuiltinSource)`; `p.Builtin = true`; refuse any manifest field outside Decision 5 with `fmt.Errorf("%w: the built-in pack may carry only skills", esc.ErrManifest)`; `version := EscVersion`, replaced by the locked `EscVersion` when `lock.Pack(BuiltinSource, "")` exists and its `Hash == hash` (Decision 2).
-- `verifyTrust`: first line `if ref.Source == config.BuiltinSource { return nil }` (defense in depth; the loop already skips it).
-- Policy filter: `policy := policyPacks(res.PackObjs)` (drops `p.Builtin`) feeds `render.Compose`, `render.PackLabels`, and `render.Governance`. Every other use of `res.PackObjs` stays.
-- `planSkillDirs`: for `p.FS != nil` use `DirFilesFS(p.FS, e.Path)` and `DirHashOfFS`, and set `SrcFS: p.FS, SrcDir: e.Path, Builtin: p.Builtin`.
-- The KindDir constraint walk: `fs.WalkDir(a.SrcFS, a.SrcDir, ...)` with `fs.ReadFile` when `a.SrcFS != nil`; the label stays `a.Path + "/" + rel`.
-- `mergeDir(root, artPath string, srcFS fs.FS, src, dst string, prevFiles []string)`: `copyDirFS(srcFS, src, tree)` when `srcFS != nil`, else `copyDir` as today. `copyDirFS` refuses a symlink with the same `esc.Containmentf` text as `copyDir`, makes directories `0o755`, and writes files `0o644`. The write loop's `os.Chmod` keeps the staged file's mode, so it stays `0o644`.
-- Every `lockfile.LockArtifact{...}` built from a planned artifact (`apply.go:567`, `:590`, `:664`) sets `Builtin: a.Builtin`. Carried-forward entries keep `prev` as is.
-- `NewReport`: `Builtin: lp.Source == config.BuiltinSource`. `packSigned` returns false for the built-in source.
-- Status "never synced" finding for the built-in pack: detail `the esc skills are not in the lockfile; run ` + "`esc sync`". Other packs keep today's text.
-- `internal/cli/cli.go`: `func init() { engine.EscVersion = resolveVersion(Version, debug.ReadBuildInfo) }`. `esc version` keeps printing `Version`.
-- `redact_test.go` fixture: add `Builtin: true` to a second `ReportPack`. The walk must still pass with no other edit.
+- [ ] **Step 5: Run** `go test ./...`. Expected: PASS. Update the TSVs.
 
-- [ ] **Step 5: Run the tests to verify they pass**
-
-Run: `go test ./...`
-Expected: PASS. Update the TSVs for the new constructors.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add skills internal docs/usage-map/data.generated.js
-git commit -m "feat(engine): embed the esc skills and sync builtin:esc from an fs.FS"
-```
+- [ ] **Step 6: Commit** `feat(engine): embed the esc skills and sync builtin:esc from an fs.FS`.
 
 ---
 
-### Task 4: Status and sync across esc versions (never downgrade)
+### Task 4: Upgrades: previous-entry hand-edit detection, and an older esc refuses
 
 **Files:**
-- Modify: `internal/engine/engine.go` (`BuiltinState` on `PlanResult`, computed in `planBuiltin`; the hold notice)
-- Modify: `internal/engine/apply.go` (the hold: no built-in write, add, or removal)
-- Modify: `internal/engine/status.go` (`KindBuiltinVersion`, pinned classification, orphan-dir pass, the note)
-- Modify: `internal/cli/cli.go` (human status line for the note; `cmdUpdate` carries the built-in lock pack forward)
-- Test: `internal/engine/builtin_versions_test.go`, `internal/cli/builtin_versions_test.go`
+- Modify: `internal/engine/status.go` (`classify` KindDir branch, `VersionBehind`, `KindBuiltinVersion`, the finding)
+- Modify: `internal/engine/apply.go` (`SkipTeamFileAtPackPath`, the behind refusal before the first write)
+- Modify: `internal/engine/engine.go` (`builtinBehind`)
+- Modify: `internal/cli/cli.go` (`cmdUpdate` keeps the prior built-in lock pack, or its absence)
+- Test: `internal/engine/upgrade_test.go`, `internal/engine/builtin_versions_test.go`, `internal/cli/builtin_versions_test.go`
 
 **Interfaces:**
-- Consumes: Task 2 `source.CompareSemver`. Task 3 `withBuiltin`, `builtinMapFS`, `Artifact.Builtin`, `LockArtifact.Builtin`, `LockPack.EscVersion`, `planBuiltin`.
+- Consumes: Task 2 `IsRelease`, `CompareRelease`. Task 3 `planBuiltin`, `withBuiltin`, `builtinMapFS`, `LockPack.EscVersion`.
 - Produces:
-  - `const KindBuiltinVersion = "builtin-version"` in the non-artifact kind block of `status.go`. Task 6 reads it by source scan.
-  - `type Relation string` with `RelNone` (`""`: no built-in lock pack, or the same hash), `RelEqual` (`"equal"`), `RelNewer` (`"newer"`: the running esc is newer), `RelOlder` (`"older"`), `RelDevOnRelease` (`"dev-on-release"`: the running esc is a dev build and the lock's version is a release).
-  - `type BuiltinState struct { Locked lockfile.LockPack; Running lockfile.LockPack; Relation Relation }` and `PlanResult.Builtin *BuiltinState` (nil when config has no `builtin:esc`). `Running` is what Task 3 planned. `func (b *BuiltinState) Pinned() bool` is true for `RelNewer`, `RelOlder`, `RelDevOnRelease` (Decision 3). `func (b *BuiltinState) Hold() bool` is true for `RelOlder`, `RelDevOnRelease` (Decision 14).
-  - Under `Hold()`, the `builtin:esc` entry of `PlanResult.Packs` is `Locked`, not `Running`, so Apply's lock write and `cmdUpdate` keep it unchanged.
+  - `const VersionBehind State = "version-behind"`; `const KindBuiltinVersion = "builtin-version"` (in the non-artifact kind block of `status.go`); `const SkipTeamFileAtPackPath SkipCause = "team-file-at-pack-path"`. Task 7 reads all three by source scan.
+  - `func builtinBehind(locked *lockfile.LockPack, running lockfile.LockPack) bool` (Decision 4). Status and Apply call it with `lock.Pack(config.BuiltinSource, "")` and the plan's built-in `LockPack`.
+  - `func behindDetail(locked string) string` returns the exact Decision 4 text.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```go
+// internal/engine/upgrade_test.go (any skill pack; use a local disk pack, then repeat one case with the built-in pack)
+func TestUpgradeAddsFileKeepsHandEdit(t *testing.T) { // R2, Review Focus 3
+	// sync pack v1 (skill: SKILL.md); edit SKILL.md on disk; pack v2 adds ref.md and changes SKILL.md
+	// Status: the dir is Altered with Alteration (ExpectedHash == the lock entry hash)
+	// Apply: Skipped has {cause SkipHandEdited}; SKILL.md keeps the edit; ref.md not written; lockfile bytes unchanged; no error (exit 0)
+	// Apply(force): v2 written, ref.md present
+}
+func TestUpgradeCollidesWithTeamFile(t *testing.T) { // R2, Review Focus 3
+	// sync pack v1; the team adds ref.md; pack v2 adds ref.md
+	// Status: the dir is Occupied, Detail contains "ref.md"
+	// Apply and Apply(force): Skipped {cause SkipTeamFileAtPackPath}; the team's ref.md bytes unchanged; lock entry unchanged
+}
+func TestUpgradeUnreadablePriorFileRestores(t *testing.T) {
+	// sync v1; delete SKILL.md; Apply restores it (today's behavior kept)
+}
+
 // internal/engine/builtin_versions_test.go
-func TestBuiltinTwoVersionsStatusIsClean(t *testing.T) { // Review Focus 2
-	withBuiltin(t, builtinMapFS("v1\n"), "1.0.0"); sync; lockBytes := read lockfile
-	withBuiltin(t, builtinMapFS("v2\n"), "1.1.0")
-	st := Status(...)
-	// st.Clean() == true
-	// exactly one finding with Kind KindBuiltinVersion: Subject "builtin:esc", State InSync, Local LocalNone,
-	// Detail == "the esc skills on disk come from esc 1.0.0; this esc is 1.1.0. `esc sync` replaces them with this version's skills"
-	// every built-in dir finding State InSync; lockfile bytes == lockBytes; SKILL.md still "…v1\n"
+func TestBuiltinOlderRefuses(t *testing.T) { // Review Focus 2
+	// sync at (v2, "1.1.0"); tree, lockBytes := snapshot; withBuiltin(v1, "1.0.0")
+	// Status: one finding {Subject "builtin:esc", Kind KindBuiltinVersion, State VersionBehind, Detail behindDetail("1.1.0")};
+	//         no finding for any .claude/skills/esc-* path; Clean() == false
+	// Apply: errors.Is(err, esc.ErrConstraint), err text == behindDetail("1.1.0"); tree and lockBytes unchanged
+	// Apply(force): skills are v1; lock esc_version "1.0.0"; Status clean
 }
-
-func TestBuiltinTwoVersionsNewerUpdates(t *testing.T) {
-	// after the status above: Apply -> SKILL.md bodies "v2\n"; lock esc_version "1.1.0"; Status has no KindBuiltinVersion finding
+func TestBuiltinNewerUpdates(t *testing.T) {
+	// sync at (v1, "1.0.0"); withBuiltin(v2, "1.1.0"): Status reports esc-* Stale, no KindBuiltinVersion; Apply writes v2, esc_version "1.1.0"
 }
-
-func TestBuiltinNeverDowngrades(t *testing.T) { // Review Focus 2, coordinator ruling 1
-	// sync at (v2, "1.1.0"); lockBytes, tree := lockfile bytes and every file under .claude/skills
-	// withBuiltin(v1, "1.0.0"):
-	//   Status: Clean, one note with the "which is older" text naming 1.1.0 and 1.0.0
-	//   PlanConfig: plan.Builtin.Relation == RelOlder; plan.Notices contains the exact older-binary notice (Decision 14)
-	//   Apply(force=false) and then Apply(force=true): no error; lockfile bytes == lockBytes; tree unchanged; Applied has no built-in path
-	// withBuiltin(v3, "1.2.0"): Apply updates the skills to v3; lock esc_version "1.2.0"
-}
-
-func TestBuiltinHoldKeepsSkillsTheOlderBinaryLacks(t *testing.T) {
-	// v2 FS has an extra skill esc-new; sync at (v2+esc-new, "1.1.0"); withBuiltin(v1 without esc-new, "1.0.0")
-	// Apply: .claude/skills/esc-new still exists with its bytes; its lock entry is unchanged
-}
-
-func TestBuiltinHoldDoesNotBlockRetirement(t *testing.T) {
-	// sync at (v2, "1.1.0"); withBuiltin(v1, "1.0.0"); config packs [] (builtin removed)
-	// Apply: the built-in dirs are retired as in TestBuiltinRetirement; lock has no builtin:esc pack
-}
-
 func TestBuiltinSameSkillsNoChurn(t *testing.T) {
-	// sync at (v1, "1.0.0"); withBuiltin(v1, "1.1.0"): Status has no note; Apply leaves lockfile bytes unchanged (esc_version stays "1.0.0")
+	// sync at (v1, "1.0.0"); withBuiltin(v1, "0.9.0") and withBuiltin(v1, "1.2.0"): Status clean, no refusal, lockfile bytes unchanged after Apply
+}
+func TestReleaseReplacesDevLock(t *testing.T) { /* sync (v1, "(devel)"); withBuiltin(v2, "1.1.0"): no refusal; Apply writes v2, esc_version "1.1.0" */ }
+func TestDevBuildOnReleaseLockRefuses(t *testing.T) {
+	// sync (v1, "1.1.0"); withBuiltin(v2, "(devel)") and withBuiltin(v2, "1.2.0-rc.1"): Apply refuses (ErrConstraint); Status VersionBehind
+}
+func TestDevBuildOnDevLockSyncs(t *testing.T) { /* sync (v1, "(devel)"); withBuiltin(v2, "(devel)"): Status Stale; Apply writes v2 */ }
+func TestBuiltinHostileLock(t *testing.T) { // Review Focus 5
+	// (a) after a sync at (v1, "1.0.0"), set the lock pack esc_version "99.0.0", hash "sha256:x":
+	//     Status Clean false with VersionBehind; Apply refuses, writes nothing; Apply(force) writes v1 skills and esc_version "1.0.0"
+	// (b) esc_version "99.0.0" with the real hash, and SKILL.md edited on disk: no refusal; Status reports esc-setup Altered
+	// (c) the lock pack gains "commit": "abc": Status and Apply succeed (no lock-mismatch, no git call: PATH set to an empty dir)
 }
 
-func TestBuiltinDevBuildHolds(t *testing.T) { // Decision 4, coordinator ruling 1
-	// sync at (v1, "1.0.0"); withBuiltin(v2, "(devel)"): Relation RelDevOnRelease; Status Clean with the
-	// "dev build" note; Apply and Apply(force=true) write nothing and leave the lockfile bytes unchanged; the notice is the dev-build text
-}
-
-func TestReleaseReplacesDevLock(t *testing.T) { // Decision 4, coordinator refinement
-	// sync at (v1, "(devel)"); withBuiltin(v2, "1.1.0"): Relation RelNewer; Status Clean with the "replaces them" note
-	// Apply updates the skills to v2; lock esc_version "1.1.0"; a second Status has no note
-	// fresh repo, (v1, "(devel)"): the first sync writes the skills (no lock pack, Relation RelNone)
-}
-
-func TestDevBuildOnDevLockSyncs(t *testing.T) { // Decision 4, the maintainer's loop
-	// sync at (v1, "(devel)"); withBuiltin(v2, "(devel)"): Relation RelEqual; Status not clean, esc-setup State Stale, no note
-	// Apply updates the skills to v2; esc_version stays "(devel)"
-}
-
-func TestBuiltinEqualVersionIsDrift(t *testing.T) { // Decision 4
-	// sync at (v1, "0.1.1-0.20261127120000-abcdef123456+dirty"); withBuiltin(v2, "0.1.1-0.20261127120000-abcdef123456+dirty")
-	// Relation RelEqual; Status not clean, esc-setup State Stale, no note; Apply updates the skills to v2
-}
-
-func TestBuiltinPinnedStillSeesHandEdits(t *testing.T) {
-	// sync at (v1, "1.0.0"); edit .claude/skills/esc-setup/SKILL.md; withBuiltin(v2, "1.1.0")
-	// Status: esc-setup State Altered (against the lock hash), note present
-}
-
-func TestBuiltinPinnedNewAndRetiredSkills(t *testing.T) {
-	// v1 FS has an extra skill esc-old; v2 FS has esc-new instead (pack.json lists each)
-	// sync at (v1 with esc-old, "1.0.0"); withBuiltin(v2 with esc-new, "1.1.0")
-	// Status: no finding for .claude/skills/esc-new (missing dropped); esc-old finding State InSync (classified against the lock, not Orphan); Clean
-	// then mkdir .claude/skills/esc-new with a team file: Status reports esc-new Occupied (not dropped)
-}
-
-func TestBuiltinHostileLockClaims(t *testing.T) { // Review Focus 5
-	// base: sync at (v1, "1.0.0"); then withBuiltin(v2, "1.1.0") so status is pinned. Each case edits the lockfile JSON:
-	// (a) {"path":"CLAUDE.md","kind":"block","hash":"x","builtin":true} with a CLAUDE.md that carries an esc block:
-	//     Status reports it Orphan, as without the flag
-	// (b) {"path":"docs/x","kind":"dir","hash":"x","builtin":true}: Status err, errors.Is(err, esc.ErrContainment)
-	// (c) {"path":".claude/skills/esc-x","kind":"dir","hash":"x","files":["../../etc/passwd"],"builtin":true}: Status and Apply err, ErrContainment
-	// (d) the builtin:esc lock pack gains "commit":"abc": Status has no error (no lock-mismatch), note present
-	// (e) {"path":".claude/skills/team-skill","kind":"dir","hash":<its real DirHashOf>,"files":["SKILL.md"],"builtin":true}
-	//     with that dir on disk: Status classifies it against itself (InSync), Apply with the same lock produces the same
-	//     disk tree and Skipped list as Apply with "builtin" removed from that entry (the flag changes no write and no delete)
-	// (f) case (e) under a hold (withBuiltin(v0, "0.9.0") instead of v2): Apply writes nothing under .claude/skills/team-skill
-	//     and keeps its entry (the only effect of the flag under a hold is to keep an entry; it never writes or deletes)
-}
-
-// internal/cli/builtin_versions_test.go
-func TestStatusHumanShowsBuiltinNote(t *testing.T) {
-	// repo with packs [builtin:esc], targets [skills]; esc sync; make status pinned (step note); esc status
-	// stdout contains "  · builtin:esc" and "come from esc 0.0.1"; it contains "All policy artifacts in sync."; exit 0
-}
-func TestSyncOlderBinaryPrintsNotice(t *testing.T) {
-	// repo with packs [builtin:esc]; esc sync; set the lock's builtin pack esc_version to "99.0.0" and hash to "sha256:old"
-	// esc sync -> exit 0; stderr contains "does not replace them (esc never downgrades its skills)"; lockfile bytes unchanged
-	// esc sync --force -> same; esc sync --json -> exit 0, one report object, the builtin-version finding present
+// internal/cli/builtin_versions_test.go (set engine.EscVersion = "1.0.0" with t.Cleanup; a test binary resolves to "(devel)")
+func TestSyncOlderBinaryRefuses(t *testing.T) {
+	// packs [builtin], targets [skills]; esc sync; set the lock pack esc_version "99.0.0", hash "sha256:old"
+	// esc sync -> exit 1, stderr "esc: this repo's esc skills were written by esc 99.0.0; ..."; lockfile bytes unchanged
+	// esc sync --json -> exit 1, one object, kind "constraint"
+	// esc status --check -> exit 1, stdout has "✗ builtin:esc" and "version-behind"; esc status -> exit 0
+	// esc sync --force -> exit 0; esc status --check -> exit 0
 }
 func TestUpdateKeepsBuiltinLockPack(t *testing.T) {
-	// git org pack fixture (newPackRepo) with tags v1.0.0 and v2.0.0; config [builtin:esc, org at v1.0.0]; esc sync;
-	// make status pinned (step note); esc update --source <org> --ref v2.0.0
-	// the lock's builtin:esc pack entry is equal before and after (esc_version "0.0.1", hash "sha256:old")
+	// git org pack (newPackRepo, tags v1.0.0 and v2.0.0); config [builtin, org v1.0.0]; esc sync; set the built-in lock pack to
+	// {esc_version "0.0.1", hash "sha256:old"}; esc update --source <org> --ref v2.0.0: the built-in lock pack is unchanged
+	// second case: delete the built-in lock pack first; after update the lock still has no built-in pack
 }
 ```
 
-Step note for the CLI tests: the real embedded pack is in use there. Set `engine.EscVersion = "1.0.0"` at the start of each test and restore it with `t.Cleanup` (no `t.Parallel`), because a test binary resolves to `"(devel)"`. Make status pinned by editing the lockfile after a sync: set the built-in pack's `hash` to `"sha256:old"` and its `esc_version` to `"0.0.1"` (running newer) or `"99.0.0"` (running older). Built-in dir entries keep their real hashes, so they classify as in-sync.
+- [ ] **Step 2: Run** `go test ./internal/engine ./internal/cli -run 'Upgrade|BuiltinOlder|BuiltinNewer|BuiltinSame|ReleaseReplaces|DevBuild|BuiltinHostile|OlderBinary|KeepsBuiltin' -v`. Expected: FAIL.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [ ] **Step 3: Implement previous-entry detection in `classify`** (Decision 14). In the KindDir branch, after the occupied and missing checks and when `locked != nil && len(locked.Files) > 0`: hash `locked.Files` with `pack.DirHashOf(abs, locked.Files)`. On a mismatch return `Altered` with `Alteration{ExpectedHash: locked.Hash, ActualHash: actual}` and the existing detail. On no error and a match, check each `f` in `a.Files` not in `locked.Files` with `os.Lstat(filepath.Join(abs, f))`; the first that exists returns `Occupied` with detail `a file the team added (%s) is where the pack now puts one; move it aside, then run ` + "`esc sync`" + ` (` + "`--force`" + ` does not override this)`. Keep the amendment (team files) on every return. `checkPaths` already contained `locked.Files` before classify runs.
 
-Run: `go test ./internal/engine ./internal/cli -run 'BuiltinTwoVersions|BuiltinNever|BuiltinHold|BuiltinSame|BuiltinDev|ReleaseReplacesDevLock|DevBuildOnDevLock|BuiltinEqual|BuiltinPinned|BuiltinHostile|BuiltinNote|OlderBinary|KeepsBuiltin' -v`
-Expected: FAIL (no note; stale findings under a version change; an older binary rewrites the skills; update rewrites the built-in pack).
+- [ ] **Step 4: Implement the skip in `Apply`.** When classify returns `Occupied` for a dir that has a prior lock entry, skip with `SkipTeamFileAtPackPath` (reason: the finding detail), carry the prior entry forward, and do not consult `force`.
 
-- [ ] **Step 3: Compute the relation and the hold in `planBuiltin`**
+- [ ] **Step 5: Implement the older-esc rule.** `builtinBehind` per Decision 4. In `Apply`, right after it loads the prior lock and before the first write, when `!force` and `builtinBehind(...)`: return `fmt.Errorf("%w: %s", esc.ErrConstraint, behindDetail(locked.EscVersion))`. In `StatusFromPlan`, when `builtinBehind(...)`: skip classify for `a.Builtin` artifacts and append the `VersionBehind` finding before the orphan passes. (An orphan finding for a built-in skill the running binary lacks may still appear; it is drift too and the refusal covers it.)
 
-`planBuiltin` returns the `BuiltinState` as well. With no `builtin:esc` lock pack, or an equal hash, the relation is `RelNone` (Decision 2 still keeps the locked version on an equal hash). Otherwise `c, ok := source.CompareSemver(EscVersion, locked.EscVersion)`: both parse: `c > 0` `RelNewer`, `c == 0` `RelEqual`, `c < 0` `RelOlder`. Otherwise, by which side parses (Decision 4): locked does not parse and running does, `RelNewer`; running does not and locked does, `RelDevOnRelease`; neither parses, `RelEqual`. Under `Hold()`, put `Locked` into `res.Packs` and append the matching notice text from Decision 14 to `res.Notices`.
+- [ ] **Step 6: `cmdUpdate`.** After building `lock.Packs` from `plan.Packs`, replace the built-in entry with `prev.Pack(config.BuiltinSource, "")`, or remove it when `prev` has none. Update writes no artifact, so the lock keeps naming the skills on disk.
 
-- [ ] **Step 4: Implement the hold in `Apply`**
+- [ ] **Step 7: Run** `go test ./...`. Expected: PASS. Update the TSVs.
 
-When `p.Builtin != nil && p.Builtin.Hold()`: skip every planned artifact with `a.Builtin` before any classify, write, or adoption, and carry its prior lock entry forward when it has one (no `Skipped` entry: the notice and the status note report it). In the orphan-dir removal pass, carry forward, without reading or removing anything, every prior entry with `Builtin && Kind == KindDir && ownedSkillPath(prev.Path)`. Containment checks (`checkPaths`) still run first over every entry, as today. `force` is not consulted for any of this.
-
-- [ ] **Step 5: Implement pinned status in `StatusFromPlan`**
-
-After `checkPaths` and before the artifact loop: `pinned := plan.Builtin != nil && plan.Builtin.Pinned()`. The note's text comes from `plan.Builtin.Relation` (Decision 3). In the artifact loop, for `a.Builtin && pinned`: with a lock entry, classify a copy with `Hash` and `Files` from the entry; without one, classify as usual and drop a `Missing` result. In the orphan-dir pass, under `pinned`, an entry with `Builtin && Kind == KindDir && ownedSkillPath(la.Path)` is classified with `classify(root, Artifact{Path: la.Path, Kind: KindDir, Hash: la.Hash, Files: la.Files, Builtin: true}, lock)` instead of becoming an orphan. Its containment checks (`containedPath`, `refuseSymlinks`, `validateDirEntries`) run first, unchanged. Append the note last among the artifact findings, before the violation findings.
-
-- [ ] **Step 6: Implement the CLI changes**
-
-- `cmdStatus` human loop: `if f.Kind == engine.KindBuiltinVersion { fmt.Fprintf(stdout, "  · %-20s %s\n", f.Subject, f.Detail); continue }` before the in-sync case.
-- `cmdUpdate`: after `lock := &lockfile.Lock{Schema: 1, Packs: plan.Packs}`, replace the planned `builtin:esc` entry with `prev.Pack(config.BuiltinSource, "")` when `prev` has one. Reason: update writes no artifact, so the lock must keep naming the skills that are on disk.
-
-- [ ] **Step 7: Run the tests to verify they pass**
-
-Run: `go test ./...`
-Expected: PASS.
-
-- [ ] **Step 8: Commit**
-
-```bash
-git add internal docs/usage-map/data.generated.js
-git commit -m "feat(engine): esc never downgrades its skills, and status on another version adds one note"
-```
+- [ ] **Step 8: Commit** two commits: `fix(engine): detect a hand edit on a skill upgrade against the previous lock entry` (Steps 3 and 4 with `upgrade_test.go`), then `feat(engine): an older esc refuses to sync different built-in skills` (Steps 5 and 6).
 
 ---
 
-### Task 5: `esc init` offers the skills and takes `--with-skills` and `--marker`
+### Task 5: `esc diff` shows everything `--force` changes (R3)
 
 **Files:**
-- Modify: `internal/cli/cli.go` (`cmdInit`, `initResult`, `usage` text, `configTemplate`)
-- Modify: `internal/cli/initoffer.go` (`askSkills`, one shared reader, `applyMarker`, `offerPlacement` signature)
-- Modify: `internal/cli/initoffer_test.go` and every other test that drives a TTY init through `fakeStdin` (prefix each script with `n\n`, the answer to the new first question)
-- Modify: `README.md` (the "On a terminal, `esc init` then asks one question" paragraph in "Quick start")
+- Modify: `internal/engine/diff.go` (`DriftChanges`, `Change`, `FileChange`, `ServerChange`; `DriftDiff` renders from them)
+- Modify: `internal/cli/cli.go` (`cmdDiff`: `--json`, `cmdOut`)
+- Test: `internal/engine/diff_force_test.go`, `internal/cli/diff_json_test.go`
+
+**Interfaces:**
+- Consumes: Task 3 `Artifact.SrcFS`; Task 4 classify.
+- Produces:
+  - `type Change struct { Path, Kind, Action string; Files []FileChange; Servers []ServerChange; Diff string }` with JSON tags `path`, `kind`, `action`, `files,omitempty`, `servers,omitempty`, `diff,omitempty`; `type FileChange struct { Path, Action, Diff string }`; `type ServerChange struct { Name, Action string }`.
+  - `func DriftChanges(ctx context.Context, root string, plan *PlanResult, lock *lockfile.Lock) ([]Change, error)`: what `Apply(force=true)` would change, without writing. `DriftDiff` keeps its signature and prints these changes.
+
+- [ ] **Step 1: Write the failing tests**
+
+```go
+// internal/engine/diff_force_test.go
+func TestDiffListsEverythingForceChanges(t *testing.T) {
+	// one repo with: an altered block (CLAUDE.md), a stale rule file, an altered skill file, a skill file the pack adds,
+	// a skill file the pack drops, a retired skill dir with an edited file, a retired rule file that was edited,
+	// an owned MCP server edited on disk, an owned MCP server the pack dropped, and an unowned MCP server
+	// before := snapshot(root) (path -> bytes, plus .mcp.json server name -> value)
+	// changes := DriftChanges(...); Apply(force=true); after := snapshot(root)
+	// the set of changed file paths and MCP server names between before and after == the set named by changes
+	// the unowned MCP server is named nowhere
+}
+func TestDiffDirFileDiffIsPackFilesOnly(t *testing.T) { /* a team file in the dir never appears in Files */ }
+
+// internal/cli/diff_json_test.go
+func TestDiffJSON(t *testing.T) {
+	// drift repo: esc diff --json -> exit 1, one object {"schema":1,"command":"diff","changes":[...]}; clean repo -> exit 0, "changes": []
+	// esc diff --json --against v2 -> exit 2, kind "usage"; a containment failure -> exit 4, kind "containment"
+}
+func TestDiffHumanListsSkillFiles(t *testing.T) { /* stdout names "added: ref.md" and "removed: old.md" for a skill dir */ }
+```
+
+- [ ] **Step 2: Run** `go test ./internal/engine ./internal/cli -run 'Diff' -v`. Expected: FAIL.
+
+- [ ] **Step 3: Implement `DriftChanges`.** Walk the same decisions as `Apply(force=true)`: every planned artifact whose classify state is not `in-sync`, `occupied`, or the built-in finding; every retired lock entry that the orphan passes would remove under force. For a dir: compare each pack file's source bytes (disk or `SrcFS`) with the disk file through `gitDiff`; `add` for a file not on disk; `remove` for a prior `Files` entry not in `a.Files`. For MCP: compare each owned server's canonical JSON with the disk value; `remove` for prior owned keys not planned. A team file or an unowned server never appears. Human output: today's unified diffs, then for each `Change` without a single diff a line `  <action> <path>` and `    <file action>: <file>` or `    server <action>: <name>`.
+
+- [ ] **Step 4: `cmdDiff --json`.** Use `cmdOut`. With `--json`, write `{"schema": 1, "command": "diff", "changes": [...]}` (an empty list as `[]`) and exit 1 when not empty. `--json` with `--against` is `asUsage`, exit 2.
+
+- [ ] **Step 5: Run** `go test ./...` and `go run ./docs/usage-map/gen`. Expected: PASS; the map gains `-json` on `diff`.
+
+- [ ] **Step 6: Commit** `feat(diff): show every change esc sync --force would make, with --json`.
+
+---
+
+### Task 6: `esc init` offers the skills and takes `--with-skills` and `--marker`
+
+**Files:**
+- Modify: `internal/cli/cli.go` (`cmdInit`, `initResult`, `usage`), `internal/cli/initoffer.go` (`askSkills`, `markerEligible`, `applyMarker`, `offerPlacement` signature)
+- Modify: every test that drives a TTY init through `fakeStdin` (prefix each script with `n\n`)
+- Modify: `internal/cli/containment_parity_test.go` (init cases), `README.md` (the "On a terminal" paragraph)
 - Test: `internal/cli/init_skills_test.go`
 
 **Interfaces:**
 - Consumes: Task 2 `config.BuiltinSource`.
 - Produces:
-  - `func askSkills(w io.Writer, br *bufio.Reader) bool`.
-  - `func applyMarker(ctx context.Context, root string, stdout io.Writer, detected []Detected, pos placement) (marked []string, err error)`: the eligibility filter and write loop that `offerPlacement` used, shared by the TTY path and the flag path.
+  - `func askSkills(w io.Writer, br *bufio.Reader) bool`
+  - `func markerEligible(ctx context.Context, root string, d Detected) (ok bool, reason string, err error)` (Decision 8 checks, in that order)
+  - `func applyMarker(ctx context.Context, root string, stdout io.Writer, detected []Detected, pos placement) (marked []string, err error)`: returns `nil, nil` at once on `placeDefault`.
   - `func offerPlacement(ctx context.Context, root string, stdout io.Writer, detected []Detected, br *bufio.Reader) ([]string, error)`: `br == nil` means not interactive.
-  - `initResult` gains `Skills bool \`json:"skills"\`` and `Marked []string \`json:"marked"\``.
-  - Flags: `--with-skills` (bool), `--marker` (string, `above` or `end`).
+  - `initResult` gains `Skills bool \`json:"skills"\`` and `Marked []string \`json:"marked"\``. Flags `--with-skills` (bool) and `--marker` (string).
 
 Exact copy:
-- TTY lines before the question: `esc can add three skills to this repo: esc-setup, esc-configure, and esc-maintain. They let a coding agent run esc for you, and esc sync keeps them current.` then the prompt `Add the esc skills to this repo? [y/N] ` (no newline).
-- Human line after `Initialized <path>` when skills were added: `Added the esc skills (builtin:esc). ` + "`esc sync`" + ` writes them to .claude/skills.`
-- `usage` text line: `  esc init [--yes] [--with-skills] [--marker above|end] [--json]` with the help lines `--with-skills adds the esc skills (builtin:esc) without asking` and `--marker writes the block marker into the files it found`.
-- Flag help: `with-skills`: `add the esc skills (builtin:esc) to the config without asking`; `marker`: `write the managed-block marker into each detected file: above (below any frontmatter) or end; needs a git repository`; `yes`: `take the recommended answer for every question no flag answers (the recommended answers add nothing and modify no detected file)`.
+- Before the question: `esc can add three skills to this repo: esc-setup, esc-configure, and esc-maintain. They let a coding agent run esc for you, and esc sync keeps them current.` Prompt: `Add the esc skills to this repo? [y/N] `.
+- After `Initialized <path>` when added: `Added the esc skills (builtin:esc). ` + "`esc sync`" + ` writes them to .claude/skills.`
+- `usage` line: `  esc init [--yes] [--with-skills] [--marker above|end] [--json]`, with help lines `--with-skills adds the esc skills (builtin:esc) without asking` and `--marker writes the block marker into the files it found (needs git)`.
+- Flag help: `with-skills`: `add the esc skills (builtin:esc) to the config without asking`; `marker`: `write the managed-block marker into each eligible detected file: above (below any frontmatter) or end; needs a git repository`; `yes`: `take the recommended answer for every question no flag answers (the recommended answers add nothing and modify no detected file)`.
 
 - [ ] **Step 1: Write the failing tests** in `internal/cli/init_skills_test.go`:
 
 ```go
-func TestInitWithSkillsGreenfield(t *testing.T) {
-	// empty git repo: esc init --with-skills -> exit 0; config packs == [{"source":"builtin:esc"}] (raw JSON has no "ref");
-	// no "targets" key; stdout contains "Added the esc skills (builtin:esc)."
-}
-func TestInitWithSkillsAddsSkillsTarget(t *testing.T) {
-	// repo with committed CLAUDE.md: esc init --with-skills -> targets == ["claude","skills","rules"]
-}
-func TestInitWithSkillsKeepsSkillsTarget(t *testing.T) {
-	// repo with .claude/skills/x/SKILL.md and CLAUDE.md: targets contain "skills" exactly once
-}
-func TestInitNonTTYWithoutFlagAddsNothing(t *testing.T) {
-	// non-interactive (initInput returns false): esc init -> packs == []; stdout byte-identical to the base output
-}
-func TestInitTTYSkillsQuestion(t *testing.T) {
-	// fakeStdin "y\n" greenfield: stdout contains the two exact lines; packs == [builtin]
-	// fakeStdin "\n", "n\n", "", "maybe\n": packs == []
-}
-func TestInitTTYOneReaderForAllQuestions(t *testing.T) {
-	// committed CLAUDE.md, fakeStdin "y\ny\ne\n" pasted at once: packs == [builtin]; CLAUDE.md ends with the placeholder line
-}
-func TestInitYesDeclinesSkills(t *testing.T) {
-	// initInput fails the test if reached; esc init --yes -> packs == []
-	// esc init --yes --with-skills -> packs == [builtin]
-}
-func TestInitJSONWithSkills(t *testing.T) {
-	// esc init --json --with-skills -> one object; "skills": true; "marked": []; "targets" equals the written config's targets
-	// esc init --json -> "skills": false
-	// initInput fails the test if reached in both runs
-}
+func TestInitWithSkillsGreenfield(t *testing.T)       { /* packs [{"source":"builtin:esc"}], no "ref", no "targets"; the added line printed */ }
+func TestInitWithSkillsAddsSkillsTarget(t *testing.T)  { /* committed CLAUDE.md -> targets ["claude","skills","rules"] */ }
+func TestInitWithSkillsKeepsSkillsTarget(t *testing.T) { /* .claude/skills/x/SKILL.md + CLAUDE.md -> "skills" once */ }
+func TestInitNonTTYWithoutFlagAddsNothing(t *testing.T) { /* packs []; stdout byte-identical to the base output */ }
+func TestInitTTYSkillsQuestion(t *testing.T)          { /* "y\n" -> builtin; "\n", "n\n", "", "maybe\n" -> none; greenfield and detected */ }
+func TestInitTTYOneReaderForAllQuestions(t *testing.T) { /* committed CLAUDE.md, "y\ny\ne\n" at once -> builtin and the marker at the end */ }
+func TestInitYesDeclinesSkills(t *testing.T)          { /* initInput fails if reached; --yes -> none; --yes --with-skills -> builtin */ }
+func TestInitJSONWithSkills(t *testing.T)             { /* --json --with-skills -> "skills": true, "marked": []; --json -> false; no prompt */ }
 func TestInitMarkerFlag(t *testing.T) {
-	// committed CLAUDE.md and AGENTS.md, AGENTS.md has an uncommitted edit:
-	// esc init --json --marker above -> exit 0; "marked": ["CLAUDE.md"]; CLAUDE.md has the placeholder above its title;
-	// AGENTS.md bytes unchanged; initInput never reached
+	// committed CLAUDE.md; AGENTS.md committed then edited; GEMINI.md untracked; .claude/CLAUDE.md is... (skip: not detected)
+	// esc init --json --marker above -> "marked": ["CLAUDE.md"]; AGENTS.md and GEMINI.md unchanged; stdout of the human run names
+	// the reasons "uncommitted changes" and "not tracked by git"
 }
-func TestInitMarkerBadValue(t *testing.T) {
-	// esc init --json --marker middle -> exit 2, kind "usage"; .escapement does not exist
-}
+func TestInitMarkerSkipsSymlinkedFile(t *testing.T)   { /* committed CLAUDE.md replaced by a symlink to a tracked file -> not marked, reason "not a regular file" */ }
+func TestInitMarkerBadValue(t *testing.T)             { /* --marker middle -> exit 2, kind usage; .escapement absent */ }
 func TestInitMarkerNeedsGit(t *testing.T) {
-	// plain directory (no git init) with CLAUDE.md: esc init --json --marker end -> exit 2, kind "usage"; nothing written
+	// plain dir -> exit 2, kind usage, detail contains "not a git repository"; PATH without git -> exit 2, detail contains "git";
+	// nothing written in either case
 }
-func TestInitOverExistingConfigStaysUsage4(t *testing.T) {
-	// second esc init --json --with-skills -> exit 4, kind "usage"; config.json bytes unchanged
-}
+func TestInitTTYSkipsUntrackedFile(t *testing.T)      { /* untracked CLAUDE.md on a TTY: no placement question, the skip reason printed */ }
+func TestApplyMarkerDefaultRunsNoGit(t *testing.T)    { /* PATH without git: applyMarker(placeDefault) returns nil, nil */ }
+func TestInitOverExistingConfigStaysUsage4(t *testing.T) { /* second init --json --with-skills -> exit 4, kind usage, bytes unchanged */ }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+Add to `containment_parity_test.go`: `.escapement/config.json` as a symlink (to an absent file, and to a real file). `esc init` and `esc init --json` exit 4, kind `containment`, and write nothing.
 
-Run: `go test ./internal/cli -run 'TestInit' -v`
-Expected: FAIL (`flag provided but not defined: -with-skills`; no question).
+- [ ] **Step 2: Run** `go test ./internal/cli -run 'TestInit|TestApplyMarker|Parity' -v`. Expected: FAIL.
 
-- [ ] **Step 3: Implement**
+- [ ] **Step 3: Implement.** Two moves in `cmdInit`, named in the commit message: (1) the reader `br` is made right after detection and before the greenfield early return, so the skills question is asked in a greenfield repo too; (2) the placement offer and `applyMarker` take that same `br`. Order after `detectExisting`: `os.Lstat(config.json)` (symlink is `esc.Containmentf("refusing to write %s: it is a symlink", path)`, any other existing file the existing usage error); validate `--marker` (value, then `isGitRepo`, with the reason); make `br` when `!o.json`, interactive, and a question remains; `askSkills` when `!*withSkills && br != nil`; build the config (Decision 7); save once; scaffold (notices only in human mode); then `applyMarker` with the flag's position, or `offerPlacement(..., br)`. `offerPlacement` and `applyMarker` filter with `markerEligible`.
 
-Order inside `cmdInit`, after `detectExisting` and before `config.EnsureDir`: validate `--marker` (value, then `isGitRepo`), then resolve one reader: `br` is non-nil only when `!o.json`, the run is interactive (`initInteractive(*yes)`), and a question remains to ask. Ask `askSkills` when `!*withSkills && br != nil`. Build the config with `configTemplate(targets)`, then prepend the built-in source and add `skills` (Decision 7). Save once. Then scaffold, print, and run placement: with `--marker`, `applyMarker` with that position and no question; else `offerPlacement(..., br)`. In `--json` mode run `applyMarker` with `io.Discard` as stdout and write the result with `skills` and `marked`. `askSkills` reads with `readBoundedLine(br, maxOfferAnswerBytes)`.
+- [ ] **Step 4: README.** Replace "On a terminal, `esc init` then asks one question: `Place the marker now? [y/N]`." with "On a terminal, `esc init` first asks `Add the esc skills to this repo? [y/N]`, then `Place the marker now? [y/N]`. Press Enter twice to keep both defaults: no skills, and the block goes below the file's title. The marker question covers only files git tracks with no uncommitted changes."
 
-- [ ] **Step 4: Update the README paragraph**
+- [ ] **Step 5: Run** `go test ./...`, `go run ./docs/usage-map/gen`. Expected: PASS; the map gains the init flags. Add `TestInitWithSkillsThenSyncWritesOnlySkills` (Task 3) here if it was deferred.
 
-Replace the sentence "On a terminal, `esc init` then asks one question: `Place the marker now? [y/N]`." with: "On a terminal, `esc init` first asks `Add the esc skills to this repo? [y/N]`, then `Place the marker now? [y/N]`. Press Enter twice to keep both defaults: no skills, and the block goes below the file's title." Keep the rest of the paragraph.
-
-- [ ] **Step 5: Run the tests to verify they pass**
-
-Run: `go test ./...` and `go run ./docs/usage-map/gen`
-Expected: PASS; `data.generated.js` gains the two init flags.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add internal/cli README.md docs/usage-map/data.generated.js
-git commit -m "feat(cli): esc init offers the esc skills and takes --with-skills and --marker"
-```
+- [ ] **Step 6: Commit** `feat(cli): esc init offers the esc skills and takes --with-skills and --marker`.
 
 ---
 
-### Task 6: The skill lint harness
+### Task 7: The skill lint harness (R7)
 
 **Files:**
-- Create: `internal/cli/skilllint_test.go` (all lint code is test code; nothing ships in the binary)
+- Create: `internal/cli/skilllint_test.go` (all lint code is test code)
 
 **Interfaces:**
-- Consumes: `usage` (`internal/cli/cli.go`), `Run`, `allKinds`, the engine source files.
+- Consumes: `usage`, `Run`, `allKinds`, `internal/engine` source.
 - Produces (test-only, package `cli`):
-  - `type cliSurface struct{ flags map[string]map[string]bool }`: key is the command path (`"sync"`, `"pack add-skill"`).
-  - `func probeCLI(t *testing.T) cliSurface`: command paths from every `usage` line matching `^  esc ([a-z][a-z-]*(?: [a-z][a-z-]*)?)` (take only the words before the first `[` or `-`), flags by running `Run(t.TempDir(), append(strings.Fields(path), "-h"), &out, &errb)` and matching both buffers line by line with `^  -(\S+)(?: (\S+))?$`.
-  - `type findingVocab struct{ states, kinds, causes []string }`
-  - `func scanFindingVocab(t *testing.T) findingVocab`: parse `../engine/*.go` (not `_test.go`) with `go/parser`; collect the string values of constants whose type is `State` or `SkipCause`, and of untyped string constants named `Kind*` in `status.go` (the non-artifact kinds, `KindBuiltinVersion` included).
-  - `func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []string`: returns one message per problem.
-  - `var requiredStopRules = []string{...}` (exact text below).
+  - `type cliSurface struct{ flags map[string]map[string]bool }` keyed by command path (`"sync"`, `"pack add-skill"`).
+  - `func probeCLI(t *testing.T) cliSurface`: paths from each `usage` line matching `^  esc ([a-z][a-z-]*(?: [a-z][a-z-]*)?)` (words before the first `[` or `-`); flags from `Run(t.TempDir(), append(strings.Fields(path), "-h"), &out, &errb)`, both buffers, pattern `^  -(\S+)(?: (\S+))?$`.
+  - `type findingVocab struct{ states, kinds, locals, causes []string }`; `func scanFindingVocab(t *testing.T) findingVocab`: `go/parser` over `../engine/*.go` (not tests); `states` = constants of type `State` (status.go), `kinds` = untyped string constants named `Kind*` in `status.go` only, `locals` = constants of type `LocalState`, `causes` = constants of type `SkipCause`.
+  - `func lintSkill(name string, body []byte, cli cliSurface, vocab findingVocab) []string`; `var requiredStopRules []string` (below).
 
-The rules `lintSkill` enforces (each a message that names the skill and the line):
+Before every check, `lintSkill` removes HTML comments (`<!-- ... -->`), so text inside them never satisfies a required check. Rules, each producing a message that names the skill and the line:
 
-1. Frontmatter: first line `---`; a `name:` equal to `name`; a non-empty `description:` of at most 1024 bytes; closed by `---`.
-2. Commands: tokenize every inline code span and every fenced-block line. A token exactly `esc` starts a command. The next token is the subcommand; after `pack`, the one after that too. Then every token that starts with `-` until a token in `| || && ; )` or the end is a flag; strip `=value`. A token in `<...>` is a placeholder and is skipped. The command path must be a key of `cli.flags`. Each flag must start with `--` and its name must be in `cli.flags[path]`.
-3. Kinds: the skill has a heading `## When a command fails` followed by a table whose header row's first cell is `` `error.kind` ``. Every row's first cell is one backticked word. The set of those words equals the set of `allKinds`, no more and no fewer, no duplicates. The rows for `signature`, `lock-mismatch`, and `containment` have a third cell that starts with `Stop.`
-4. Stop rules: the skill has a heading `## Stop for the human`, and every line of `requiredStopRules` appears verbatim under it.
-5. Order: the first occurrence of `` `esc diff `` or `` `esc render `` (in prose or code) comes after the first occurrence of `esc status --json`.
-6. No U+2014 and no U+2013 anywhere.
-7. pack-authoring checks: outside code spans and fences, no word of three or more capital letters unless it is in `{"JSON", "TTY", "CI", "URL", "MCP", "SHA", "PR", "API", "YAML", "OS", "README", "CHANGELOG", "AGENTS", "CLAUDE", "GEMINI", "GOVERNANCE", "SKILL"}`; no bold span (`**...**`) longer than four words; the file is at most 220 lines.
-8. Install line: every line that names `install.sh` contains `ESC_VERSION=` and does not contain `/main/`.
-9. For `esc-maintain` only: every value in `vocab.states`, `vocab.kinds`, and `vocab.causes` appears as a backticked word in the skill.
-10. Each command line in a fenced block appears in at most one fenced block of the skill (the skill states each command once).
+1. Frontmatter: first line `---`; `name:` equals `name`; `description:` non-empty, at most 1024 bytes; closed by `---`.
+2. Commands in code: every inline code span and fenced line is tokenized; a token `esc` followed by a word starts a command (a bare `esc` with nothing after it is not one); after `pack`, the next word too; then each token that starts with `-` until `|`, `||`, `&&`, `;`, `)` or the end is a flag (strip `=value`; skip `<...>`). The path must exist; each flag must start with `--` and exist for that path.
+3. Commands in prose: outside code, each `esc <word>` whose word is a command path checks its flags as in rule 2 when flags follow; a word within edit distance 2 of a command path, and not equal to one, is a misspelled command. Other prose (`esc keeps`, `the esc skills`) is not a command. Reason: R7 wants prose linted, and a plain verb after the product name must not fail.
+4. Kinds: a heading `## When a command fails` followed by a table whose first header cell is `` `error.kind` ``. The first cells are single backticked words whose set equals `allKinds` with no duplicates. The rows for `signature`, `lock-mismatch`, `containment`, `constraint`, and `manifest` have a third cell that starts with `Stop.`
+5. Stop rules: a heading `## Stop for the human`, and every line of `requiredStopRules` appears verbatim between it and the next `## ` heading.
+6. Force: any line that names `--force` outside the Stop section contains `the human's yes`.
+7. Order: the first `esc diff` or `esc render` (code or prose) comes after the first `esc status --json`.
+8. No U+2014, no U+2013.
+9. Caps: outside code, a word is a maximal run of `[A-Za-z0-9_]`. A word of three or more letters that are all capitals, with no `_` and no digit, is emphasis unless it is in `{JSON, TTY, URL, MCP, SHA, API, YAML, README, CHANGELOG, AGENTS, CLAUDE, GEMINI, GOVERNANCE, SKILL, HTML, PATH}`. Words with `_` (`ESC_SKIP_VERIFY`, `ESC_VERSION`) are environment names and pass. No bold span longer than four words. At most 220 lines.
+10. Install: a line that names `install.sh` contains `ESC_VERSION=` and not `/main/`.
+11. `esc-maintain` only: a heading `## Findings` followed by a table; for each word in `states`, `kinds`, `locals`, and `causes`, exactly one row has that backticked word alone in its second cell (Value). Deleting the `occupied` row fails.
+12. A fenced command line appears in at most one fenced block of the skill.
 
-`requiredStopRules` (exact; Tasks 7 and 8 copy these lines into every skill):
+`requiredStopRules` (exact; Tasks 8 and 9 copy them into every skill):
 
 ```text
 In each case, show the human what you found and ask before you go on.
 - Error kind `signature` or `lock-mismatch` (exit 3): stop. A failed signature or a moved tag is a security event.
-- Error kind `containment`: stop. esc refused to read or write through a link or outside its directory, and that is a security event.
+- Error kind `containment`: stop. escapement refused to read or write through a link or outside its directory, and that is a security event.
+- Error kind `constraint` or `manifest`: stop. The pack, the repo's acknowledgments, or the esc version needs a human decision.
 - Never set `"trust": "unsigned"` to get past an error. Set it only for a local pack directory, after the human says yes for that source.
 - Never edit the allowed signers file. Ask the human to add or remove a signer line.
 - Never change a pin or the lockfile to make an error go away. That change hides the event the error reports.
 - Never set `ESC_SKIP_VERIFY`. It turns off the signature check on the esc download.
 - Never delete or edit `.escapement/escapement.lock`. Sync uses it to recognize a hand edit.
 - If the lockfile is broken, restore it from git.
-- Never delete `.escapement/config.json`. If `esc init` fails with kind `usage` because that file exists, esc is already set up here: use esc-configure.
-- Never run `esc sync --force` without the human's yes. Before you ask, show what force would change: `esc diff` for block and file artifacts, and a list of the skill files and MCP entries it would overwrite or remove.
-- If you cannot show what force would change, do not ask for force. Stop.
-- Never move or delete an occupied file or directory. esc did not create it, so it is not yours to remove.
-- Never delete team files so that a retirement can go through. esc keeps them on purpose.
+- Never delete `.escapement/config.json`. If `esc init` fails with kind `usage` because that file exists, escapement is already set up here: use esc-configure.
+- Never run `esc sync --force` without the human's yes. Before you ask, run `esc diff --json` and show the human every change it lists.
+- If `esc diff --json` fails, do not ask for force. Stop.
+- Never move or delete an occupied file or directory. escapement did not create it, so it is not yours to remove.
+- Never delete team files so that a retirement can go through. escapement keeps them on purpose.
 - Never add a line to `allow_custom_target_files`. That line is the human's acknowledgment.
 - Never copy a skill into `.claude/skills` or `.agents/skills` by hand. The first sync reports a copy it did not write as `occupied`.
 - Never change files in the home directory. A `duplicate` on a finding describes the human's own setup.
 - Run `esc status --json` before `esc diff` or `esc render`. If a later command fails in a way that status did not report, stop.
 ```
 
-- [ ] **Step 1: Write the positive-control tests** (each feeds `lintSkill` a synthetic skill and checks one message):
+- [ ] **Step 1: Write the tests** (each feeds `lintSkill` a synthetic skill; one message expected):
 
 ```go
-func goodSkill(name string) []byte // frontmatter + "## Stop for the human" with requiredStopRules + a complete kind table + "`esc status --json`" before "`esc diff`"
-
-func TestSkillLintAcceptsGoodSkill(t *testing.T)         // lintSkill("esc-setup", goodSkill("esc-setup"), probeCLI(t), vocab) == nil
-func TestSkillLintCatchesRenamedFlag(t *testing.T)       // "`esc sync --forse`" -> a message containing "sync --forse"
-func TestSkillLintCatchesSingleDashFlag(t *testing.T)    // "`esc status -json`" -> message containing "-json"
-func TestSkillLintCatchesUnknownCommand(t *testing.T)    // "`esc stauts --json`" -> message containing "stauts"
-func TestSkillLintCatchesUnknownKind(t *testing.T)       // extra row "`fetch-error`" -> message containing "fetch-error"
-func TestSkillLintCatchesMissingKind(t *testing.T)       // drop the `fetch` row -> message containing "fetch"
-func TestSkillLintCatchesSoftStop(t *testing.T)          // `containment` row says "Retry." -> message containing "containment"
-func TestSkillLintCatchesMissingStopRule(t *testing.T)   // each requiredStopRules line removed in turn -> a message quoting it
-func TestSkillLintCatchesDiffBeforeStatus(t *testing.T)  // "`esc diff`" before the first "esc status --json" -> message
-func TestSkillLintCatchesDashes(t *testing.T)            // "a \u2014 b" and "a \u2013 b" (Go string escapes) -> two messages
-func TestSkillLintCatchesCaps(t *testing.T)              // "NEVER do this" -> message containing "NEVER"
-func TestSkillLintCatchesInstallFromMain(t *testing.T)   // ".../main/install.sh | bash" -> message
-func TestSkillLintMaintainVocab(t *testing.T)            // goodSkill("esc-maintain") without "`occupied`" -> message containing "occupied"
-func TestProbeCLIFindsRealFlags(t *testing.T) {
-	s := probeCLI(t)
-	// s.flags["init"] has "with-skills", "marker", "yes", "json"; s.flags["sync"] has "force", "json";
-	// s.flags["status"] has "check", "json"; s.flags["pack add-skill"] has "ref", "only"; s.flags["render"] has "stdout"
-}
-func TestScanFindingVocab(t *testing.T) {
-	v := scanFindingVocab(t)
-	// states include "in-sync", "occupied", "check-overdue"; kinds include "pack", "update-check", "constraint", "builtin-version";
-	// causes include "hand-edited", "unmanaged-dir-at-target", "orphan-dir-edited"
-}
+func goodSkill(name string) []byte // valid frontmatter, a complete kind table, the Stop section, "`esc status --json`" before "`esc diff`"
+func TestSkillLintAcceptsGoodSkill(t *testing.T)
+func TestSkillLintCatchesRenamedFlag(t *testing.T)      // "`esc sync --forse`"
+func TestSkillLintCatchesSingleDashFlag(t *testing.T)   // "`esc status -json`"
+func TestSkillLintCatchesUnknownCommand(t *testing.T)   // "`esc stauts --json`"
+func TestSkillLintCatchesProseTypo(t *testing.T)        // "run esc stauts" in prose; and "esc keeps them" passes
+func TestSkillLintCatchesProseBadFlag(t *testing.T)     // "run esc sync --forse" in prose
+func TestSkillLintBareEscIsNotACommand(t *testing.T)    // "`esc`" alone passes
+func TestSkillLintCatchesUnknownKind(t *testing.T)      // extra row `fetch-error`
+func TestSkillLintCatchesMissingKind(t *testing.T)      // no `fetch` row
+func TestSkillLintCatchesSoftStop(t *testing.T)         // each of the five stop kinds in turn says "Retry."
+func TestSkillLintCatchesMissingStopRule(t *testing.T)  // each requiredStopRules line removed in turn
+func TestSkillLintStopRuleOutsideSection(t *testing.T)  // a required line moved above the Stop heading
+func TestSkillLintIgnoresHTMLComments(t *testing.T)     // the Stop section only inside <!-- --> fails
+func TestSkillLintCatchesForceWithoutYes(t *testing.T)  // "run `esc sync --force`" in Steps without "the human's yes"
+func TestSkillLintCatchesDiffBeforeStatus(t *testing.T)
+func TestSkillLintCatchesDashes(t *testing.T)           // "a \u2014 b" and "a \u2013 b" (Go escapes)
+func TestSkillLintCatchesCaps(t *testing.T)             // "NEVER" fails; "ESC_SKIP_VERIFY" and "JSON" pass
+func TestSkillLintCatchesInstallFromMain(t *testing.T)
+func TestSkillLintMaintainNeedsEveryRow(t *testing.T)   // goodSkill("esc-maintain") minus the `occupied` row; minus the `amended` row
+func TestProbeCLIFindsRealFlags(t *testing.T)           // init: with-skills, marker, yes, json; sync: force, json; status: check, json; diff: json, against, source; pack add-skill: ref, only; render: stdout
+func TestScanFindingVocab(t *testing.T)                 // states has "version-behind", "occupied"; kinds has "builtin-version", "pack" and not "block"; locals == ["none","amended"]; causes has "team-file-at-pack-path"
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [ ] **Step 2: Run** `go test ./internal/cli -run 'TestSkillLint|TestProbeCLI|TestScanFindingVocab' -v`. Expected: FAIL to compile.
 
-Run: `go test ./internal/cli -run 'TestSkillLint|TestProbeCLI|TestScanFindingVocab' -v`
-Expected: FAIL to compile (`lintSkill` undefined).
+- [ ] **Step 3: Implement** with `regexp` and `strings`; no markdown parser.
 
-- [ ] **Step 3: Implement the harness** in `internal/cli/skilllint_test.go` with the signatures above. Use `regexp` and `strings` for the markdown checks; do not add a markdown parser.
+- [ ] **Step 4: Run** the same command. Expected: PASS.
 
-- [ ] **Step 4: Run the tests to verify they pass**
-
-Run: `go test ./internal/cli -run 'TestSkillLint|TestProbeCLI|TestScanFindingVocab' -v`
-Expected: PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add internal/cli/skilllint_test.go
-git commit -m "test(cli): a skill lint that checks every esc command and error kind against the real CLI"
-```
+- [ ] **Step 5: Commit** `test(cli): a skill lint that checks every esc command, error kind, and finding against the real CLI`.
 
 ---
 
-### Task 7: The esc-setup skill
+### Task 8: The esc-setup skill
 
 **Files:**
-- Modify: `skills/esc-setup/SKILL.md`
-- Modify: `internal/cli/skilllint_test.go` (add `TestEmbeddedSkillsPassLint`)
+- Modify: `skills/esc-setup/SKILL.md`, `internal/cli/skilllint_test.go` (`TestEmbeddedSkillsPassLint`, `var lintedSkills = []string{"esc-setup"}`; Task 9 removes the list)
 
-**Interfaces:**
-- Consumes: Task 6 `lintSkill`, `probeCLI`, `scanFindingVocab`, `requiredStopRules`. `skills.FS`.
-- Produces: `TestEmbeddedSkillsPassLint`, which lints each skill named in `var lintedSkills = []string{"esc-setup"}`. Task 8 removes that list.
+The skill keeps every step of the README paste-in prompt (README `#set-up-esc-in-a-repo-with-your-agent`). Sections in order:
 
-The skill keeps every step of the README paste-in prompt (README `#set-up-esc-in-a-repo-with-your-agent`). Sections, in order:
-
-1. Title and one paragraph: what the skill does, and that the human only starts it. Say that the human may have pointed the agent at this file in the esc repository at a release tag, because the skill is not in the repo yet.
-2. `## Commands`: one fenced block, each command once: `esc version`, `cosign version`, the install line ``curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/<tag>/install.sh | ESC_VERSION=<tag> bash``, `esc init --json`, `esc init --json --with-skills`, `esc init --json --marker <above|end>` (state that the two flags combine), `esc status --json`, `esc render --stdout`, `esc sync --json`, `esc status --check --json`. Plus `git switch -c esc-setup`, `git status --porcelain`, `gh pr create`.
+1. Title and one paragraph: what the skill does; the human only starts it; the human may point the agent at this file in the esc repository at a release tag, because the skill is not in the repo yet.
+2. `## Commands`: one fenced block, each command once: `esc version`, `cosign version`, ``curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/<tag>/install.sh | ESC_VERSION=<tag> bash``, `esc init --json --with-skills --marker <above|end>` (say each flag is passed only after a yes), `esc status --json`, `esc render --stdout`, `esc sync --json`, `esc status --check --json`, `git status --porcelain`, `git switch -c esc-setup`, `gh pr create`.
 3. `## Steps`:
-   - Ask the human for the pack repo (git URL, or "none yet") and the release tag to install. Never install from `main`.
-   - Install: run `esc version`. If it fails, run `cosign version`. If cosign is missing, stop and ask the human to install it (link the sigstore install page). Then run the install line and `esc version` again.
-   - Start from a clean tree on a branch: `git status --porcelain` must be empty, else ask the human to commit or stash. Then `git switch -c esc-setup`.
-   - Overlap report (README step 1): read `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.claude/skills/`, `.agents/skills/`, `.claude/rules/`, and `.mcp.json`. List, section by section, what the pack's rules also cover. For each item recommend one of: keep the team's text, let the pack rule stand, or propose the change to the pack as a pull request. Say why nothing is lost: esc keeps everything outside its managed block and reports it as a local amendment.
-   - Ask two questions: add the esc skills (default no), and place the block marker, above or at the end (default no).
-   - Run `esc init --json` with `--with-skills` and `--marker` only for a yes. Branch on the kind table. On kind `usage` because `config.json` exists, switch to esc-configure.
-   - Targets (README step 2): when `CLAUDE.md` imports `AGENTS.md` (a line `@AGENTS.md`), set `targets` to `["agents", "skills", "mcp"]`, so the block lands once and the skills and MCP servers still render.
-   - Pack (README step 3): a git source with a `ref` at a signed tag. Ask the human to add the signer line to `.escapement/allowed_signers`. With no pack yet: copy `examples/packs/acme-org` from the esc repository into a new pack repo next to this one, remove its fictional rules, skill, catalog, and MCP entry before the first sync, and point at it as a local path with no `ref`. That needs `"trust": "unsigned"`: ask the human first (stop rule).
-   - Preview (README step 4): `esc status --json`, then `esc render --stdout`. Show the human what will land. Wait for a yes.
-   - Sync: `esc sync --json`, then `esc status --check --json`. Show both results. Explain each `skipped` entry with esc-maintain's findings table.
-   - CI (README step 5): when the pack is a git source, add the GitHub Action with `version: <tag>` (show the YAML from the README "Quick start" step 5). With a local pack, skip it and tell the human why: the sibling path does not exist in CI.
-   - Commit and pull request (README step 6): commit `.escapement/` with the lockfile and the rendered files on the branch. Ask the human before you push or open the pull request.
-   - Report (README step 7): give the human a list of what this skill and the docs did not tell you, to send upstream.
-4. `## When a command fails`: the kind table (all ten kinds; actions from the phase 3 Kinds table, "What a skill does"). Exit column per that table.
+   - Ask the human for the pack repo (git URL, or "none yet") and the release tag. Never install from `main`.
+   - Install: run `esc version`. If it works, compare its version with the chosen tag (R6). On a mismatch, ask the human: reinstall at the tag, or stop. If `esc version` fails, run `cosign version`; if cosign is missing, stop and ask the human to install it. Then run the install line and `esc version` again, and compare again.
+   - Clean tree and branch: `git status --porcelain` must print nothing, else ask the human to commit or stash. Then `git switch -c esc-setup`.
+   - Overlap report (README step 1): read `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.claude/skills/`, `.agents/skills/`, `.claude/rules/`, `.mcp.json`; list, section by section, what the pack also covers; recommend keep, let the pack rule stand, or propose the change to the pack. escapement keeps everything outside its block as a local amendment.
+   - Ask two questions: add the esc skills (default no); place the block marker above or at the end (default no). Say the marker goes only into files git tracks with no uncommitted changes.
+   - Run `esc init --json`, adding `--with-skills` and `--marker` only for a yes. Branch on the kind table; on kind `usage` because `config.json` exists, switch to esc-configure. Show `marked`.
+   - Targets (README step 2): when `CLAUDE.md` imports `AGENTS.md` (a line `@AGENTS.md`), set `targets` to `["agents", "skills", "mcp"]`.
+   - Pack (README step 3): a git source with a `ref` at a signed tag; ask the human to add the signer line. No pack yet: copy `examples/packs/acme-org` into a new pack repo next to this one, remove its fictional rules, skill, catalog, and MCP entry, and point at it as a local path with no `ref`. That needs `"trust": "unsigned"`: ask the human first.
+   - Preview (README step 4): `esc status --json`, then `esc render --stdout`; show what will land; wait for a yes.
+   - Sync: `esc sync --json`, then `esc status --check --json`; show both; explain each `skipped` entry with esc-maintain's findings table.
+   - CI (README step 5): with a git pack source, add the GitHub Action with `version: <tag>`; with a local pack, skip it and say why.
+   - Commit and pull request (README step 6): commit `.escapement/` with the lockfile and the rendered files; ask the human before you push or open the pull request.
+   - Report (README step 7): a list of what the skill and the docs did not tell you.
+4. `## When a command fails`: the kind table (all ten kinds; actions from the phase 3 Kinds table; `constraint` also covers the older-esc refusal: tell the human the version the detail names).
 5. `## Stop for the human`: `requiredStopRules`, verbatim.
 
-- [ ] **Step 1: Write the failing test**
-
-```go
-func TestEmbeddedSkillsPassLint(t *testing.T) {
-	cli, vocab := probeCLI(t), scanFindingVocab(t)
-	for _, name := range lintedSkills {
-		body, err := fs.ReadFile(skills.FS, name+"/SKILL.md")
-		// err == nil; for _, p := range lintSkill(name, body, cli, vocab) { t.Error(p) }
-	}
-}
-```
-
-- [ ] **Step 2: Run it to verify it fails**
-
-Run: `go test ./internal/cli -run TestEmbeddedSkillsPassLint -v`
-Expected: FAIL (the draft has no Stop section and no kind table).
-
-- [ ] **Step 3: Write `skills/esc-setup/SKILL.md`** with the sections above. Run the `docs/pack-authoring.md` checklist over it by hand.
-
-- [ ] **Step 4: Run the tests to verify they pass**
-
-Run: `go test ./...`
-Expected: PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add skills/esc-setup internal/cli/skilllint_test.go
-git commit -m "feat(skills): esc-setup replaces the README setup prompt"
-```
+- [ ] **Step 1: Write** `TestEmbeddedSkillsPassLint` (reads each `lintedSkills` entry's `SKILL.md` from `skills.FS`; every `lintSkill` message is a `t.Error`).
+- [ ] **Step 2: Run** `go test ./internal/cli -run TestEmbeddedSkillsPassLint -v`. Expected: FAIL (draft).
+- [ ] **Step 3: Write** `skills/esc-setup/SKILL.md`; run the `docs/pack-authoring.md` checklist by hand.
+- [ ] **Step 4: Run** `go test ./...`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(skills): esc-setup replaces the README setup prompt`.
 
 ---
 
-### Task 8: The esc-configure and esc-maintain skills
+### Task 9: The esc-configure and esc-maintain skills
 
 **Files:**
-- Modify: `skills/esc-configure/SKILL.md`, `skills/esc-maintain/SKILL.md`
-- Modify: `internal/cli/skilllint_test.go` (`TestEmbeddedSkillsPassLint` reads the skill list from the embedded `pack.json`; remove `lintedSkills`)
+- Modify: `skills/esc-configure/SKILL.md`, `skills/esc-maintain/SKILL.md`, `internal/cli/skilllint_test.go` (lint every entry of the embedded `pack.json`; assert exactly the three names; remove `lintedSkills`)
 
-**Interfaces:**
-- Consumes: Task 6 and Task 7 tests.
-- Produces: nothing new.
-
-**esc-configure**, sections: title paragraph; `## Commands` (`esc status --json`, `esc update --json --source <source> --ref <tag>`, `esc diff`, `esc sync --json`); `## Steps` with one subsection per change, each ending with `esc status --json` to validate the edit:
-- Add a pack: append `{"source": "<git url>//<dir>", "ref": "<tag>"}` to `packs`. Ask the human for the signer line (stop rule).
-- Remove a pack: delete its entry. Explain retirement: the next sync removes only what the pack wrote, keeps team files, and declines a directory with an edited pack file. Read the result with esc-maintain.
-- Add or remove the esc skills: the entry is exactly `{"source": "builtin:esc"}`, with no `ref` and no `trust`. It follows the esc version on each machine. Teammates on different esc versions see one `builtin-version` note, not drift.
-- Move a pin: `esc update --json --source <source> --ref <tag>`, then `esc status --json`, then `esc diff`, then show the human, then `esc sync --json` after a yes. `update` refuses `builtin:esc` with kind `usage`.
-- Targets: edit `targets` (names from `docs/reference.md` "Targets"); leave it out for every default target; `agents-skills` is opt-in.
-- `report_amendments`: `"metrics"` or `"off"`. It can only lower what a pack asks for.
-- Trust and signers: human decisions, by the stop rules.
+**esc-configure**: title; `## Commands` (`esc status --json`, `esc update --json --source <source> --ref <tag>`, `esc diff --json`, `esc sync --json`); `## Steps`, each change ending with `esc status --json`:
+- Add a pack: append `{"source": "<git url>//<dir>", "ref": "<tag>"}`; ask the human for the signer line.
+- Remove a pack: delete its entry; explain retirement (removes only what the pack wrote, keeps team files, declines a directory with an edited pack file); read the result with esc-maintain.
+- Add the esc skills (R6): add `{"source": "builtin:esc"}` with no `ref` and no `trust`; when `targets` is set and lacks `skills`, add `skills`; raise the GitHub Action `version` input to the first esc release that has built-in packs, because CI on an older esc stops on `builtin:esc`. Remove them: delete the entry (retirement as above).
+- Move a pin: `esc update --json ...`, `esc status --json`, `esc diff --json`, show the human, `esc sync --json` after a yes. `update` refuses `builtin:esc` with kind `usage`.
+- Targets: edit `targets` (names from `docs/reference.md` "Targets"); omit it for every default target; `agents-skills` is opt-in.
+- `report_amendments`: `"metrics"` or `"off"`; it only lowers what a pack asks for.
+- Trust and signers: the human decides (stop rules).
 Then the kind table and the stop rules.
 
-**esc-maintain**, sections: title paragraph; `## Commands` (`esc status --json`, `esc diff`, `esc sync --json`, `esc update --json --source <source> --ref <tag>`); `## Findings`: one table row per vocabulary word, with the columns "Field", "Value", "What it means", "Do this". It must cover every value from `scanFindingVocab`:
-- `managed` states: `in-sync` (nothing), `altered` (show `esc diff`; ask the human to move the edit outside the block or into the pack; force only by the stop rule), `stale` and `missing` (`esc sync --json`), `orphan` (`esc sync --json` removes it; with an `alteration`, sync leaves it, and force follows the stop rule; with team files, sync keeps them), `occupied` (stop; show the path; the human moves it aside or confirms; never move or delete it), `constraint-violated` (show `detail`; a missing acknowledgment is the human's line to add), `pack-stale` (an update exists: show it and move the pin with esc-configure after a yes), `check-overdue` (the last update check failed: tell the human).
-- Finding kinds: `pack` (a pin not in the lockfile: `esc sync --json`), `update-check`, `constraint`, `builtin-version` (teammates use different esc versions; suggest one version for the team. When this esc is newer, `esc sync` moves the skills forward. When it is older, or a dev build on skills from a release, sync leaves them and prints a notice: the fix is to install the esc version the note names, or newer, never a lockfile edit).
-- `local`: `none`, `amended` (the team's own content: nothing to do, never remove it).
-- `duplicate`: report it; never change the home directory.
-- Skip causes from `esc sync --json` `skipped`: `hand-edited`, `orphan-dir-unmanaged`, `orphan-dir-edited`, `orphan-block-edited`, `orphan-file-edited`, `unmanaged-dir-at-target`, `unmanaged-file-at-target`, each with its action.
-- Old YAML files: kind `old-format`. Without `pack` in the error, convert the file named by `file` with the steps in `docs/reference.md`, "Converting from YAML". With `pack`, ask the human to move the pin to a release that has `pack.json`.
+**esc-maintain**: title; `## Commands` (`esc status --json`, `esc diff --json`, `esc sync --json`, `esc update --json --source <source> --ref <tag>`, and the esc-setup install line for an upgrade); `## Findings`: one row per vocabulary word, columns Field, Value, What it means, Do this:
+- `managed`: `in-sync`; `altered` (show `esc diff --json`; move the edit outside the block or into the pack; force only with the human's yes); `stale`, `missing` (`esc sync --json`); `orphan` (sync removes it; with an alteration, sync leaves it; team files stay); `occupied` (stop; show the path and detail; the human moves the file aside); `constraint-violated` (show the detail; an acknowledgment line is the human's to add); `pack-stale` (an update exists; move the pin with esc-configure after a yes); `check-overdue` (tell the human); `version-behind` (R1e: tell the human which esc version the detail names; offer to upgrade esc with the esc-setup install step at that version; `esc sync --force` installs this binary's skills only with the human's yes after `esc diff --json`).
+- `kind`: `pack`, `update-check`, `constraint`, `builtin-version` (the `version-behind` row's action).
+- `local`: `none`, `amended` (the team's own content; never remove it).
+- `skipped` causes: `hand-edited`, `orphan-dir-unmanaged`, `orphan-dir-edited`, `orphan-block-edited`, `orphan-file-edited`, `unmanaged-dir-at-target`, `unmanaged-file-at-target`, `team-file-at-pack-path`, each with its action.
+- `duplicate`: report it; never change the home directory (one row, Field `duplicate`).
+- Old YAML: kind `old-format`; without `pack`, convert the file named by `file` with `docs/reference.md` "Converting from YAML"; with `pack`, ask the human to move the pin.
+- The older-esc refusal (kind `constraint` from `esc sync`): the same action as `version-behind`.
 Then the kind table and the stop rules.
 
-- [ ] **Step 1: Change `TestEmbeddedSkillsPassLint`** to load `pack.LoadFS(skills.FS, "builtin:esc")` and lint every entry's `DirName`. Assert the list is exactly `esc-setup`, `esc-configure`, `esc-maintain`.
-
-- [ ] **Step 2: Run it to verify it fails**
-
-Run: `go test ./internal/cli -run TestEmbeddedSkillsPassLint -v`
-Expected: FAIL for `esc-configure` and `esc-maintain` (draft bodies).
-
-- [ ] **Step 3: Write both skills.** Run the `docs/pack-authoring.md` checklist over each.
-
-- [ ] **Step 4: Run the tests to verify they pass**
-
-Run: `go test ./...`
-Expected: PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add skills internal/cli/skilllint_test.go
-git commit -m "feat(skills): esc-configure and esc-maintain"
-```
+- [ ] **Step 1: Change** `TestEmbeddedSkillsPassLint` as above.
+- [ ] **Step 2: Run** it. Expected: FAIL for the two drafts.
+- [ ] **Step 3: Write** both skills; run the checklist by hand.
+- [ ] **Step 4: Run** `go test ./...`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(skills): esc-configure and esc-maintain`.
 
 ---
 
-### Task 9: Docs and spec amendments
+### Task 10: Docs and spec amendments
 
-**Files:**
-- Modify: `AGENTS.md`, `CHANGELOG.md`, `docs/reference.md`, `README.md`, `install.sh:83-85`, `.goreleaser.yaml:94-95`, `docs/usage-map/infra.js:66` and `:312`, `docs/superpowers/specs/2026-11-27-ai-maintained-esc-design.md`
-- Regenerate: `docs/usage-map/data.generated.js`
+**Files:** `AGENTS.md`, `CHANGELOG.md`, `docs/reference.md`, `README.md`, `install.sh` (the "Next:" lines), `.goreleaser.yaml` (the cask caveat), `docs/usage-map/infra.js` (the agent node description and the persona step that mentions the setup prompt), `docs/superpowers/specs/2026-11-27-ai-maintained-esc-design.md`, regenerated `docs/usage-map/data.generated.js`.
 
-**Interfaces:**
-- Consumes: everything above.
-- Produces: no code.
+- [ ] **Step 1: `AGENTS.md`.** Add a bullet: **The built-in pack `builtin:esc`** is read from the binary through `fs.FS` (`skills/embed.go`), never from a cache or temp directory; it carries only skills and never appears in managed blocks, `GOVERNANCE.md`, or `PolicyDiff`, and a config with no other pack gets no policy artifacts; `trust` or `ref` on it is `ErrConfig`; it is classified like any pack against the running binary; the lock records the esc version whose skills are on disk; a release older than the lock's release (or a dev build on a release lock) refuses to sync different skills with `ErrConstraint` unless `--force`, and status reports one `version-behind` finding that fails `--check`. Add a bullet: hand-edit detection for a skill directory with a prior lock entry hashes the prior entry's `Files`, and a team file where a pack now puts one is skipped (`team-file-at-pack-path`), never overwritten, even with `--force`. In the `esc init` bullet, change the last sentence to exactly: "Init writes a detected file only on a TTY yes or an explicit `--marker` flag." Add that a marker goes only into a regular, tracked, clean file, that `--marker` where git cannot vouch is kind `usage`, that the TTY path keeps its no-undo warning and its explicit yes, and that `--with-skills` and the skills question change only `config.json`. Confirm the skill roots rule names both roots.
 
-- [ ] **Step 1: `AGENTS.md`.** Add one bullet under "Gotchas and invariants": **The built-in pack `builtin:esc`** is read from the binary through `fs.FS` (`skills/embed.go`) and never from a cache or temp directory; it carries only skills and never appears in managed blocks or `GOVERNANCE.md`; a `trust` or `ref` on it is `ErrConfig`; the lock records the esc version whose skills are on disk, and status on a binary with other skills compares the disk with the lock and adds one `builtin-version` note; sync never downgrades the skills (an older or dev-build esc writes nothing for them, prints a notice, and exits 0, with or without `--force`); a `builtin` flag on a lockfile entry only changes how status classifies an owned skill directory in that case, and under a hold it only keeps that entry; it never authorizes a read, write, or delete. In the `esc init` bullet, change the last sentence to exactly: "Init writes a detected file only on a TTY yes or an explicit `--marker` flag." Add that `--marker` outside a git repository is kind `usage` (no TTY, no undo), and that the TTY path keeps its no-undo warning and its explicit yes. Add that `--with-skills` and the TTY question only change `config.json`. The skill roots rule already stands (the ownership bullet): confirm it names both roots and leave it.
+- [ ] **Step 2: `CHANGELOG.md`.** "Added": the built-in pack and the three skills; `esc init --with-skills`, `--marker`, and the TTY question; `esc diff --json` and the fuller force preview; `builtin` on report packs; the `version-behind` finding. "Changed": an older esc refuses to sync different built-in skills; hand-edit detection on a skill upgrade; marker eligibility (tracked, clean, regular); `config.json` no longer writes an empty `"ref"`; the Task 0 fixes (pack subdirectory containment, planned skill file paths, open quotes in frontmatter, manifest version token). Upgrade note (R6): a repo that adds `builtin:esc` must raise the GitHub Action `version` input to the first release that has built-in packs, because an older esc stops on that source.
 
-- [ ] **Step 2: `CHANGELOG.md`.** Under `[Unreleased]` "Added": one entry for the built-in pack and the three skills (`builtin:esc`, `esc init --with-skills`, `--marker`, the TTY question, the `builtin-version` note, `builtin` on report packs, sync never downgrades the skills, and the engine reads the module version from Go build info when `-ldflags` did not stamp one). Under "Changed": `config.json` no longer writes an empty `"ref"`; `esc init --json` writes the marker with `--marker`.
+- [ ] **Step 3: `docs/reference.md`.** Add "The built-in pack" after "Local amendments": the config form; the config errors and their kinds; `esc_version` in the lock and Decision 2; release and dev versions (Decision 3); the older-esc refusal, the `version-behind` finding, and their exact text; the version fallback (Decision 10); the policy exclusion and the empty-policy rule; `esc update`, the update check, and `sources.json` treatment. In "`init` and `update`": `skills`, `marked`, the two flags, and marker eligibility. Add a "`diff`" subsection with the `--json` object. In "Errors": the new sources for `config`, `usage`, `constraint`, and `manifest`.
 
-- [ ] **Step 3: `docs/reference.md`.** Add a section "The built-in pack" after "Local amendments": the config form, the four config errors and their kinds, what the lock records (`esc_version`, `builtin`), the pinned status rule and the three exact note texts, the never-downgrade rule and the two notice texts (Decision 14), dev builds and the `(devel)` version (Decisions 4 and 10: a release replaces a dev lock, a dev build never replaces a release lock, a dev build on a dev lock syncs normally), the policy exclusion, and that `esc update`, `updatecheck`, and `esc pack outdated` skip it. In "`init` and `update`", add `skills` and `marked` to the init object and the two flags. In "Errors", add the new kind sources to the table rows for `config` and `usage`. Add `builtin` to the report pack fields and `builtin-version` to the finding kinds.
+- [ ] **Step 4: README, `install.sh`, `.goreleaser.yaml`.** Keep the anchor `<a id="set-up-esc-in-a-repo-with-your-agent"></a>` and the `<details>` block. Summary: "Let your coding agent do the setup (the esc-setup skill)". Body: tell your agent "Set up esc in this repo with the esc-setup skill from github.com/tensorgroup/openescapement at tag `<tag>`", link `skills/esc-setup/SKILL.md`, and say that after `esc init --with-skills` and a sync the three skills live in the repo. Keep the Balancewheel paragraph. In `install.sh` and the cask caveat, replace "paste the setup prompt from" with "ask your coding agent to run the esc-setup skill; see". Phase 6 owns the full rewrite.
 
-- [ ] **Step 4: `README.md`, `install.sh`, `.goreleaser.yaml`.** Keep the anchor `<a id="set-up-esc-in-a-repo-with-your-agent"></a>` and the `<details>` block. Change its summary to "Let your coding agent do the setup (the esc-setup skill)". Replace the pasted prompt with: tell your agent "Set up esc in this repo with the esc-setup skill from github.com/tensorgroup/openescapement at tag `<tag>`", and link `skills/esc-setup/SKILL.md`. Say that after `esc init --with-skills` and a sync, the three skills live in the repo. Keep the Balancewheel paragraph. In `install.sh` and the cask caveat, replace "paste the setup prompt from" with "ask your coding agent to run the esc-setup skill; see". The full skill-first rewrite is phase 6.
+- [ ] **Step 5: `docs/usage-map/infra.js`.** The agent node can run the esc-setup skill. The persona step becomes "Ask your agent to run the esc-setup skill. It reads the existing instruction files and lists what a pack would overlap with." Run `go run ./docs/usage-map/gen`.
 
-- [ ] **Step 5: `docs/usage-map/infra.js`.** Line 66: the agent can run the esc-setup skill. Line 312: the persona step becomes "Ask your agent to run the esc-setup skill. It reads the existing instruction files and lists what a pack would overlap with." Run `go run ./docs/usage-map/gen`.
+- [ ] **Step 6: `docs/start/`.** `grep -n "Place the marker\|esc init\|esc diff" docs/start/index.html`. The page shows non-TTY output that does not change; edit only a line that describes the TTY questions or `esc diff` on skills.
 
-- [ ] **Step 6: `docs/start/`.** `grep -n "Place the marker\|esc init" docs/start/index.html`. The page shows only non-TTY output, which does not change. Edit it only if a line describes the TTY questions.
+- [ ] **Step 7: Spec amendments.** Append "## Review changes (2026-11-27, phase 4 build)":
+  - C1 lock field `esc_version` only (Decision 1).
+  - C2 the recorded version changes only with the content (Decision 2).
+  - C3 release and dev versions (Decision 3).
+  - C4 an older esc refuses with `constraint`, exit 1, unless `--force`; status reports `version-behind` and fails `--check`. This replaces section 4's "status ... reports one builtin-version note, not drift" and "the same as a pack update" for an older binary (Decision 4, R1).
+  - C5 the policy exclusion and no policy artifacts without a policy pack (Decision 5, R4).
+  - C6 error kinds (Decision 6).
+  - C7 init question order, `--with-skills`, `--yes`, `--json`, and `config.json` by `Lstat` (Decision 7).
+  - C8 `--marker` and marker eligibility, which amend B7 and the AGENTS.md init rule (Decision 8, R5).
+  - C9 `ref` is `omitempty` (Decision 11).
+  - C10 the version falls back to Go build info (Decision 10).
+  - C11 hand-edit detection against the previous lock entry, and `team-file-at-pack-path` (Decision 14, R2).
+  - C12 `esc diff` covers every force change and gets `--json`, which amends B6 (Decision 15, R3).
+  - C13 the Task 0 fixes to phases 1 to 3 (R9).
 
-- [ ] **Step 7: Spec amendments.** Append "## Review changes (2026-11-27, phase 4 build)" with C1 to C11: C1 lock fields (Decision 1); C2 the recorded version and no churn (Decision 2); C3 pinned status and the note (Decision 3); C4 dev builds (Decision 4); C5 policy exclusion (Decision 5); C6 error kinds (Decision 6); C7 init question order, `--with-skills`, and the interplay (Decision 7); C8 `--marker`, which amends B7 (Decision 8); C9 `ref` is `omitempty` (Decision 11); C10 never downgrade, which replaces section 4's "the same as a pack update" for an older binary and for a dev binary on a release lock, while a release replaces a dev lock and a dev binary on a dev lock syncs normally (Decision 14); C11 the version falls back to Go build info, `(devel)` and any version that does not parse as semver is a dev build, and a release supersedes a dev build (Decisions 4 and 10).
+- [ ] **Step 8: Verify.** `gofmt -l .` (no output), `go vet ./...`, `go test ./...`, `perl -CSD -ne 'print "$ARGV:$.: $_" if /\x{2014}|\x{2013}/' skills/*/SKILL.md` (no output).
 
-- [ ] **Step 8: Verify**
-
-Run: `gofmt -l .` (no output), `go vet ./...`, `go test ./...`, `perl -CSD -ne 'print "$ARGV:$.: $_" if /\x{2014}|\x{2013}/' skills/*/SKILL.md` (no output).
-Expected: all pass.
-
-- [ ] **Step 9: Commit**
-
-```bash
-git add AGENTS.md CHANGELOG.md docs README.md install.sh .goreleaser.yaml
-git commit -m "docs: the built-in pack, the esc skills, and the init flags"
-```
+- [ ] **Step 9: Commit** `docs: the built-in pack, the esc skills, the init flags, and the force preview`.
 
 ---
 
 ## Open questions
 
-Resolved by the coordinator (2026-11-27): downgrade (Decision 14), the build-info version fallback (Decision 10), and `--marker` outside git (Decision 8). One stays open:
-
-1. **The setup skill before esc exists.** The agent reads `skills/esc-setup/SKILL.md` from GitHub at a tag. Phase 6 owns the README "For agents" section that tells it where to look; this phase only replaces the paste-in prompt.
+1. **The setup skill before esc exists.** The agent reads `skills/esc-setup/SKILL.md` from GitHub at a tag. Phase 6 owns the README "For agents" section; this phase only replaces the paste-in prompt.
 
 ## Self-review
 
-- Spec coverage: section 4 source form (Task 2), trust (Tasks 2, 3), `fs.FS` (Tasks 1, 3), pin (Tasks 3, 4), names (Task 3), one copy in `skills/` (Task 3), opt in (Task 5), targets and both roots (Task 3 tests). Section 5 adopter skills and every stop rule (Tasks 6 to 8). Section 6 docs for this phase (Tasks 5, 9). Phase 3 B6 (status before diff or render) is a lint rule (Task 6). Maintainer skills: phase 5, not here.
-- Type names are the same across tasks: `EscVersion`, `Builtin`, `SrcFS`, `KindBuiltinVersion`, `builtinPinned`, `withBuiltin`, `builtinMapFS`, `lintSkill`, `probeCLI`, `scanFindingVocab`, `requiredStopRules`, `lintedSkills`.
-- Review Focus: each of the five lines has a named test in its owning task.
+- Spec coverage: section 4 source form (Task 2), trust (Tasks 2, 3), `fs.FS` (Tasks 1, 3), pin and versions (Tasks 3, 4; amended by C4), names (Task 3), one copy in `skills/` (Task 3), opt in (Task 6), both roots (Task 3). Section 5 adopter skills and every stop rule (Tasks 7 to 9). Section 6 docs (Tasks 6, 10). Phase 3 B6 is a lint rule (Task 7). Panel rulings: R1 (Decisions 3, 4; Task 4), R2 (Decision 14; Task 4), R3 (Decision 15; Task 5), R4 (Decision 5; Task 3), R5 (Decisions 7, 8; Task 6), R6 (Tasks 8, 9, 10), R7 (Decision 13; Task 7), R8 (Decisions 6, 11; Tasks 2, 3, 4), R9 (Task 0).
+- One name per thing across tasks: `planBuiltin(lock) (*pack.Pack, lockfile.LockPack, error)`, `builtinBehind`, `behindDetail`, `IsRelease`, `CompareRelease(a, b)` (sign `a` minus `b`), `VersionBehind`, `KindBuiltinVersion`, `SkipTeamFileAtPackPath`, `DriftChanges`, `withBuiltin`, `builtinMapFS`, `lintSkill`, `probeCLI`, `scanFindingVocab`, `requiredStopRules`.
+- Review Focus: each line names its tests and their owning task.
