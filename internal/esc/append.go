@@ -1,7 +1,10 @@
 package esc
 
 import (
+	"errors"
+	"io"
 	"os"
+	"syscall"
 )
 
 // OpenAppend opens path for appending, creating it when absent. A symlink
@@ -26,6 +29,12 @@ func OpenAppend(path string) (*os.File, error) {
 
 // ReadFileNoFollow reads path, refusing a symlink at it with a plain error
 // (a containment refusal). An absent file keeps os.IsNotExist.
+//
+// The Lstat check names the refusal. The open uses O_NOFOLLOW and the read
+// comes from that descriptor, so a symlink swapped in after the Lstat is
+// refused too (ELOOP), with the same text, and its target is never read.
+// Windows has no O_NOFOLLOW (noFollow is 0), so there the Lstat check is
+// the only guard and the race between it and the open remains.
 func ReadFileNoFollow(path string) ([]byte, error) {
 	fi, err := os.Lstat(path)
 	if err != nil {
@@ -34,8 +43,20 @@ func ReadFileNoFollow(path string) ([]byte, error) {
 	if fi.Mode()&os.ModeSymlink != 0 {
 		return nil, Containmentf("refusing to read %s: it is a symlink", path)
 	}
-	return os.ReadFile(path)
+	afterLstat(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|noFollow, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, Containmentf("refusing to read %s: it is a symlink", path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
 }
+
+// afterLstat is a test hook between the Lstat check and the open.
+var afterLstat = func(string) {}
 
 // CreateNew writes data to path only when nothing exists there. O_EXCL
 // refuses an existing path, a symlink included, so it never writes through
