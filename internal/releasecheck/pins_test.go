@@ -581,7 +581,15 @@ func TestGoModRequiresOnlyGoldmark(t *testing.T) {
 // would verify for a newer tag.
 func TestSignerIdentityExact(t *testing.T) {
 	files := workflowFiles(t)
-	for _, rel := range []string{"install.sh", "VERIFYING.md"} {
+	scripts, err := filepath.Glob(filepath.Join(root, "tools", "*.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rels := []string{"install.sh", "VERIFYING.md", "action.yml"}
+	for _, p := range scripts {
+		rels = append(rels, filepath.ToSlash(strings.TrimPrefix(p, root)))
+	}
+	for _, rel := range rels {
 		body, ok := readRoot(t, rel)
 		if !ok {
 			t.Fatal(rel + " missing")

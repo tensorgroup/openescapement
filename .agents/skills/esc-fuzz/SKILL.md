@@ -7,7 +7,7 @@ description: Use when the weekly fuzz run fails, or when asked to fuzz esc. Runs
 
 This skill runs the fuzz targets of esc and works on one failure. The weekly run prints only the names of the failing targets, so the skill finds the failing input with a local run. It reproduces the failure and keeps the input as a regression seed. It stops for the human when the failure is in a security target. For other targets, it finds the root cause, writes the smallest fix, and drafts one commit. It commits only after the human's yes, and it never pushes.
 
-In the commands, `<package>` is a package path such as `./internal/pack`. `<target>` is a fuzz target name, such as `FuzzSafeRel`. `<time>` is the fuzz time: `60s` for a routine run, `10m` for a target that the weekly run names. `<file>` is the name of a failing input file, a hash such as `933d369cb1fa03dc`. `<run-id>` is the ID at the end of the run link in the weekly issue. `<message>` is the commit message from step 6.
+In the commands, `<package>` is a package path such as `./internal/pack`. `<target>` is a fuzz target name, such as `FuzzSafeRel`. `<time>` is the fuzz time: `60s` for a routine run, `10m` for a target that the weekly run names. `<file>` is the name of a failing input file, a hash such as `933d369cb1fa03dc`. `<run-id>` is the ID at the end of the run link in the weekly issue. `<files>` are the fix and the seed from step 6. `<message>` is the commit message from step 6.
 
 ## Commands
 

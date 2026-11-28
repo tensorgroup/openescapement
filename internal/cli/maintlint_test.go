@@ -89,6 +89,68 @@ var maintainerSkillMust = map[string][]string{
 	"esc-regen-docs":     {"git diff --cached --name-only"},
 }
 
+// maintainerStepMust are substrings the Steps section of a skill must
+// contain: the rules a final review fixed in prose, so a later edit cannot
+// drop one silently.
+var maintainerStepMust = map[string][]string{
+	"esc-release": {
+		"On the first pass of this step, stop after two minutes with no completed run.",
+		"On a return to this step from step 4 or step 5, main has a new commit, and its CI run takes time to start and end. Stop after 15 minutes with no completed run.",
+	},
+	"esc-verify-release": {
+		"If the run did not succeed, the workflow run row is fail.",
+		"The verdict is verified only when every row is pass.",
+	},
+	"esc-vuln-triage": {
+		"A module bump or a Go bump changes no input of the usage map, so this skill does not run esc-regen-docs.",
+	},
+	"esc-fuzz": {
+		"names the package by its import path",
+		"When the fix changes a file under `internal/` or `cmd/`, run the esc-regen-docs skill now",
+	},
+	"esc-regen-docs": {
+		"After the human's yes, run `git restore docs/usage-map/data.generated.js`.",
+		"Compare only the lines that the page shows, and report a difference only in those lines.",
+	},
+}
+
+// commitOrderSkills are the skills that commit in a tree that can hold the
+// human's changes. Their Commands block lists the commit commands in this
+// order: nothing is staged, add the files, show the staged diff, commit.
+var commitOrderSkills = map[string]bool{"esc-vuln-triage": true, "esc-fuzz": true, "esc-regen-docs": true}
+
+var commitOrder = []string{"git diff --cached --name-only", "git add -- <files>", "git diff --cached", "git commit -m <message>"}
+
+// lintMaintStepMust checks maintainerStepMust and, for commitOrderSkills,
+// the commit order of the Commands block.
+func lintMaintStepMust(name string, lines []skillLine, report func(int, string, ...any)) {
+	var steps []string
+	for _, l := range lines {
+		if l.section == stepsHeading && !l.fenced && !l.fence {
+			steps = append(steps, l.text)
+		}
+	}
+	text := strings.Join(steps, "\n")
+	for _, m := range maintainerStepMust[name] {
+		if !strings.Contains(text, m) {
+			report(1, "the Steps section lacks the required text %q", m)
+		}
+	}
+	if !commitOrderSkills[name] {
+		return
+	}
+	block := commandsBlock(lines)
+	next := 0
+	for _, c := range joinedCode(lines) {
+		if c.fenced && c.block == block && next < len(commitOrder) && normCode(c.code) == commitOrder[next] {
+			next++
+		}
+	}
+	if next < len(commitOrder) {
+		report(1, "the Commands block lacks %q in the order %q", commitOrder[next], commitOrder)
+	}
+}
+
 // maintCapsAllowed adds the maintainer names in capitals to capsAllowed.
 var maintCapsAllowed = func() map[string]bool {
 	m := map[string]bool{}
@@ -890,6 +952,7 @@ func lintMaintainerSkill(name string, body []byte, cli cliSurface, repo repoFact
 	lintMaintSections(name, lines, report)                       // M6
 	lintMaintRawText(raw, report)                                // M7, M8
 	lintMaintMust(name, lines, report)                           // M9
+	lintMaintStepMust(name, lines, report)                       // final review
 	return msgs
 }
 
@@ -1168,6 +1231,11 @@ func goodMaintainerSkill(name string) []byte {
 	b.WriteString(commandsHeading + "\n\n```sh\n")
 	b.WriteString("git push origin refs/tags/<tag>\n")
 	b.WriteString("tools/reproduce.sh <tag> <dir>/local.txt\n")
+	if commitOrderSkills[name] {
+		for _, c := range commitOrder {
+			b.WriteString(c + "\n")
+		}
+	}
 	for _, m := range maintainerSkillMust[name] {
 		if strings.HasPrefix(m, "--") {
 			m = "cosign verify-blob --bundle <dir>/checksums.txt.sigstore.json " + m + " <dir>/checksums.txt"
@@ -1176,7 +1244,14 @@ func goodMaintainerSkill(name string) []byte {
 	}
 	b.WriteString("```\n\n")
 	b.WriteString(stepsHeading + "\n\n")
-	b.WriteString("1. Run `git push origin refs/tags/<tag>` only after the human's yes.\n\n")
+	b.WriteString("1. Run `git push origin refs/tags/<tag>` only after the human's yes.\n")
+	for _, m := range maintainerStepMust[name] {
+		b.WriteString("   - " + m + "\n")
+	}
+	if commitOrderSkills[name] {
+		b.WriteString("2. Run `git diff --cached --name-only`, `git add -- <files>`, and `git diff --cached`. After the human's yes, run `git commit -m <message>`.\n")
+	}
+	b.WriteString("\n")
 	b.WriteString(stopHeading + "\n\n")
 	for _, r := range maintainerStopRules {
 		b.WriteString(r + "\n")
@@ -1813,4 +1888,41 @@ func TestMaintainerSkillMirrorRefusesLinkedRoot(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestMaintainerDocsFinalReview keeps three doc lines a final review fixed.
+func TestMaintainerDocsFinalReview(t *testing.T) {
+	read := func(rel string) string {
+		b, err := os.ReadFile(filepath.Join(maintRoot, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	agents := read("AGENTS.md")
+	for _, want := range []string{
+		// D2: the skill fixes a finding with a module bump or a Go bump.
+		"- `esc-vuln-triage`: find whether a `govulncheck` finding is reachable, bump the module or Go, and draft the commit.",
+		// D3: go run hides exit 2, so a maintainer builds the gate.
+		"`go -C tools build -o <dir>/vulngate ./vulngate`",
+	} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("AGENTS.md lacks %q", want)
+		}
+	}
+	// D1: the fuzz clause is in the bullet that adds the weekly fuzz job,
+	// one time.
+	log := read("CHANGELOG.md")
+	const clause = "the fuzz targets (`tools/fuzz.sh`). It prints only target names and uploads no input,"
+	if n := strings.Count(log, "uploads no input"); n != 1 || !strings.Contains(log, clause) {
+		t.Errorf("CHANGELOG.md: want the fuzz clause once, in the supply chain bullet (found \"uploads no input\" %d times)", n)
+	}
+}
+
+func TestMaintLintStepMustAndCommitOrder(t *testing.T) {
+	const name = "esc-fuzz"
+	good := string(goodMaintainerSkill(name))
+	wantMessages(t, lintMaint(t, name, mustReplace(t, good, "   - "+maintainerStepMust[name][0]+"\n", "")), 1, "lacks the required text")
+	swapped := mustReplace(t, good, "git add -- <files>\ngit diff --cached\n", "git diff --cached\ngit add -- <files>\n")
+	wantMessages(t, lintMaint(t, name, swapped), 1, "in the order")
 }

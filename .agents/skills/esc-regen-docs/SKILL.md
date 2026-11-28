@@ -40,7 +40,7 @@ git commit -m <message>
 
 ## Steps
 
-1. **Usage map.** In the root of this repo, first run `git status --porcelain` and record the output. A change that is in it is the human's, and this skill never commits it.
+1. **Usage map.** In the root of this repo, first run `git status --porcelain` and record the output. Step 7 compares with it. The output can hold the uncommitted change that caused the new output.
    - Run `go run ./docs/usage-map/gen`. An error: stop.
    - Run `git diff --stat -- docs/usage-map/data.generated.js`, then `git diff -- docs/usage-map/data.generated.js`.
    - Only the lines `generatedAt` and `commit` changed: tell the human that the usage map has no change. After the human's yes, run `git restore docs/usage-map/data.generated.js`. The restore removes every uncommitted change to the file, also a change of the human.
