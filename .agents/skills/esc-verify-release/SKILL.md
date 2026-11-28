@@ -7,7 +7,7 @@ description: Use when asked to verify an esc release. Checks the cosign signatur
 
 This skill checks one published esc release. The human gives one tag, `vX.Y.Z`. The esc-release skill also runs this skill after a release. The skill only reads: it downloads the release files, checks them, and rebuilds the binaries here. It changes nothing on GitHub. In the repo, it only fetches the tag.
 
-In the commands, `<tag>` is the tag. `<dir>` is a new, empty directory from `mktemp -d`. `<archive>` is one archive name, such as `esc_X.Y.Z_linux_amd64.tar.gz`. `<os>_<arch>` is the platform part of that archive name, such as `linux_amd64`. `<file>` is a file that has a cosign bundle.
+In the commands, `<tag>` is the tag. `<dir>` is a new, empty directory from `mktemp -d`. `<archive>` is one archive name, such as `esc_X.Y.Z_linux_amd64.tar.gz`. `<os>_<arch>` is the platform part of that archive name, such as `linux_amd64`. `<file>` is a file that has a cosign bundle. `<commit>` is the tag's commit from step 3.
 
 ## Commands
 
@@ -17,13 +17,13 @@ slsa-verifier version
 jq --version
 go version
 git --version
-gh release view <tag> --json isDraft,tagName,assets
+gh release view <tag> --repo=tensorgroup/openescapement --json isDraft,tagName,assets
 git fetch origin tag <tag>
 git ls-remote origin refs/tags/<tag>
 git rev-parse <tag> <tag>^{commit}
-gh run list --workflow release.yml --branch <tag> --limit 5 --json databaseId,conclusion,headSha
-gh release download <tag> --dir <dir>
-cosign verify-blob --bundle <file>.sigstore.json --certificate-identity https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/<tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com <file>
+gh run list --workflow release.yml --branch <tag> --limit 5 --json databaseId,status,conclusion,headSha
+gh release download <tag> --repo=tensorgroup/openescapement --dir <dir>
+cosign verify-blob --bundle <file>.sigstore.json --certificate-identity https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/<tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-sha <commit> <file>
 sha256sum --check checksums.txt
 shasum -a 256 -c checksums.txt
 slsa-verifier verify-artifact <archive> --provenance-path multiple.intoto.jsonl --source-uri github.com/tensorgroup/openescapement --source-tag <tag>
@@ -45,18 +45,23 @@ diff <dir>/binaries.txt <dir>/local.txt
    - Step 7 needs `tar` and `unzip`.
    - Step 8 needs git, Go, jq, and GoReleaser. `tools/reproduce.sh` runs GoReleaser with `go run` when no matching `goreleaser` is on the `PATH`, so Go is enough for GoReleaser.
    - If a tool is missing, stop and ask the human to install it. Report each check that needs the tool as not checked.
-2. **Release state.** Check that the tag has the form `vX.Y.Z`. A tag in another form is not an esc release: stop and ask. Run `gh release view <tag> --json isDraft,tagName,assets`. The `tagName` must equal the tag. If `isDraft` is true, or the command prints `release not found`, the release is not published. Report it and stop.
+2. **Release state.** Check that the tag has the form `vX.Y.Z`. A tag in another form is not an esc release: stop and ask. Run `gh release view <tag> --repo=tensorgroup/openescapement --json isDraft,tagName,assets`. The `tagName` must equal the tag. If `isDraft` is true, or the command prints `release not found`, the release is not published. Report it and stop. Any other error: stop.
 3. **Tag.** Run `git fetch origin tag <tag>`.
-   - A `would clobber existing tag` error means the tag here and the tag on the remote differ. That is a moved tag: stop. Never force the fetch, because a forced fetch replaces the tag here and hides the move.
+   - A `would clobber existing tag` error means the tag here and the tag on the remote differ. That is a moved tag: stop. Never force the fetch, because a forced fetch replaces the tag here and hides the move. Any other error: stop.
    - Run `git ls-remote origin refs/tags/<tag>` and `git rev-parse <tag> <tag>^{commit}`. The object id from `git ls-remote` must equal the first line of `git rev-parse`. A difference also means the tag moved: stop.
-   - The second line of `git rev-parse` is the tag's commit. Run `gh run list --workflow release.yml --branch <tag> --limit 5 --json databaseId,conclusion,headSha`. Use only the run whose `headSha` equals the tag's commit, because an older run can belong to another commit. Report that run's `databaseId` and `conclusion`.
+   - The second line of `git rev-parse` is the tag's commit. Run `gh run list --workflow release.yml --branch <tag> --limit 5 --json databaseId,status,conclusion,headSha`. Use only the run whose `headSha` equals the tag's commit, because an older run can belong to another commit. Report that run's `databaseId` and `conclusion`.
+   - If that run's `status` is not `completed`, stop and ask the human to wait until the run ends. A run that still works can still change the release.
    - If no run has that `headSha`, or the run did not succeed, report it and go on. The release files are still the thing to check.
-4. **Files and signatures.** Run `gh release download <tag> --dir <dir>` to download every asset.
+4. **Files and signatures.** Run `gh release download <tag> --repo=tensorgroup/openescapement --dir <dir>` to download every asset.
+   - Use a new `mktemp -d` directory for each run. Never download again to get a pass, because a second download can hide a file that changed.
    - These files must be in `<dir>`: `checksums.txt`, `binaries.txt`, `multiple.intoto.jsonl`, and every `.tar.gz` and `.zip` archive that `checksums.txt` lists.
    - These cosign bundles must be in `<dir>`: `checksums.txt.sigstore.json`, `binaries.txt.sigstore.json`, and `<archive>.sigstore.json` for each archive.
    - A missing file or a missing bundle: stop. A check that has no file to read cannot pass.
    - `release.yml` makes no cosign bundle for `multiple.intoto.jsonl`. The SLSA generator signs that file inside the file, and step 6 checks that signature.
-   - In `<dir>`, run `cosign verify-blob --bundle <file>.sigstore.json --certificate-identity https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/<tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com <file>` once for each bundle. Each run must print `Verified OK`.
+   - In `<dir>`, run `cosign verify-blob --bundle <file>.sigstore.json --certificate-identity https://github.com/tensorgroup/openescapement/.github/workflows/release.yml@refs/tags/<tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-sha <commit> <file>` once for each bundle. Each run must print `Verified OK`.
+   - The workflow sha check makes cosign confirm that the release workflow ran on the tag's commit.
+   - Any cosign error is a failed check. Never add an insecure flag.
+   - The bundles use the bundle format that cosign v2 writes with `sign-blob --bundle`, with the keys `base64Signature`, `cert`, and `rekorBundle`. The name ends in `.sigstore.json`, but the content is not the Sigstore protobuf bundle. If this cosign cannot read the bundle format, the check is not checked, never passed.
    - Keep the exact identity with the tag in it. The regexp form in `VERIFYING.md` accepts a signature from any tag of the release workflow, so it cannot show that this tag signed this file.
 5. **Checksums.** In `<dir>`, run `sha256sum --check checksums.txt`. On macOS without `sha256sum`, run `shasum -a 256 -c checksums.txt`. Every line must say `OK`. Never filter the list: a missing file must fail the check. The list also covers the SBOM of each archive, so the `checksums.txt` signature covers the SBOMs too.
 6. **Provenance.** In `<dir>`, run `slsa-verifier verify-artifact <archive> --provenance-path multiple.intoto.jsonl --source-uri github.com/tensorgroup/openescapement --source-tag <tag>` for each archive. Each run must end with `PASSED: SLSA verification passed`.
@@ -65,7 +70,10 @@ diff <dir>/binaries.txt <dir>/local.txt
    - For a `.tar.gz` archive, run `tar -xzf <dir>/<archive> -C <dir>/x/<os>_<arch>`. For a `.zip` archive, run `unzip -q <dir>/<archive> -d <dir>/x/<os>_<arch>`.
    - Run `sha256sum <dir>/x/<os>_<arch>/esc`. On macOS without `sha256sum`, run `shasum -a 256 <dir>/x/<os>_<arch>/esc`. The Windows binary is `esc.exe`, not `esc`.
    - The hash must equal the hash on the `binaries.txt` line for `<os>_<arch>/esc`, or `<os>_<arch>/esc.exe` for Windows. A missing line or a different hash: stop.
-8. **Rebuild.** In the root of this repo, run `tools/reproduce.sh <tag> <dir>/local.txt`. The script rebuilds from the tag that step 3 checked. Then run `diff <dir>/binaries.txt <dir>/local.txt`. The `diff` must print nothing. Tell the human that `binaries.txt` is a trusted reference only because step 4 verified its signature.
+8. **Rebuild.** In the root of this repo, run `tools/reproduce.sh <tag> <dir>/local.txt`. The script rebuilds from the tag that step 3 checked.
+   - A non-zero exit from `tools/reproduce.sh` makes the rebuild not checked. Never change a pin to make the script run.
+   - Then run `diff <dir>/binaries.txt <dir>/local.txt`. The `diff` must print nothing.
+   - Tell the human that `binaries.txt` is a trusted reference only because its signature passed in step 4. If that check did not pass, the rebuild is not checked.
 9. **Report.** Show the human a table with one row per check and a result of pass, fail, or not checked. The rows are: tools, tag, workflow run, each signature, checksums, each provenance, each archive binary, and the rebuild. Then show the list in "Not checked here".
 
 ## Stop for the human

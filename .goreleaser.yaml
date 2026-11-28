@@ -59,7 +59,9 @@ sboms:
       - "${artifact}.cyclonedx.sbom.json"
     args: ["$artifact", "--output", "cyclonedx-json=$document"]
 
-# Keyless signing (OIDC from the Actions job); cosign v3 bundle format.
+# Keyless signing (OIDC from the Actions job). cosign-installer v3.10.1 installs
+# cosign v2.6.1, whose sign-blob --bundle writes the cosign v2 bundle format
+# (base64Signature, cert, rekorBundle), not the Sigstore protobuf bundle.
 signs:
   - id: checksums
     cmd: cosign

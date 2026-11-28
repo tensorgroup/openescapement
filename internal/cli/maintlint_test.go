@@ -585,6 +585,8 @@ var (
 		"--clobber":                     "--clobber overwrites a release file",
 		"--ignore-missing":              "--ignore-missing passes with a file missing",
 		"--certificate-identity-regexp": "--certificate-identity-regexp accepts more than the one release workflow",
+		"--insecure-ignore-tlog":        "--insecure-ignore-tlog turns off the transparency log check",
+		"--insecure-ignore-sct":         "--insecure-ignore-sct turns off the certificate transparency check",
 	}
 	apiTagMoves = map[string]bool{"PATCH": true, "PUT": true, "DELETE": true, "POST": true}
 )
@@ -683,6 +685,13 @@ func forbiddenCommand(code string) string {
 			if sub == "release" && len(rest) > 0 && (rest[0] == "delete" || rest[0] == "delete-asset") {
 				return "gh release " + rest[0] + " deletes a release file"
 			}
+			if sub == "release" && len(rest) > 0 && rest[0] == "download" {
+				for _, tok := range rest {
+					if flagName(tok) == "--skip-existing" {
+						return "gh release download --skip-existing keeps an old file and can pass on it"
+					}
+				}
+			}
 			if sub == "api" {
 				m, _ := ghAPIMethod(rest)
 				m = strings.ToUpper(m)
@@ -693,6 +702,13 @@ func forbiddenCommand(code string) string {
 					if apiTagMoves[m] && strings.Contains(tok, "git/refs/tags") {
 						return "gh api " + m + " on git/refs/tags moves or deletes a tag"
 					}
+				}
+			}
+		}
+		if c := cmdAt(seg, "cosign"); c != nil {
+			for _, tok := range c[1:] {
+				if strings.HasPrefix(tok, "--insecure-") {
+					return "cosign " + flagName(tok) + " weakens a signature check"
 				}
 			}
 		}
@@ -1257,6 +1273,11 @@ func TestMaintForbidden(t *testing.T) {
 		"sha256sum --check --ignore-missing checksums.txt",
 		"go -C tools run ./vulngate ..",
 		"cosign verify-blob --certificate-identity-regexp x y",
+		"cosign verify-blob --insecure-ignore-tlog --bundle b x",
+		"cosign verify-blob --insecure-ignore-sct=true --bundle b x",
+		"cosign verify-blob --insecure-skip-anything --bundle b x",
+		"gh release download v1.2.3 --dir <dir> --skip-existing",
+		"gh --repo=o/r release download v1.2.3 --skip-existing",
 		"echo x >> govulncheck.allow",
 		"tee -a govulncheck.allow",
 	} {
@@ -1266,7 +1287,13 @@ func TestMaintForbidden(t *testing.T) {
 			}
 		})
 	}
-	for _, code := range []string{"git push origin refs/tags/v1.2.3", "git fetch origin tag v1.2.3"} {
+	for _, code := range []string{
+		"git push origin refs/tags/v1.2.3",
+		"git fetch origin tag v1.2.3",
+		"cosign verify-blob --bundle b --certificate-github-workflow-sha <commit> x",
+		"gh release download v1.2.3 --repo=o/r --dir <dir>",
+		"curl --insecure-not-cosign x",
+	} {
 		t.Run(code, func(t *testing.T) {
 			if r := forbiddenCommand(code); r != "" {
 				t.Errorf("forbiddenCommand(%q) = %q, want \"\"", code, r)
