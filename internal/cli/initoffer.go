@@ -229,14 +229,20 @@ func gitCommand(ctx context.Context, root string, args ...string) *exec.Cmd {
 // binary itself being missing, which is a Go-level check
 // (errors.Is(err, exec.ErrNotFound)), not a message match, so it's
 // distinguished as its own error instead of silently folded into "false".
+//
+// Exit 0 alone is not a yes (C2): in a bare repository, or inside a .git
+// directory, git exits 0 and prints false. So the answer is yes only when
+// git prints exactly true. That is git's output value, not a message, and it
+// does not depend on the locale.
 func isGitRepo(ctx context.Context, root string) (bool, error) {
-	if err := gitCommand(ctx, root, "rev-parse", "--is-inside-work-tree").Run(); err != nil {
+	out, err := gitCommand(ctx, root, "rev-parse", "--is-inside-work-tree").Output()
+	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return false, fmt.Errorf("git not found in PATH: %w", err)
 		}
 		return false, nil
 	}
-	return true, nil
+	return strings.TrimSpace(string(out)) == "true", nil
 }
 
 // fileIsClean reports whether path (root-relative, forward-slash separated,
@@ -322,12 +328,16 @@ func askSkills(w io.Writer, br *bufio.Reader) (add, ended bool) {
 	return false, false
 }
 
-// parseMarker maps the --marker flag value to a placement. An empty value
-// means the flag was not given.
-func parseMarker(v string) (placement, error) {
+// parseMarker maps the --marker flag value to a placement. set reports
+// whether the flag was given at all: only an absent flag means no marker.
+// An explicit empty value (--marker=) is a usage error (C2), not an absent
+// flag.
+func parseMarker(v string, set bool) (placement, error) {
 	switch v {
 	case "":
-		return placeDefault, nil
+		if !set {
+			return placeDefault, nil
+		}
 	case "above":
 		return placeAbove, nil
 	case "end":
@@ -465,10 +475,19 @@ func eligibleForMarker(ctx context.Context, root string, stdout io.Writer, detec
 // writeMarkers writes the placeholder into every eligible file at p and
 // confirms each write on stdout. A failed write is collected and returned,
 // so the caller exits non-zero; each file is still tried.
-func writeMarkers(root string, stdout io.Writer, eligible []Detected, p placement) ([]string, error) {
+//
+// Each file's eligibility is checked again right before its write (C1),
+// with the same checks and inRepo as the first pass: the human can take any
+// time to answer, and an edit or a checkout in that time can make a file
+// dirty or replace it with a symlink. A file that is no longer eligible is
+// skipped with its reason, the same way as in the first pass.
+func writeMarkers(ctx context.Context, root string, stdout io.Writer, eligible []Detected, p placement, inRepo bool) ([]string, error) {
 	marked := []string{}
 	var errs []error
 	for _, d := range eligible {
+		if len(eligibleForMarker(ctx, root, stdout, []Detected{d}, inRepo, "it changed after the question, skipping the marker")) == 0 {
+			continue
+		}
 		if err := applyPlacement(root, d, p); err != nil {
 			errs = append(errs, fmt.Errorf("%s: could not write the placement marker: %w", d.Path, err))
 			continue
@@ -489,7 +508,7 @@ func applyMarker(ctx context.Context, root string, stdout io.Writer, detected []
 	if pos == placeDefault {
 		return nil, nil
 	}
-	return writeMarkers(root, stdout, eligibleForMarker(ctx, root, stdout, detected, true, "skipping the marker"), pos)
+	return writeMarkers(ctx, root, stdout, eligibleForMarker(ctx, root, stdout, detected, true, "skipping the marker"), pos, true)
 }
 
 // offerPlacement asks once whether to write the placeholder marker, once
@@ -537,5 +556,5 @@ func offerPlacement(ctx context.Context, root string, stdout io.Writer, detected
 	if p == placeDefault {
 		return nil, nil
 	}
-	return writeMarkers(root, stdout, eligible, p)
+	return writeMarkers(ctx, root, stdout, eligible, p, inRepo)
 }

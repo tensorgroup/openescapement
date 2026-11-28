@@ -272,7 +272,9 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 	}
 	// --marker is checked in full before any write: the value, then whether
 	// git can undo what the flag writes.
-	markerPos, err := parseMarker(*marker)
+	markerSet := false
+	fs.Visit(func(f *flag.Flag) { markerSet = markerSet || f.Name == "marker" })
+	markerPos, err := parseMarker(*marker, markerSet)
 	if err != nil {
 		return o.fail(err)
 	}
