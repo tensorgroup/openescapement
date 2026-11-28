@@ -248,12 +248,13 @@ func readMeta(fm string) (RuleMeta, error) {
 			if wasFirst && (line[0] == ' ' || line[0] == '\t') {
 				return RuleMeta{}, fmt.Errorf("frontmatter line %d: the first key in frontmatter must start at column 0", n)
 			}
-			// It also reads a root flow collection (`{a: 1}`), or bare node
-			// properties on the first line (`&a &b`), as the whole
-			// document, and drops the later lines with no error.
+			// It also reads a root flow collection (`{a: 1}`), bare node
+			// properties on the first line (`&a &b`), or properties then a
+			// flow indicator (`&a]`) as the whole document, and drops the
+			// later lines with no error.
 			if wasFirst {
 				q, _, _ := skipIndicatorsAndProps(line, 0)
-				if r := line[q:]; r == "" || r[0] == '#' || r[0] == '[' || r[0] == '{' {
+				if r := line[q:]; r == "" || strings.ContainsRune("#[]{},", rune(r[0])) {
 					return RuleMeta{}, fmt.Errorf("frontmatter line %d: the first line must be a `key: value` line, not a flow collection or node properties alone", n)
 				}
 			}
