@@ -270,6 +270,15 @@ func (o *cmdOut) usage(exit int, human string) int {
 	return exit
 }
 
+// writeJSONValue writes v as one JSON document: two-space indent, no HTML
+// escaping, one final newline.
+func writeJSONValue(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
 // writeErrorObject writes o with two-space indent, no HTML escaping, and one
 // final newline, like the status report.
 func writeErrorObject(w io.Writer, o errorObject) error {

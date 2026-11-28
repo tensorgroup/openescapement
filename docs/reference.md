@@ -181,10 +181,30 @@ onward, never what your own machine shows you.
 See `docs/superpowers/specs/2026-08-05-local-amendment-model-design.md` §5
 for the full field-level rationale.
 
+### `init` and `update`
+
+`esc init --json` and `esc update --json` print a small result object
+instead of human text. `esc init --json` never prompts and never writes the
+placement marker to a detected file: it behaves as a non-interactive run.
+`esc update --json` skips the update check.
+
+```json
+{"schema": 1, "command": "init", "config": ".escapement/config.json",
+ "targets": ["claude", "rules"], "detected": [{"target": "claude", "path": "CLAUDE.md"}]}
+{"schema": 1, "command": "update", "source": "github.com/your-org/policy-packs//org",
+ "from": "v1.0.0", "to": "v2.0.0"}
+```
+
+For `init`, `targets` is the list that init wrote into `config.json`. An empty
+list (`[]`) means all targets. `detected` lists the instruction files that init
+found. Both arrays are always present.
+
 ### Errors
 
-A failing `esc sync --json` or `esc status --json` prints one error object
-to stdout instead of a report. stderr gets no `esc: ` line.
+A failing `esc sync --json`, `esc status --json`, `esc init --json`, or
+`esc update --json` prints one error object to stdout instead of a report or
+result. stderr gets no `esc: ` line. `--json -h` also gives a usage object, not
+the flag listing.
 
 ```json
 {
@@ -236,7 +256,8 @@ exits 1.
 
 A symlinked lockfile, or a lockfile `Files` entry that escapes its
 directory or is a symlink, makes `esc status` fail with exit 4, kind
-`containment`.
+`containment`. So does a `.escapement` directory that is a symlink or not a
+directory: `esc status` refuses it, as `esc sync` and `esc init` do.
 
 
 ## The GitHub Action

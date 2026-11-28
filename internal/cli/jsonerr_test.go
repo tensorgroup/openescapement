@@ -65,6 +65,8 @@ type jsonErrCase struct {
 	file     string
 	pack     map[string]any // nil: the object has no pack key
 	flagCase bool
+	flagText string // flagCase: substring of detail; default is the -bogus text
+	plain    bool   // human mode prints detail + newline, with no "esc: " prefix
 	unknown  bool
 }
 
@@ -174,6 +176,48 @@ func TestJSONErrorObject(t *testing.T) {
 			oldPackSource = "file://" + repo + "//org"
 			return newGoverned(t, repo, "v1.0.0")
 		}, args: []string{"sync", "--json"}, kind: "old-format", exit: 4, file: "pack.yaml", pack: map[string]any{"ref": "v1.0.0"}},
+		{name: "init argument", setup: func(t *testing.T) string { return t.TempDir() }, args: []string{"init", "extra", "--json"}, kind: "usage", exit: 2, plain: true},
+		{name: "init bad flag", setup: func(t *testing.T) string { return t.TempDir() }, args: []string{"init", "--bogus", "--json"}, kind: "usage", exit: 2, flagCase: true},
+		{name: "init twice", setup: func(t *testing.T) string {
+			root := t.TempDir()
+			runEsc(t, root, "init")
+			return root
+		}, args: []string{"init", "--json"}, kind: "usage", exit: 4},
+		{name: "init symlinked dir", setup: func(t *testing.T) string {
+			root := t.TempDir()
+			other := t.TempDir()
+			writeFiles(t, other, map[string]string{"config.json": `{"schema":2,"packs":[]}`})
+			if err := os.Symlink(other, filepath.Join(root, ".escapement")); err != nil {
+				t.Skipf("symlink not supported: %v", err)
+			}
+			return root
+		}, args: []string{"init", "--json"}, kind: "containment", exit: 4},
+		{name: "init file at dir", setup: func(t *testing.T) string {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{".escapement": "not a directory"})
+			return root
+		}, args: []string{"init", "--json"}, kind: "containment", exit: 4},
+		{name: "init old config", setup: oldConfigRepo, args: []string{"init", "--json"}, kind: "old-format", exit: 2, file: "config.yaml"},
+		{name: "status symlinked dir", setup: symlinkedEscapementRepo, args: []string{"status", "--json"}, kind: "containment", exit: 4},
+		{name: "update no ref", setup: setupGovernedRepo, args: []string{"update", "--json"}, kind: "usage", exit: 4},
+		{name: "update bad flag", setup: setupGovernedRepo, args: []string{"update", "--bogus", "--json"}, kind: "usage", exit: 4, flagCase: true},
+		{name: "update flag needs a value", setup: setupGovernedRepo, args: []string{"update", "--json", "--ref"}, kind: "usage", exit: 4, flagCase: true, flagText: "flag needs an argument: -ref"},
+		{name: "update two packs", setup: func(t *testing.T) string {
+			repo := newPackRepo(t, "1.0.0")
+			root := newGoverned(t, repo, "v1.0.0")
+			writeFiles(t, root, map[string]string{
+				".escapement/config.json": testConfig(t, config.Config{Packs: append(unsignedPacks("v1.0.0", "file://"+repo+"//org"), unsignedPacks("v1.0.0", "file://"+repo+"//other")...)}),
+			})
+			return root
+		}, args: []string{"update", "--ref", "v2", "--json"}, kind: "usage", exit: 4},
+		{name: "update missing ref", setup: setupGovernedRepo, args: []string{"update", "--ref", "v9.9.9", "--json"}, kind: "fetch", exit: 4},
+		{name: "update to old pack", setup: func(t *testing.T) string {
+			repo := oldManifestRepo(t)
+			oldPackSource = "file://" + repo + "//org"
+			root := newGoverned(t, repo, "v2.0.0")
+			runEsc(t, root, "sync")
+			return root
+		}, args: []string{"update", "--ref", "v1.0.0", "--json"}, kind: "old-format", exit: 4, file: "pack.yaml", pack: map[string]any{"ref": "v1.0.0"}},
 		{name: "bad lockfile", setup: func(t *testing.T) string {
 			root := setupGovernedRepo(t)
 			runEsc(t, root, "sync")
@@ -249,9 +293,17 @@ func TestJSONErrorObject(t *testing.T) {
 				if !strings.HasPrefix(herr, `esc: unknown command "synk"`) || !strings.Contains(herr, usage) {
 					t.Errorf("human stderr = %q", herr)
 				}
+			case c.plain:
+				if !strings.Contains(herr, detail+"\n") || strings.Contains(herr, "esc: "+detail) {
+					t.Errorf("human stderr = %q, want the detail %q without an esc: prefix", herr, detail)
+				}
 			case c.flagCase:
-				if !strings.Contains(detail, "flag provided but not defined: -bogus") {
-					t.Errorf("flag detail = %q", detail)
+				want := c.flagText
+				if want == "" {
+					want = "flag provided but not defined: -bogus"
+				}
+				if !strings.Contains(detail, want) {
+					t.Errorf("flag detail = %q, want %q", detail, want)
 				}
 			default:
 				if !strings.Contains(herr, "esc: "+detail+"\n") {
@@ -269,6 +321,43 @@ func symlinkTargetRepo(t *testing.T) string {
 	root := setupGovernedRepo(t)
 	runEsc(t, root, "sync")
 	return symlinkClaude(t, root)
+}
+
+// symlinkedEscapementRepo returns a synced repo whose .escapement directory
+// is then replaced by a symlink to the real one.
+func symlinkedEscapementRepo(t *testing.T) string {
+	t.Helper()
+	root := setupGovernedRepo(t)
+	runEsc(t, root, "sync")
+	dir := filepath.Join(root, ".escapement")
+	moved := filepath.Join(t.TempDir(), "escapement")
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, dir); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+	return root
+}
+
+// TestStatusRefusesSymlinkedEscapementDir: status refuses what sync
+// refuses, in both modes, and the human stderr names the directory.
+func TestStatusRefusesSymlinkedEscapementDir(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	overrideMaybe(t, false, "")
+	root := symlinkedEscapementRepo(t)
+	_, herr, hcode := runSplit(t, root, "status")
+	if hcode != 4 || !strings.Contains(herr, filepath.Join(root, ".escapement")) || !strings.Contains(herr, "symlink") {
+		t.Errorf("status: exit %d, stderr %q (want 4, naming the directory and the symlink)", hcode, herr)
+	}
+	_, _, ccode := runSplit(t, root, "status", "--check")
+	if ccode != 4 {
+		t.Errorf("status --check exit %d, want 4", ccode)
+	}
+	_, serr, scode := runSplit(t, root, "sync")
+	if scode != 4 {
+		t.Errorf("sync exit %d, want 4 (stderr %q)", scode, serr)
+	}
 }
 
 func symlinkClaude(t *testing.T, root string) string {

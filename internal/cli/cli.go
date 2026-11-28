@@ -92,7 +92,7 @@ func Run(root string, args []string, stdout, stderr io.Writer) int {
 	case "diff":
 		return cmdDiff(ctx, root, args[1:], stdout, stderr)
 	case "update":
-		err = cmdUpdate(ctx, root, args[1:], stdout, stderr)
+		return cmdUpdate(ctx, root, args[1:], stdout, stderr)
 	case "render":
 		err = cmdRender(ctx, root, args[1:], stdout, stderr)
 	case "serve":
@@ -151,16 +151,38 @@ const signersTemplate = `# SSH allowed signers for pack verification (see ssh-ke
 # policy-team@acme.example ssh-ed25519 AAAA...
 `
 
+// initResult is the success object of `esc init --json`. targets is the
+// list init wrote into config.json ([] means all targets); detected is the
+// instruction files init found, in the order init reports them. Both
+// arrays are always present.
+type initResult struct {
+	Schema   int            `json:"schema"`
+	Command  string         `json:"command"`
+	Config   string         `json:"config"`
+	Targets  []string       `json:"targets"`
+	Detected []initDetected `json:"detected"`
+}
+
+type initDetected struct {
+	Target string `json:"target"`
+	Path   string `json:"path"`
+}
+
 // cmdInit parses init's own flags and returns the process exit code
 // directly, matching cmdSync/cmdStatus/cmdDiff: a flag-parse failure (e.g.
 // `esc init -h`) is a usage error (exit 2), not routed through exitCode's
-// generic default (exit 4).
+// generic default (exit 4). With --json it never prompts and never writes
+// to a detected file: it behaves as a non-interactive run.
 func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.Writer) int {
+	o := newCmdOut(stdout, stderr)
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs.SetOutput(flagOutput(args, stderr))
 	yes := fs.Bool("yes", false, "take the recommended answer instead of asking\n(the recommended answer declines the placement marker, so --yes never modifies a detected file)")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	asJSON := fs.Bool("json", false, "print a machine-readable JSON result instead of human-readable output (never prompts)")
+	perr := fs.Parse(args)
+	o.setJSON(perr == nil, *asJSON, args)
+	if perr != nil {
+		return o.usage(2, flagDetail(o, perr))
 	}
 	// init takes no positional arguments, and silently ignoring one is not a
 	// harmless nicety: `esc init /some/other/repo` looks like it targeted
@@ -169,30 +191,45 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 	// built. Refuse it as a usage error rather than write somewhere the
 	// caller plainly did not mean.
 	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "esc init takes no arguments (got %q); run it from the repository root, or use `cd`\n", fs.Arg(0))
-		return 2
+		// The flag package stops at the first positional argument, so a
+		// --json after it was never parsed. init has only boolean flags, so
+		// scanning the whole argument list cannot mistake a value for it.
+		o.json = wantsJSON(args)
+		return o.usage(2, fmt.Sprintf("esc init takes no arguments (got %q); run it from the repository root, or use `cd`\n", fs.Arg(0)))
+	}
+	// Human text goes through hout: nowhere in JSON mode, where stdout holds
+	// only the result object.
+	hout := o.stdout
+	if o.json {
+		hout = io.Discard
 	}
 	// An old config.yaml stops init before it writes anything: scaffolding
 	// config.json beside it would leave two configs that disagree.
 	if err := config.CheckOld(root); err != nil {
-		return exitCode(err, stderr)
+		return o.fail(err)
+	}
+	// A symlinked or non-directory .escapement is a containment refusal, not
+	// "already exists": check it before looking for config.json through it.
+	if err := config.CheckDir(root); err != nil {
+		return o.fail(err)
 	}
 	cfgPath := config.Path(root)
 	if _, err := os.Stat(cfgPath); err == nil {
-		return exitCode(fmt.Errorf("%s already exists", cfgPath), stderr)
+		return o.fail(asUsage(fmt.Errorf("%s already exists", cfgPath)))
 	}
 	// Detection is read-only and runs before anything is written: a
 	// detection error must abort before the repo is touched.
 	detected, err := detectExisting(root)
 	if err != nil {
-		return exitCode(err, stderr)
+		return o.fail(err)
 	}
 	// EnsureDir refuses a symlinked .escapement before the first write.
 	if err := config.EnsureDir(root); err != nil {
-		return exitCode(err, stderr)
+		return o.fail(err)
 	}
-	if err := configTemplate(detectedTargets(detected)).Save(root); err != nil {
-		return exitCode(err, stderr)
+	targets := detectedTargets(detected)
+	if err := configTemplate(targets).Save(root); err != nil {
+		return o.fail(err)
 	}
 	// Scaffold only what is absent. Lstat sees a symlink (even a dangling
 	// one) as present, and CreateNew's O_EXCL never writes through a link.
@@ -205,25 +242,44 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 		switch {
 		case os.IsNotExist(err):
 			if err := esc.CreateNew(p, []byte(f.body), 0o644); err != nil {
-				return exitCode(err, stderr)
+				return o.fail(err)
 			}
 		case err == nil && fi.Mode()&os.ModeSymlink != 0:
 			fmt.Fprintf(stderr, "esc: notice: %s is a symlink; left as is, nothing written through it\n", filepath.Join(config.Dir, f.name))
 		}
 	}
+	if o.json {
+		return o.fail(writeInitResult(o.stdout, targets, detected))
+	}
 	if len(detected) == 0 {
-		fmt.Fprintf(stdout, "Initialized %s\nAdd pack sources to the config, then run `esc sync`.\n", cfgPath)
+		fmt.Fprintf(hout, "Initialized %s\nAdd pack sources to the config, then run `esc sync`.\n", cfgPath)
 		return 0
 	}
-	fmt.Fprintf(stdout, "Initialized %s\n\n", cfgPath)
-	explainDetection(stdout, detected)
+	fmt.Fprintf(hout, "Initialized %s\n\n", cfgPath)
+	explainDetection(hout, detected)
 	// Offer comes last: everything above it is config scaffolding that a
 	// user who declines every offer still ends up with, working. A failure
 	// here (as opposed to a routine dirty-file skip, which offerPlacement
 	// only prints) still leaves that scaffolding in place, but must not
 	// exit 0: a script relying on the exit code needs to be able to tell a
 	// placement write actually failed.
-	return exitCode(offerPlacement(ctx, root, stdout, detected, *yes), stderr)
+	return o.fail(offerPlacement(ctx, root, hout, detected, *yes))
+}
+
+// writeInitResult writes the init success object. targets is exactly what
+// init wrote into config.json; nil encodes as [].
+func writeInitResult(w io.Writer, targets []string, detected []Detected) error {
+	res := initResult{
+		Schema:   1,
+		Command:  "init",
+		Config:   filepath.ToSlash(filepath.Join(config.Dir, "config.json")),
+		Targets:  append([]string{}, targets...),
+		Detected: []initDetected{},
+	}
+	for _, d := range orderDetected(detected) {
+		res.Detected = append(res.Detected, initDetected{Target: d.Target, Path: d.Path})
+	}
+	return writeJSONValue(w, res)
 }
 
 // maybeUpdates is the update-check seam: production wires the real TTY-backed
@@ -649,11 +705,16 @@ func cmdStatus(ctx context.Context, root string, args []string, stdout, stderr i
 	// machine-readable document, so it must never trigger that prompt.
 	var st *engine.StatusResult
 	var err error
-	if o.json {
-		if err = config.CheckOld(root); err == nil {
-			st, err = engine.Status(ctx, root)
-		}
-	} else {
+	// A symlinked or non-directory .escapement is refused here, as sync
+	// refuses it: otherwise status --check would pass a repo that sync stops on.
+	if err = config.CheckOld(root); err == nil {
+		err = config.CheckDir(root)
+	}
+	switch {
+	case err != nil:
+	case o.json:
+		st, err = engine.Status(ctx, root)
+	default:
 		var plan *engine.PlanResult
 		if plan, err = planThenCheckUpdates(ctx, root, stderr); err == nil {
 			st, err = engine.StatusFromPlan(ctx, root, plan)
@@ -843,19 +904,34 @@ func cmdDiff(ctx context.Context, root string, args []string, stdout, stderr io.
 	return 0
 }
 
-func cmdUpdate(ctx context.Context, root string, args []string, stdout, stderr io.Writer) error {
+// updateResult is the success object of `esc update --json`.
+type updateResult struct {
+	Schema  int    `json:"schema"`
+	Command string `json:"command"`
+	Source  string `json:"source"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+}
+
+func cmdUpdate(ctx context.Context, root string, args []string, stdout, stderr io.Writer) int {
+	o := newCmdOut(stdout, stderr)
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
-	fs.SetOutput(stdout)
+	// Human mode keeps the flag listing on stdout, as it always has.
+	fs.SetOutput(flagOutput(args, stdout))
 	src := fs.String("source", "", "which configured pack source to update")
 	ref := fs.String("ref", "", "new ref to pin")
-	if err := fs.Parse(args); err != nil {
-		return err
+	asJSON := fs.Bool("json", false, "print a machine-readable JSON result instead of human-readable output (skips the update check)")
+	perr := fs.Parse(args)
+	o.setJSON(perr == nil, *asJSON, args)
+	if perr != nil {
+		// A flag error stays exit 4, as it always was.
+		return o.fail(asUsage(perr))
 	}
 	if err := config.CheckOld(root); err != nil {
-		return err
+		return o.fail(err)
 	}
 	if *ref == "" {
-		return errors.New("update: --ref is required")
+		return o.fail(asUsage(errors.New("update: --ref is required")))
 	}
 	// Plan with the new pin before the update check and before any save
 	// (Decision 11): a ref that does not resolve, or that carries an old
@@ -864,19 +940,20 @@ func cmdUpdate(ctx context.Context, root string, args []string, stdout, stderr i
 	// broken pin can still be moved.
 	cfg, idx, old, plan, err := planNewPin(ctx, root, *src, *ref)
 	if err != nil {
-		return err
+		return o.fail(err)
 	}
-	if checkForUpdates(ctx, root, stderr) {
+	// The check can prompt on stdin and write to stderr: --json never runs it.
+	if !o.json && checkForUpdates(ctx, root, stderr) {
 		if cfg, idx, old, plan, err = planNewPin(ctx, root, *src, *ref); err != nil {
-			return err
+			return o.fail(err)
 		}
 	}
 	prev, err := lockfile.Load(root)
 	if err != nil {
-		return err
+		return o.fail(err)
 	}
 	if err := cfg.Save(root); err != nil {
-		return err
+		return o.fail(err)
 	}
 	// Refresh the lock's pack resolution; artifacts stay as last synced.
 	lock := &lockfile.Lock{Schema: 1, Packs: plan.Packs}
@@ -884,10 +961,13 @@ func cmdUpdate(ctx context.Context, root string, args []string, stdout, stderr i
 		lock.Artifacts = prev.Artifacts
 	}
 	if err := lock.Save(root); err != nil {
-		return err
+		return o.fail(err)
 	}
-	fmt.Fprintf(stdout, "Updated %s: %s → %s\nReview with `esc diff` and apply with `esc sync`.\n", cfg.Packs[idx].Source, old, *ref)
-	return nil
+	if o.json {
+		return o.fail(writeJSONValue(o.stdout, updateResult{Schema: 1, Command: "update", Source: cfg.Packs[idx].Source, From: old, To: *ref}))
+	}
+	fmt.Fprintf(o.stdout, "Updated %s: %s → %s\nReview with `esc diff` and apply with `esc sync`.\n", cfg.Packs[idx].Source, old, *ref)
+	return 0
 }
 
 // planNewPin loads config.json, moves the selected pack's pin to ref in
@@ -899,7 +979,7 @@ func planNewPin(ctx context.Context, root, src, ref string) (cfg *config.Config,
 	}
 	idx, err = engine.SelectSource(cfg, src)
 	if err != nil {
-		return nil, 0, "", nil, err
+		return nil, 0, "", nil, asUsage(err)
 	}
 	old = cfg.Packs[idx].Ref
 	cfg.Packs[idx].Ref = ref

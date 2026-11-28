@@ -86,7 +86,17 @@ func checkJSONCommand(fset *token.FileSet, fn *ast.FuncDecl) []string {
 				return false
 			}
 			recv, ok := sel.X.(*ast.Ident)
-			return ok && outs[recv.Name] && (sel.Sel.Name == "fail" || sel.Sel.Name == "usage")
+			if !ok || !outs[recv.Name] || (sel.Sel.Name != "fail" && sel.Sel.Name != "usage") {
+				return false
+			}
+			// A literal o.fail(nil) is a silent exit 0 that reads as a
+			// failure path: return 0 says it plainly.
+			if sel.Sel.Name == "fail" && len(x.Args) == 1 {
+				if id, ok := x.Args[0].(*ast.Ident); ok && id.Name == "nil" {
+					return false
+				}
+			}
+			return true
 		}
 		return false
 	}
@@ -134,7 +144,7 @@ func TestJSONCommandsFailThroughCmdOut(t *testing.T) {
 		}
 	}
 	sort.Strings(names)
-	if want := []string{"cmdStatus", "cmdSync"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"cmdInit", "cmdStatus", "cmdSync", "cmdUpdate"}; !reflect.DeepEqual(names, want) {
 		t.Errorf("functions that register a json flag = %v, want %v", names, want)
 	}
 }
@@ -147,7 +157,7 @@ func TestJSONGuardCatchesViolations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) < 8 {
+	if len(files) < 9 {
 		t.Fatalf("found %d fixtures, want at least 8", len(files))
 	}
 	for _, path := range files {
