@@ -56,6 +56,19 @@ These are the canonical instructions for any coding agent working in this repo. 
 - `docs/start/` — the interactive getting-started page linked from the README (GitHub Pages, `index.html` only, no build step): a stepper over the governed-service example, a drift playground, and a command sheet. Every terminal output on it was captured from a real `esc` run. **Update those outputs in the same commit as any change to what `esc sync`, `esc status`, `esc diff`, or `esc init` prints**, and the matching "You see" blocks in the README's "Try it in 2 minutes" and "Quick start". `preview.png` is a screenshot of the page.
 - `docs/roadmap/vendor-guidance-tracking.md` — the two-tier sweep (weekly community signal, monthly deep vendor check) over model vendors' instruction-file and context guidance, run by `/sweep-sources`; the format of this very file is a moving target
 
+## Maintainer skills
+
+The skills for working on this repo are in `.claude/skills/`, each with a copy in `.agents/skills/`. `internal/cli/maintlint_test.go` lints them and checks that each copy matches. `sweep-sources` is in `.claude/skills/` only, because it uses `$ARGUMENTS` and is Claude-only.
+
+- `esc-release`: check that main is green, write the CHANGELOG entry, and tag and push only after the human's yes.
+- `esc-verify-release`: check the signatures, checksums, provenance, and a local rebuild for one tag.
+- `esc-vuln-triage`: find whether a `govulncheck` finding is reachable, bump the module, and draft the commit.
+- `esc-fuzz`: run the fuzz targets, reproduce a failure, and keep the minimized input as a seed.
+- `esc-regen-docs`: regenerate the usage map and update each output block that the docs show.
+- `sweep-sources`: sweep the vendor guidance sources and log the result.
+
+Edit the `.claude` copy, then copy it to `.agents` as a regular file, never a symlink.
+
 ## Working conventions
 
 - Spec-driven: substantive product or architecture decisions get captured in the spec or a design doc, not left in conversation.

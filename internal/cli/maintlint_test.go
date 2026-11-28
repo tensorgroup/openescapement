@@ -42,6 +42,8 @@ import (
 //     Fuzz name in prose.
 //   - A remote other than origin reads as a path: git log upstream/main
 //     fails M1.
+//   - The bare word esc in prose counts as an esc token in the same
+//     segment as a --force.
 //   - The --force exemption for <dir>/esc reads only the line, not the cwd
 //     of the run. A <dir>/esc run whose cwd is this repo still passes, so
 //     the skill must keep each such run in a cd to <dir>.
@@ -1441,6 +1443,7 @@ func TestMaintScratchForce(t *testing.T) {
 		{"Run `esc sync --force` in `<dir>/examples`.", false},
 		{"Never pass `--force` here.", false},
 		{"Run `<dir>/esc sync --force`, then `esc status`.", false},
+		{"<dir>/esc diff && esc sync --force", false},
 	} {
 		if got := scratchForce(c.s); got != c.want {
 			t.Errorf("scratchForce(%q) = %v, want %v", c.s, got, c.want)
@@ -1472,6 +1475,53 @@ func TestMaintainerSkillsPassLint(t *testing.T) {
 				t.Error(m)
 			}
 		})
+	}
+}
+
+// TestAgentsListsMaintainerSkills holds the AGENTS.md "Maintainer skills"
+// list to the skills on disk: the five maintainer skills plus sweep-sources,
+// each with a .claude copy.
+func TestAgentsListsMaintainerSkills(t *testing.T) {
+	if len(maintainerDrafts) != 0 {
+		t.Errorf("maintainerDrafts = %v, want none", maintainerDrafts)
+	}
+	b, err := os.ReadFile(filepath.Join(maintRoot, "AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(b), "\n")
+	in, found := false, false
+	got := map[string]bool{}
+	bullet := regexp.MustCompile("^- `([^`]+)`")
+	for _, l := range lines {
+		if strings.HasPrefix(l, "## ") {
+			in = l == "## Maintainer skills"
+			found = found || in
+			continue
+		}
+		if m := bullet.FindStringSubmatch(l); in && m != nil {
+			got[m[1]] = true
+		}
+	}
+	if !found {
+		t.Fatal("AGENTS.md has no ## Maintainer skills heading")
+	}
+	want := map[string]bool{"sweep-sources": true}
+	for _, n := range maintainerSkills {
+		want[n] = true
+	}
+	for n := range want {
+		if !got[n] {
+			t.Errorf("AGENTS.md Maintainer skills does not list %q", n)
+		}
+	}
+	for n := range got {
+		if !want[n] {
+			t.Errorf("AGENTS.md Maintainer skills lists unknown %q", n)
+		}
+		if _, err := os.Stat(filepath.Join(maintRoot, ".claude", "skills", n, "SKILL.md")); err != nil {
+			t.Errorf("listed skill %q: %v", n, err)
+		}
 	}
 }
 
