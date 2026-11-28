@@ -695,7 +695,7 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 			if prev := prevLock.Artifact(a.Path); prev != nil {
 				prevFiles = prev.Files
 			}
-			files, err := mergeDir(root, a.Path, a.SrcDir, abs, prevFiles)
+			files, err := mergeDir(root, a.Path, a.SrcDir, abs, a.Files, prevFiles)
 			if err != nil {
 				return nil, err
 			}
@@ -1083,7 +1083,7 @@ func atomicWrite(path string, content []byte) error {
 // underneath it. The removal loop's refuseSymlinks call uses the same
 // dst-relative base as its containedPath call, so the two checks agree on
 // what the boundary is.
-func mergeDir(root, artPath, src, dst string, prevFiles []string) ([]string, error) {
+func mergeDir(root, artPath, src, dst string, files, prevFiles []string) ([]string, error) {
 	parent := filepath.Dir(dst)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return nil, err
@@ -1094,24 +1094,10 @@ func mergeDir(root, artPath, src, dst string, prevFiles []string) ([]string, err
 	}
 	defer os.RemoveAll(staged)
 	tree := filepath.Join(staged, filepath.Base(dst))
-	if err := copyDir(src, tree); err != nil {
+	if err := copyDir(src, tree, files); err != nil {
 		return nil, err
 	}
-
-	var written []string
-	if err := filepath.WalkDir(tree, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		rel, err := filepath.Rel(tree, p)
-		if err != nil {
-			return err
-		}
-		written = append(written, filepath.ToSlash(rel))
-		return nil
-	}); err != nil {
-		return nil, err
-	}
+	written := append([]string(nil), files...)
 	sort.Strings(written)
 
 	if err := os.MkdirAll(dst, 0o755); err != nil {
@@ -1161,32 +1147,46 @@ func mergeDir(root, artPath, src, dst string, prevFiles []string) ([]string, err
 	return written, nil
 }
 
-// copyDir copies a tree, preserving file modes. Symlinks fail closed — packs
-// must not reference anything outside themselves.
-func copyDir(src, dst string) error {
-	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+// copyDir copies exactly files (slash-separated, relative to src) from src
+// to dst, preserving file modes. It is the planned file list, the same one
+// the hash and the constraint check use, so nothing outside it (a .git
+// entry, say) is ever copied. Symlinks fail closed on every element of each
+// path: packs must not reference anything outside themselves.
+func copyDir(src, dst string, files []string) error {
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	for _, f := range files {
+		cur := src
+		for _, part := range strings.Split(f, "/") {
+			cur = filepath.Join(cur, part)
+			fi, err := os.Lstat(cur)
+			if err != nil {
+				return err
+			}
+			if fi.Mode()&fs.ModeSymlink != 0 {
+				return esc.Containmentf("symlink %s: symlinks are not allowed in packs", cur)
+			}
+		}
+		from := filepath.Join(src, filepath.FromSlash(f))
+		info, err := os.Lstat(from)
 		if err != nil {
 			return err
 		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			return esc.Containmentf("symlink %s: symlinks are not allowed in packs", path)
+		if !info.Mode().IsRegular() {
+			return esc.Containmentf("refusing to copy pack file %s: it is not a regular file", from)
 		}
-		rel, err := filepath.Rel(src, path)
+		content, err := os.ReadFile(from)
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		info, err := d.Info()
-		if err != nil {
+		target := filepath.Join(dst, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		content, err := os.ReadFile(path)
-		if err != nil {
+		if err := os.WriteFile(target, content, info.Mode().Perm()); err != nil {
 			return err
 		}
-		return os.WriteFile(target, content, info.Mode().Perm())
-	})
+	}
+	return nil
 }

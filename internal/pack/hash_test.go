@@ -41,3 +41,26 @@ func TestDirFilesRefusesNoncanonicalName(t *testing.T) {
 		t.Fatalf("canonical names: %v, %v", got, err)
 	}
 }
+
+// TestDirFilesGitAnyCase: any entry named .git in any case, a directory or a
+// regular file (a worktree pointer), is skipped. Each shape gets its own
+// directory, since a case-insensitive file system folds the three names.
+func TestDirFilesGitAnyCase(t *testing.T) {
+	for name, extra := range map[string]map[string]string{
+		".GIT directory":    {".GIT/config": "x\n"},
+		".Git directory":    {".Git/x": "x\n"},
+		".git regular file": {".git": "gitdir: /elsewhere\n"},
+	} {
+		files := map[string]string{"SKILL.md": "s\n"}
+		for k, v := range extra {
+			files[k] = v
+		}
+		got, err := DirFiles(writePack(t, files))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(got) != 1 || got[0] != "SKILL.md" {
+			t.Errorf("%s: DirFiles = %v, want [SKILL.md]", name, got)
+		}
+	}
+}

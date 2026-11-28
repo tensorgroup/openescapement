@@ -16,7 +16,8 @@ import (
 )
 
 // DirFiles walks dir and returns the sorted, slash-separated paths of every
-// regular file relative to dir. .git directories are skipped. Symlinks fail
+// regular file relative to dir. Any entry named .git in any case, a
+// directory or a file, is skipped. Symlinks fail
 // closed: a pack must not be able to reference files outside itself, and
 // link targets would make the result host-dependent.
 //
@@ -41,10 +42,16 @@ func DirFiles(dir string) ([]string, error) {
 		if d.Type()&fs.ModeSymlink != 0 {
 			return esc.Containmentf("symlink %s: symlinks are not allowed in packs", path)
 		}
-		if d.IsDir() {
-			if d.Name() == ".git" {
+		// Any entry named .git in any case is git's, not the pack's: a
+		// directory, or a regular file (a worktree pointer). A case-folding
+		// file system would read .GIT as .git.
+		if strings.EqualFold(d.Name(), ".git") && path != dir {
+			if d.IsDir() {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if d.IsDir() {
 			return nil
 		}
 		rel, err := filepath.Rel(dir, path)

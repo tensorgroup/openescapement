@@ -41,10 +41,9 @@ type Artifact struct {
 	SrcDir string
 	// Files is the pack-relative paths for a dir artifact (kind=dir), sorted
 	// and slash-separated relative to the artifact directory. Plan fills it
-	// in from a walk of SrcDir, so Status has the expected file list without
-	// reading the lockfile; Apply overwrites it with what mergeDir actually
-	// wrote (the two agree on identical inputs, since mergeDir stages an
-	// unmodified copy of SrcDir before writing it).
+	// in from a walk of SrcDir (pack.DirFiles), so Status has the expected
+	// file list without reading the lockfile. It is the one file list: the
+	// hash, the constraint check, and mergeDir's copy all use it.
 	Files []string
 	// Servers are the owned MCP entries (kind=json-keys).
 	Servers map[string]map[string]any
@@ -358,21 +357,15 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 			}
 			res.Violations = append(res.Violations, render.Validate(a.Path, merged, cs)...)
 		case KindDir:
-			err := filepath.WalkDir(a.SrcDir, func(path string, d os.DirEntry, err error) error {
-				if err != nil || d.IsDir() {
-					return err
-				}
-				content, err := os.ReadFile(path)
+			// a.Files is the one file list: the hash, the copy, and this
+			// check all use it, so none of them can see a file (a .git
+			// entry, say) the others skip.
+			for _, f := range a.Files {
+				content, err := os.ReadFile(filepath.Join(a.SrcDir, filepath.FromSlash(f)))
 				if err != nil {
-					return err
+					return nil, err
 				}
-				rel, _ := filepath.Rel(a.SrcDir, path)
-				label := a.Path + "/" + filepath.ToSlash(rel)
-				res.Violations = append(res.Violations, render.Validate(label, content, cs)...)
-				return nil
-			})
-			if err != nil {
-				return nil, err
+				res.Violations = append(res.Violations, render.Validate(a.Path+"/"+f, content, cs)...)
 			}
 		case KindJSONKeys:
 			canon, err := render.CanonicalServers(a.Servers)
