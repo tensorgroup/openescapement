@@ -22,18 +22,25 @@ type Decision struct {
 	Packs    []PackStatus
 }
 
+// Vet checks the pins an accepted prompt would move to, before anything is
+// logged or saved. A nil Vet accepts every candidate.
+type Vet func(statuses []PackStatus) error
+
 // Maybe performs an update check if one is overdue, logs the outcome, prints a
 // stderr notice when updates exist, and (interactive TTY only) prompts. It
 // never blocks or fails the invoking command: all errors log an `error`
-// outcome plus one short stderr line and return nil.
-func Maybe(ctx context.Context, root string, stdin *os.File, stderr io.Writer) *Decision {
-	return MaybeIO(ctx, root, tty.IsInteractive(stdin), stdin, stderr)
+// outcome plus one short stderr line and return nil. On an accept, vet runs
+// before the log entry is written; a vet error prints one stderr line, logs
+// nothing, and returns nil, so a candidate that cannot be applied (an
+// old-format tag, say) leaves the repo exactly as it was.
+func Maybe(ctx context.Context, root string, stdin *os.File, stderr io.Writer, vet Vet) *Decision {
+	return MaybeIO(ctx, root, tty.IsInteractive(stdin), stdin, stderr, vet)
 }
 
 // MaybeIO is Maybe with the interactivity decision and prompt reader made
 // explicit, so tests can drive the prompt without a real TTY. in is only read
 // when interactive is true.
-func MaybeIO(ctx context.Context, root string, interactive bool, in io.Reader, stderr io.Writer) *Decision {
+func MaybeIO(ctx context.Context, root string, interactive bool, in io.Reader, stderr io.Writer, vet Vet) *Decision {
 	entries, err := LoadLog(root)
 	if err != nil {
 		return nil
@@ -83,6 +90,12 @@ func MaybeIO(ctx context.Context, root string, interactive bool, in io.Reader, s
 	}
 	accept := readPromptDecision(in, stderr)
 	if accept {
+		if vet != nil {
+			if err := vet(statuses); err != nil {
+				fmt.Fprintf(stderr, "esc: update not applied: %v\n", err)
+				return nil
+			}
+		}
 		entry.Prompt = "accepted"
 	} else {
 		entry.Prompt = "declined"

@@ -32,7 +32,7 @@ func TestReadPromptDecision(t *testing.T) {
 func TestMaybeInertWithoutLog(t *testing.T) {
 	root := t.TempDir()
 	// No log at all → inert, returns nil, writes nothing.
-	if d := Maybe(context.Background(), root, nil, &strings.Builder{}); d != nil {
+	if d := Maybe(context.Background(), root, nil, &strings.Builder{}, nil); d != nil {
 		t.Fatalf("no log should be inert, got %+v", d)
 	}
 	if es, _ := LoadLog(root); es != nil {
@@ -45,7 +45,7 @@ func TestMaybeNotOverdue(t *testing.T) {
 	// A fresh successful check within cadence → not overdue.
 	appendLog(root, Entry{Time: time.Now().UTC(), Outcome: OutcomeOKCurrent, Cadence: "7d", Prompt: "none"})
 	before, _ := LoadLog(root)
-	if d := Maybe(context.Background(), root, nil, &strings.Builder{}); d != nil {
+	if d := Maybe(context.Background(), root, nil, &strings.Builder{}, nil); d != nil {
 		t.Fatalf("within cadence should be no-op, got %+v", d)
 	}
 	after, _ := LoadLog(root)
@@ -64,7 +64,7 @@ func TestMaybeConfigLoadErrorLogged(t *testing.T) {
 		t.Fatal(err)
 	}
 	var errbuf strings.Builder
-	if d := Maybe(context.Background(), root, nil, &errbuf); d != nil {
+	if d := Maybe(context.Background(), root, nil, &errbuf, nil); d != nil {
 		t.Fatalf("config failure should return nil, got %+v", d)
 	}
 	es, _ := LoadLog(root)

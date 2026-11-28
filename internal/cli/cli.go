@@ -217,19 +217,30 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 // maybeUpdates is the update-check seam: production wires the real TTY-backed
 // throttle; tests inject updatecheck.MaybeIO with a deterministic interactivity
 // flag and prompt reader so no test can ever block on real stdin.
-var maybeUpdates = func(ctx context.Context, root string, stderr io.Writer) *updatecheck.Decision {
-	return updatecheck.Maybe(ctx, root, os.Stdin, stderr)
+var maybeUpdates = func(ctx context.Context, root string, stderr io.Writer, vet updatecheck.Vet) *updatecheck.Decision {
+	return updatecheck.Maybe(ctx, root, os.Stdin, stderr, vet)
 }
 
 // checkForUpdates runs the overdue throttle before a command's main logic. On
-// an interactive accept it re-pins each stale tag pack to its latest tag and
-// syncs (a bare sync would keep the old pin for tag-pinned packs). If that
-// sync fails, the original config is restored so an automatic prompt can never
-// strand a pin that was never verified. It never fails the invoking command.
+// an interactive accept it first plans the config with each stale tag pack
+// moved to its latest tag (read-only); a candidate that does not plan (an
+// old-format tag, say) logs nothing, saves nothing, and prints one line. Then
+// it re-pins and syncs (a bare sync would keep the old pin for tag-pinned
+// packs). If that sync fails, the original config is restored so an
+// automatic prompt can never strand a pin that was never verified. It never
+// fails the invoking command.
 // changed reports that config.json now holds a different pin, so a plan made
 // before the check is stale and the caller must plan again.
 func checkForUpdates(ctx context.Context, root string, stderr io.Writer) (changed bool) {
-	d := maybeUpdates(ctx, root, stderr)
+	vet := func(statuses []updatecheck.PackStatus) error {
+		cfg, moved, err := bumpedConfig(root, statuses)
+		if err != nil || !moved {
+			return err
+		}
+		_, err = engine.PlanConfig(ctx, root, cfg)
+		return err
+	}
+	d := maybeUpdates(ctx, root, stderr, vet)
 	if d == nil || !d.Accepted {
 		return false
 	}
@@ -326,9 +337,22 @@ func restoreFile(path string, content []byte) error {
 // can tell a genuine rewrite apart from a no-op (e.g. only branch pins were
 // stale).
 func bumpPins(root string, statuses []updatecheck.PackStatus) (changed bool, err error) {
-	cfg, err := config.Load(root)
-	if err != nil {
+	cfg, changed, err := bumpedConfig(root, statuses)
+	if err != nil || !changed {
 		return false, err
+	}
+	if err := cfg.Save(root); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// bumpedConfig loads config.json and moves each stale tag pack to its latest
+// tag in memory. Nothing is saved.
+func bumpedConfig(root string, statuses []updatecheck.PackStatus) (cfg *config.Config, changed bool, err error) {
+	cfg, err = config.Load(root)
+	if err != nil {
+		return nil, false, err
 	}
 	for _, s := range statuses {
 		if !s.Updates || s.Kind != "tag" {
@@ -341,13 +365,7 @@ func bumpPins(root string, statuses []updatecheck.PackStatus) (changed bool, err
 			}
 		}
 	}
-	if !changed {
-		return false, nil
-	}
-	if err := cfg.Save(root); err != nil {
-		return false, err
-	}
-	return true, nil
+	return cfg, changed, nil
 }
 
 // cmdSync parses sync's own flags and returns the process exit code

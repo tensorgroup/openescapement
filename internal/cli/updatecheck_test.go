@@ -20,8 +20,8 @@ import (
 func overrideMaybe(t *testing.T, interactive bool, input string) {
 	t.Helper()
 	old := maybeUpdates
-	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer) *updatecheck.Decision {
-		return updatecheck.MaybeIO(ctx, root, interactive, strings.NewReader(input), stderr)
+	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer, vet updatecheck.Vet) *updatecheck.Decision {
+		return updatecheck.MaybeIO(ctx, root, interactive, strings.NewReader(input), stderr, vet)
 	}
 	t.Cleanup(func() { maybeUpdates = old })
 }
@@ -246,7 +246,7 @@ func TestAcceptSyncFailureRestoresConfig(t *testing.T) {
 	// check (Decision 11), so the remote must still be there for that plan.
 	gone := repo + ".gone"
 	old := maybeUpdates
-	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer) *updatecheck.Decision {
+	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer, _ updatecheck.Vet) *updatecheck.Decision {
 		if err := os.Rename(repo, gone); err != nil {
 			t.Fatal(err)
 		}
@@ -289,7 +289,7 @@ func TestAcceptSyncFailureNoChangeSkipsRestoreMessage(t *testing.T) {
 	// check (Decision 11), so the remote must still be there for that plan.
 	gone := repo + ".gone"
 	old := maybeUpdates
-	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer) *updatecheck.Decision {
+	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer, _ updatecheck.Vet) *updatecheck.Decision {
 		if err := os.Rename(repo, gone); err != nil {
 			t.Fatal(err)
 		}

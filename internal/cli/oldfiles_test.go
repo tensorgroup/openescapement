@@ -376,3 +376,42 @@ func TestDiffAgainstBadRefWritesNothing(t *testing.T) {
 	writeFiles(t, root, map[string]string{".escapement/update-log.jsonl": overdueLog})
 	expectStop(t, root, 4, []string{root, repo}, "diff", "--against", "v9.9.9")
 }
+
+// TestAcceptOldFormatTagWritesNothing: an interactive accept of a newer tag
+// that carries only an old pack.yaml plans that pin first. It logs nothing,
+// saves nothing, prints one line, and leaves the invoking command's result
+// as it would be without the update.
+func TestAcceptOldFormatTagWritesNothing(t *testing.T) {
+	repo := packRepoWithCheck(t, "1.0.0", "7d")
+	if err := os.Remove(filepath.Join(repo, "org", "pack.json")); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, repo, map[string]string{
+		"org/pack.yaml":  "name: acme-org\nversion: 2.0.0\nrules: [rules/a.md]\nupdate_check:\n  every: 7d\n",
+		"org/rules/a.md": "## A\nv2\n",
+	})
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "v2")
+	gitIn(t, repo, "tag", "-a", "v2.0.0", "-m", "v2")
+	root := newGoverned(t, repo, "v1.0.0")
+	if code, out := run(t, root, "sync"); code != 0 {
+		t.Fatalf("sync at v1.0.0: %d\n%s", code, out)
+	}
+	writeFiles(t, root, map[string]string{".escapement/update-log.jsonl": overdueLog})
+	overrideMaybe(t, true, "\n") // Enter = accept
+	out := expectStop(t, root, 0, []string{root, repo}, "status", "--check")
+	// The notice and the prompt are the check's own output; the refusal is
+	// the one line added after them.
+	var lines []string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "esc: ") && !strings.Contains(l, "updates available") {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "v2.0.0") || !strings.Contains(lines[0], "pack.yaml") {
+		t.Errorf("want one esc: line naming v2.0.0 and pack.yaml, got %q:\n%s", lines, out)
+	}
+	if strings.Contains(out, "config restored") || strings.Contains(out, "update sync failed") {
+		t.Errorf("the candidate must stop before any save or sync:\n%s", out)
+	}
+}
