@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/tensorgroup/openescapement/internal/config"
 	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/lockfile"
 	"github.com/tensorgroup/openescapement/internal/pack"
@@ -409,6 +410,17 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 			msgs[i] = v.String()
 		}
 		return nil, fmt.Errorf("%w:\n  %s", esc.ErrConstraint, strings.Join(msgs, "\n  "))
+	}
+	// The lock save at the end refuses a symlinked .escapement directory or
+	// lockfile. Refuse both here too, before the first artifact is written,
+	// so that refusal never comes after a write.
+	if err := config.EnsureDir(root); err != nil {
+		return nil, err
+	}
+	if fi, err := os.Lstat(lockfile.Path(root)); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("refusing to write %s: it is a symlink", lockfile.Path(root))
+	} else if err != nil && !os.IsNotExist(err) {
+		return nil, err
 	}
 	prevLock, err := lockfile.Load(root)
 	if err != nil {

@@ -415,3 +415,39 @@ func TestAcceptOldFormatTagWritesNothing(t *testing.T) {
 		t.Errorf("the candidate must stop before any save or sync:\n%s", out)
 	}
 }
+
+// TestSyncRefusesSymlinkedLockBeforeWriting: a symlinked escapement.lock or
+// .escapement directory is refused before the first artifact is written,
+// not at the final lock save.
+func TestSyncRefusesSymlinkedLockBeforeWriting(t *testing.T) {
+	for _, which := range []string{"lockfile", "dir"} {
+		t.Run(which, func(t *testing.T) {
+			repo := newPackRepo(t, "1.0.0")
+			root := newGoverned(t, repo, "v1.0.0")
+			writeFiles(t, root, map[string]string{".escapement/update-log.jsonl": overdueLog})
+			elsewhere := t.TempDir()
+			escDir := filepath.Join(root, ".escapement")
+			switch which {
+			case "lockfile":
+				target := filepath.Join(elsewhere, "escapement.lock")
+				writeFiles(t, elsewhere, map[string]string{"escapement.lock": "{\"schema\":1}\n"})
+				if err := os.Symlink(target, filepath.Join(escDir, "escapement.lock")); err != nil {
+					t.Fatal(err)
+				}
+			case "dir":
+				moved := filepath.Join(elsewhere, "esc")
+				if err := os.Rename(escDir, moved); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(moved, escDir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			overrideMaybe(t, false, "")
+			out := expectStop(t, root, 4, []string{root, elsewhere}, "sync")
+			if !strings.Contains(out, "symlink") {
+				t.Errorf("sync must name the symlink:\n%s", out)
+			}
+		})
+	}
+}
