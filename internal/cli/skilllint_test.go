@@ -1327,8 +1327,9 @@ func TestSkillLintBlockDescriptionFails(t *testing.T) {
 }
 
 // draftSkills are the embedded skills that are still placeholders, so
-// TestEmbeddedSkillsPassLint skips them. Task 9 must empty this set.
-var draftSkills = map[string]bool{"esc-configure": true, "esc-maintain": true}
+// TestEmbeddedSkillsPassLint skips them. It is empty: every embedded skill
+// is written and linted. A new skill can start here as a draft.
+var draftSkills = map[string]bool{}
 
 // embeddedSkillPaths returns the path of every skill in the embedded
 // pack.json, in manifest order.
@@ -1361,7 +1362,11 @@ func embeddedSkillPaths(t *testing.T) []string {
 func TestEmbeddedSkillsPassLint(t *testing.T) {
 	cli := probeCLI(t)
 	vocab := scanFindingVocab(t)
-	for _, name := range embeddedSkillPaths(t) {
+	names := embeddedSkillPaths(t)
+	if want := []string{"esc-setup", "esc-configure", "esc-maintain"}; strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("pack.json lists %v, want %v", names, want)
+	}
+	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			if draftSkills[name] {
 				t.Skip("draft skill; Task 9 writes it")
