@@ -607,6 +607,15 @@ func classify(root string, a Artifact, lock *lockfile.Lock) Finding {
 				}
 				f.State, f.Detail = Stale, "rendered from an older pack state — run `esc sync`"
 				return f
+			} else if droppedFilePresent(abs, a.Files, prior.Files) {
+				// Fail closed: sync would delete a file the pack dropped,
+				// and the check that would show whether it holds an edit
+				// cannot run. So it is altered (sync skips it, exit 0, and
+				// keeps the lock entry); --force resolves it.
+				f.State = Altered
+				f.Detail = fmt.Sprintf("a file the pack no longer provides is still here, and the edit check cannot run (%v); `esc sync` leaves the directory as it is, `esc sync --force` overwrites it", perr)
+				f.Alteration = &Alteration{ExpectedHash: prior.Hash}
+				return f
 			}
 		}
 		if err != nil {

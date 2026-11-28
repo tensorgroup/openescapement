@@ -458,3 +458,78 @@ func TestUpgradeInterruptedConverges(t *testing.T) {
 		})
 	}
 }
+
+// TestUpgradeDropsEditedFileOtherGone: v2 drops old.md and old2.md; the team
+// edited old.md and old2.md is gone. The prior-hash check cannot run (old2.md
+// is unreadable), so classify fails closed: altered, sync skips, old.md kept.
+func TestUpgradeDropsEditedFileOtherGone(t *testing.T) {
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	packDir := filepath.Join(t.TempDir(), "org")
+	cfg := skillPackCfg(packDir)
+	root := t.TempDir()
+	writeDemoPack(t, packDir, map[string]string{"SKILL.md": "s\n", "old.md": "pack old\n", "old2.md": "pack old2\n"})
+	planApply(t, root, cfg, false)
+	writeUnder(t, root, upgradeArt+"/old.md", "our edit\n")
+	if err := os.Remove(filepath.Join(root, upgradeArt, "old2.md")); err != nil {
+		t.Fatal(err)
+	}
+	before := mustLock(t, root)
+	writeDemoPack(t, packDir, map[string]string{"SKILL.md": "s\n"})
+
+	f := findingFor(statusOf(t, root, cfg), upgradeArt)
+	if f == nil || f.State != Altered || f.Alteration == nil || !strings.Contains(f.Detail, "old2.md") {
+		t.Errorf("finding = %+v, want altered with Alteration, detail naming old2.md", f)
+	}
+	_, res := planApply(t, root, cfg, false)
+	if s := skipFor(res, upgradeArt); s == nil || s.Cause != SkipHandEdited {
+		t.Errorf("skipped = %+v, want %s", res.Skipped, SkipHandEdited)
+	}
+	if got := readRel(t, root, upgradeArt+"/old.md"); got != "our edit\n" {
+		t.Errorf("old.md = %q, want the edit kept", got)
+	}
+	if got, want := lockArtifactJSON(t, mustLock(t, root), upgradeArt), lockArtifactJSON(t, before, upgradeArt); got != want {
+		t.Errorf("lock entry = %s, want %s", got, want)
+	}
+	planApply(t, root, cfg, true)
+	if _, err := os.Lstat(filepath.Join(root, upgradeArt, "old.md")); !os.IsNotExist(err) {
+		t.Errorf("force: old.md not removed (err %v)", err)
+	}
+	if st := statusOf(t, root, cfg); !st.Clean() {
+		t.Errorf("after force: status = %+v, want clean", st.Findings)
+	}
+}
+
+// TestUpgradeInterruptedAfterRemovalConverges: v2 drops old.md, and a sync
+// removed it and wrote the new files before it stopped ahead of the lock
+// save. The old lock entry remains; the next sync converges.
+func TestUpgradeInterruptedAfterRemovalConverges(t *testing.T) {
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	packDir := filepath.Join(t.TempDir(), "org")
+	cfg := skillPackCfg(packDir)
+	root := t.TempDir()
+	writeDemoPack(t, packDir, map[string]string{"SKILL.md": "v1\n", "old.md": "pack old\n"})
+	planApply(t, root, cfg, false)
+	oldLock := readLockBytes(t, root)
+	writeDemoPack(t, packDir, map[string]string{"SKILL.md": "v2\n", "ref.md": "pack ref\n"})
+	planApply(t, root, cfg, false)
+	if _, err := os.Lstat(filepath.Join(root, upgradeArt, "old.md")); !os.IsNotExist(err) {
+		t.Fatalf("old.md not removed by the v2 sync (err %v)", err)
+	}
+	if err := os.WriteFile(lockfile.Path(root), oldLock, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if f := findingFor(statusOf(t, root, cfg), upgradeArt); f == nil || f.State != InSync {
+		t.Errorf("finding = %+v, want in-sync", f)
+	}
+	_, res := planApply(t, root, cfg, false)
+	if s := skipFor(res, upgradeArt); s != nil {
+		t.Errorf("skipped = %+v, want converged", s)
+	}
+	la := mustLock(t, root).Artifact(upgradeArt)
+	if la == nil || strings.Join(la.Files, ",") != "SKILL.md,ref.md" {
+		t.Errorf("lock entry = %+v, want Files [SKILL.md ref.md]", la)
+	}
+	if st := statusOf(t, root, cfg); !st.Clean() {
+		t.Errorf("status = %+v, want clean", st.Findings)
+	}
+}
