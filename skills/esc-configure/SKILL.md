@@ -18,13 +18,14 @@ esc diff --json
 esc sync --json
 esc version
 git status --porcelain
+git restore .escapement/config.json .escapement/escapement.lock
 ```
 
 ## Steps
 
 Before each change, run `git status --porcelain`. If it prints a line, ask the human to commit first, so that your change is easy to review. Never stash an instruction file, because status and sync would not see it.
 
-Every change follows the same loop. Edit the config, or run `esc update`. Then run `esc status --json` and `esc diff --json`. Show the human each finding and each change. Run `esc sync --json` only after the human's yes. Then run `esc status --json` again, and read each finding and each `skipped` entry with the findings table in esc-maintain.
+Every change follows the same loop. Edit the config, or run `esc update`. Then run `esc status --json` and `esc diff --json`. Show the human each finding and each change. `esc diff --json` exit 1 with no `error` object means diff lists changes. Exit 0 means no change. Any `error` object is a failure. Run `esc sync --json` only after the human's yes. Then run `esc status --json` again, and read each finding and each `skipped` entry with the findings table in esc-maintain.
 
 1. **Add a pack.** Ask the human for the git URL, the pack directory in that repo, and a signed release tag. Never take a tag from a branch name, because a branch moves.
    - Append `{"source": "<git url>//<dir>", "ref": "<tag>"}` to `packs`.
@@ -33,19 +34,22 @@ Every change follows the same loop. Edit the config, or run `esc update`. Then r
 
 2. **Remove a pack.** Delete its entry from `packs`. Tell the human what retirement does before the sync:
    - Sync removes only what the pack wrote: its blocks, its files, its skill files, and its MCP entries.
+   - When other packs stay, sync renders the shared block again without that pack's rules.
    - Sync keeps every file that the team added to a skill directory.
    - Sync leaves in place a skill directory that holds an edited pack file. It also leaves a block or a file with a hand edit. Each one keeps reporting until the human resolves it.
    - If `packs` becomes empty, stop and ask the human. With no pack, sync writes empty blocks into `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md`, and an empty `GOVERNANCE.md`.
 
 3. **Add the esc skills.** Append `{"source": "builtin:esc"}` with no `ref` and no `trust`. The esc skills follow the esc binary, so they have no pin.
    - If `targets` is set and does not have `skills`, add `skills`. Without it, sync writes no skill and reports nothing.
-   - Run `esc version`. If the repo uses the GitHub Action, set its `version` input to that release. An older esc in CI fails on `builtin:esc` or refuses the skills that a newer release wrote.
+   - Tell the human that `skills` syncs the skills of every pack, not only the esc skills. `esc diff --json` lists them.
+   - Run `esc version`. If the repo uses the GitHub Action, set its `version` input to that release. CI must run the same esc release that synced the skills. An older esc fails on `builtin:esc` or refuses newer skills, and a newer esc reports the skills as stale.
    - If `esc version` reports a dev build, such as `0.1.0-dev`, stop and ask the human. CI cannot install a dev build. Offer to install a release with the install step of esc-setup.
 
 4. **Remove the esc skills.** Delete the `builtin:esc` entry. Retirement works as in step 2.
 
 5. **Move a pin.** Ask the human for the new tag. Run `esc update --json --source <source> --ref <tag>`. Then run `esc status --json` and `esc diff --json`, and show the human each change. Run `esc sync --json` only after the human's yes.
    - `esc update` changes the config and the lockfile only. Sync writes the files.
+   - If the human says no to the sync, show the human `git restore .escapement/config.json .escapement/escapement.lock` and run it only after the human's yes.
    - `esc update` refuses `builtin:esc` with kind `usage` and exit 4. The esc skills move with the esc binary. To move them, install another esc release with esc-setup.
    - A new pin can need a new signer. Ask the human for the signer line.
 
@@ -71,7 +75,7 @@ Every change follows the same loop. Edit the config, or run `esc update`. Then r
 | `signature` | 3 | Stop. Never set `"trust": "unsigned"`, edit the signers file, or change the pin. |
 | `lock-mismatch` | 3 | Stop. Never lock again or edit the lockfile. |
 | `containment` | 4 | Stop. It is a security event. |
-| `fetch` | 4 | Retry once. Some fetch refusals, such as bad ref characters, never clear on a retry. If the retry fails, show the human the source and the ref, and ask. |
+| `fetch` | 4 | Retry once. Some fetch refusals, such as bad ref characters, never clear on a retry. If the retry fails, show the human the source and the ref, and ask. Never show a source URL with credentials. Remove them before you show it, and tell the human to move them out of the config. |
 | `old-format` | 2 or 4 | Follow the old-format row in the findings table of esc-maintain. |
 | `internal` | 4 | Stop and show the human the detail. With `file` set to `escapement.lock`, show the human `git restore .escapement/escapement.lock` and run it only after the human's yes. If git does not track the lockfile, stop and ask. |
 
@@ -91,10 +95,12 @@ In each case, show the human what you found and ask before you go on.
 - Never delete `.escapement/config.json`. If `esc init` fails with kind `usage` with exit 4, that file exists and escapement is already set up here: use esc-configure.
 - Never run `esc sync --force` without the human's yes. Before you ask, run `esc diff --json` and show the human every change it lists.
 - If `esc diff --json` fails, do not ask for force. Stop.
+- `esc diff --json` exit 1 with no `error` object means diff lists changes. Exit 0 means no change. Any `error` object is a failure.
 - Never move or delete an occupied file or directory. escapement did not create it, so it is not yours to remove.
 - Never delete team files so that a retirement can go through. escapement keeps them on purpose.
 - Never add a line to `allow_custom_target_files`. That line is the human's acknowledgment.
 - Never copy a skill into `.claude/skills` or `.agents/skills` by hand. The first sync reports a copy it did not write as `occupied`.
 - Never change files in the home directory. A `duplicate` on a finding describes the human's own setup.
+- This skill has one exception to the home-directory rule. Write the esc binary to the install path that the human approved in the install step of esc-setup.
 - Run `esc status --json` before `esc diff` or `esc render`. If a later command fails in a way that status did not report, stop.
 - A trust change or a signer change is the human's decision. Show the human the change, and wait.

@@ -112,7 +112,7 @@ gh pr create
 | `signature` | 3 | Stop. Never set `"trust": "unsigned"`, edit the signers file, or change the pin. |
 | `lock-mismatch` | 3 | Stop. Never lock again or edit the lockfile. |
 | `containment` | 4 | Stop. It is a security event. |
-| `fetch` | 4 | Retry once. Some fetch refusals, such as bad ref characters, never clear on a retry. If the retry fails, show the human the source and the ref, and ask. |
+| `fetch` | 4 | Retry once. Some fetch refusals, such as bad ref characters, never clear on a retry. If the retry fails, show the human the source and the ref, and ask. Never show a source URL with credentials. Remove them before you show it, and tell the human to move them out of the config. |
 | `old-format` | 2 or 4 | `file` names the old file. With `pack` set, the fix is a new pin: ask the human. Without `pack`, convert the file with [Converting from YAML](https://github.com/tensorgroup/openescapement/blob/<tag>/docs/reference.md#converting-from-yaml). A local pack converts its own `pack.yaml`. |
 | `internal` | 4 | Stop and show the human the detail. With `file` set to `escapement.lock`, show the human `git restore .escapement/escapement.lock` and run it only after the human's yes. If git does not track the lockfile, stop and ask. |
 
@@ -132,6 +132,7 @@ In each case, show the human what you found and ask before you go on.
 - Never delete `.escapement/config.json`. If `esc init` fails with kind `usage` with exit 4, that file exists and escapement is already set up here: use esc-configure.
 - Never run `esc sync --force` without the human's yes. Before you ask, run `esc diff --json` and show the human every change it lists.
 - If `esc diff --json` fails, do not ask for force. Stop.
+- `esc diff --json` exit 1 with no `error` object means diff lists changes. Exit 0 means no change. Any `error` object is a failure.
 - Never move or delete an occupied file or directory. escapement did not create it, so it is not yours to remove.
 - Never delete team files so that a retirement can go through. escapement keeps them on purpose.
 - Never add a line to `allow_custom_target_files`. That line is the human's acknowledgment.
