@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -1325,17 +1326,46 @@ func TestSkillLintBlockDescriptionFails(t *testing.T) {
 	}
 }
 
-// lintedSkills are the embedded skills that TestEmbeddedSkillsPassLint holds
-// to the lint. Task 9 replaces the list with every skill in pack.json.
-var lintedSkills = []string{"esc-setup"}
+// draftSkills are the embedded skills that are still placeholders, so
+// TestEmbeddedSkillsPassLint skips them. Task 9 must empty this set.
+var draftSkills = map[string]bool{"esc-configure": true, "esc-maintain": true}
 
-// TestEmbeddedSkillsPassLint lints each listed skill exactly as the binary
-// ships it: read from skills.FS, not from disk.
+// embeddedSkillPaths returns the path of every skill in the embedded
+// pack.json, in manifest order.
+func embeddedSkillPaths(t *testing.T) []string {
+	t.Helper()
+	raw, err := fs.ReadFile(skills.FS, "pack.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Skills []struct {
+			Path string `json:"path"`
+		} `json:"skills"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("pack.json: %v", err)
+	}
+	var paths []string
+	for _, s := range m.Skills {
+		paths = append(paths, s.Path)
+	}
+	if len(paths) == 0 {
+		t.Fatal("pack.json lists no skills")
+	}
+	return paths
+}
+
+// TestEmbeddedSkillsPassLint lints each skill in the embedded pack.json
+// exactly as the binary ships it: read from skills.FS, not from disk.
 func TestEmbeddedSkillsPassLint(t *testing.T) {
 	cli := probeCLI(t)
 	vocab := scanFindingVocab(t)
-	for _, name := range lintedSkills {
+	for _, name := range embeddedSkillPaths(t) {
 		t.Run(name, func(t *testing.T) {
+			if draftSkills[name] {
+				t.Skip("draft skill; Task 9 writes it")
+			}
 			body, err := fs.ReadFile(skills.FS, name+"/SKILL.md")
 			if err != nil {
 				t.Fatal(err)
@@ -1344,5 +1374,19 @@ func TestEmbeddedSkillsPassLint(t *testing.T) {
 				t.Error(m)
 			}
 		})
+	}
+}
+
+// TestDraftSkillsAreInPack: a draft name that pack.json does not list would
+// skip nothing and hide a typo, so every draft must be a real skill.
+func TestDraftSkillsAreInPack(t *testing.T) {
+	inPack := map[string]bool{}
+	for _, p := range embeddedSkillPaths(t) {
+		inPack[p] = true
+	}
+	for name := range draftSkills {
+		if !inPack[name] {
+			t.Errorf("draftSkills names %q, which pack.json does not list", name)
+		}
 	}
 }
