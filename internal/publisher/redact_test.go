@@ -42,6 +42,11 @@ func fixtureReport() *engine.Report {
 				Latest: "v1.3.0",
 				Signed: true,
 			},
+			{
+				Source:  "builtin:esc",
+				Pinned:  "builtin-pinned-hash",
+				Builtin: true,
+			},
 		},
 		Findings: []engine.Finding{
 			{
@@ -224,8 +229,12 @@ func assertStripsSensitiveFields(t *testing.T, level string) {
 	}
 
 	packs, ok := report["packs"].([]any)
-	if !ok || len(packs) != 1 {
+	if !ok || len(packs) != 2 {
 		t.Fatalf("packs missing or wrong shape: %+v", report["packs"])
+	}
+	// The builtin flag is metrics-grade: it must survive below content.
+	if b := packs[1].(map[string]any)["builtin"]; b != true {
+		t.Errorf("level %q: pack builtin did not survive: got %v", level, b)
 	}
 	pack0 := packs[0].(map[string]any)
 	if pack0["pinned"] != "pack-pinned-hash" {

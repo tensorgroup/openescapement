@@ -22,6 +22,9 @@ type LockPack struct {
 	Ref    string `json:"ref"`
 	Commit string `json:"commit,omitempty"` // empty for plain local dirs
 	Hash   string `json:"hash"`             // pack content hash
+	// EscVersion is set only on the builtin:esc entry: the esc version whose
+	// skills are on disk. An older esc ignores the field.
+	EscVersion string `json:"esc_version,omitempty"`
 }
 
 type LockArtifact struct {

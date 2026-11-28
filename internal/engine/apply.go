@@ -705,7 +705,7 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 			if prev := prevLock.Artifact(a.Path); prev != nil {
 				prevFiles = prev.Files
 			}
-			files, err := mergeDir(root, a.Path, a.SrcDir, abs, a.Files, prevFiles)
+			files, err := mergeDir(root, a.Path, a.SrcDir, a.SrcFS, abs, a.Files, prevFiles)
 			if err != nil {
 				return nil, err
 			}
@@ -1093,7 +1093,10 @@ func atomicWrite(path string, content []byte) error {
 // underneath it. The removal loop's refuseSymlinks call uses the same
 // dst-relative base as its containedPath call, so the two checks agree on
 // what the boundary is.
-func mergeDir(root, artPath, src, dst string, files, prevFiles []string) ([]string, error) {
+//
+// srcFS, when set, is the file system src is read from (the built-in pack);
+// src is then a slash path inside it and copyDirFS stages the files.
+func mergeDir(root, artPath, src string, srcFS fs.FS, dst string, files, prevFiles []string) ([]string, error) {
 	parent := filepath.Dir(dst)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return nil, err
@@ -1104,7 +1107,12 @@ func mergeDir(root, artPath, src, dst string, files, prevFiles []string) ([]stri
 	}
 	defer os.RemoveAll(staged)
 	tree := filepath.Join(staged, filepath.Base(dst))
-	if err := copyDir(src, tree, files); err != nil {
+	if srcFS != nil {
+		err = copyDirFS(srcFS, src, tree, files)
+	} else {
+		err = copyDir(src, tree, files)
+	}
+	if err != nil {
 		return nil, err
 	}
 	written := append([]string(nil), files...)
@@ -1195,6 +1203,55 @@ func copyDir(src, dst string, files []string) error {
 			return err
 		}
 		if err := os.WriteFile(target, content, info.Mode().Perm()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// copyDirFS is copyDir for a source in an fs.FS: it copies exactly files
+// (slash-separated, relative to src) from fsys to the disk directory dst. A
+// symlink on any element of a path is refused with copyDir's text, and so is
+// anything that is not a regular file. Files are written 0o644 and
+// directories 0o755: an fs.FS mode (embed.FS reports 0o444) is not carried to
+// disk.
+func copyDirFS(fsys fs.FS, src, dst string, files []string) error {
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	for _, f := range files {
+		cur := src
+		for _, part := range strings.Split(f, "/") {
+			cur = path.Join(cur, part)
+			fi, err := fs.Lstat(fsys, cur)
+			if err != nil {
+				return err
+			}
+			if fi.Mode()&fs.ModeSymlink != 0 {
+				return esc.Containmentf("symlink %s: symlinks are not allowed in packs", cur)
+			}
+		}
+		from := path.Join(src, f)
+		info, err := fs.Lstat(fsys, from)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return esc.Containmentf("refusing to copy pack file %s: it is not a regular file", from)
+		}
+		content, err := fs.ReadFile(fsys, from)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, content, 0o644); err != nil {
+			return err
+		}
+		// os.WriteFile applies the umask; mergeDir copies this mode to dst.
+		if err := os.Chmod(target, 0o644); err != nil {
 			return err
 		}
 	}

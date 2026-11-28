@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,7 +20,16 @@ import (
 	"github.com/tensorgroup/openescapement/internal/render"
 	"github.com/tensorgroup/openescapement/internal/source"
 	"github.com/tensorgroup/openescapement/internal/targets"
+	"github.com/tensorgroup/openescapement/skills"
 )
+
+// EscVersion is the running esc version, recorded on the builtin:esc lock
+// entry. internal/cli sets it at start-up from the stamped or module version.
+var EscVersion = "(devel)"
+
+// builtinFS is the content of the built-in pack builtin:esc. It is a variable
+// so tests can swap in other skills.
+var builtinFS fs.FS = skills.FS
 
 // Artifact kinds — the four output mechanisms.
 const (
@@ -37,8 +47,13 @@ type Artifact struct {
 	Keys []string
 	// Body is the managed-block body (kind=block) or full content (kind=file).
 	Body string
-	// SrcDir is the pack directory to copy from (kind=dir).
+	// SrcDir is the pack directory to copy from (kind=dir). With SrcFS set it
+	// is a slash path inside SrcFS.
 	SrcDir string
+	// SrcFS is the file system SrcDir is read from; nil means the disk.
+	SrcFS fs.FS
+	// Builtin marks a dir artifact of the built-in pack builtin:esc.
+	Builtin bool
 	// Files is the pack-relative paths for a dir artifact (kind=dir), sorted
 	// and slash-separated relative to the artifact directory. Plan fills it
 	// in from a walk of SrcDir (pack.DirFiles), so Status has the expected
@@ -136,6 +151,17 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 
 	res := &PlanResult{Config: cfg}
 	for _, ref := range cfg.Packs {
+		// The built-in pack is read from the binary: no fetch, no trust check,
+		// no lock-integrity check, no version tag. Nothing touches the cache.
+		if ref.Source == config.BuiltinSource {
+			p, lp, err := planBuiltin(lock)
+			if err != nil {
+				return nil, err
+			}
+			res.PackObjs = append(res.PackObjs, p)
+			res.Packs = append(res.Packs, lp)
+			continue
+		}
 		fetched, err := source.Fetch(ctx, ref, cacheDir, root)
 		if err != nil {
 			return nil, err
@@ -228,6 +254,14 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 		targets = append(append([]string{}, allTargets...), sortedNames(rendered)...)
 	}
 
+	// The built-in pack is not policy (Decision 5): it never reaches a
+	// managed block, GOVERNANCE.md, a rule file, or .mcp.json. When it is the
+	// only pack configured, those targets make no artifact at all, so a repo
+	// that adds only the esc skills gets only skill directories. A config
+	// with no pack at all keeps its old output.
+	policy := policyPacks(res.PackObjs)
+	noPolicy := len(policy) == 0 && len(res.PackObjs) > 0
+
 	// Filter-excludes-rules notice: an explicit targets: list is an
 	// exhaustive filter (§3), so a pack that targets rules while the repo's
 	// filter excludes it is not a violation — just worth a stderr line. Never
@@ -264,15 +298,18 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 		if allDeclared[lt] {
 			continue // declared custom target that is not acknowledged: Violation already recorded
 		}
+		if noPolicy && policyTarget(t) {
+			continue
+		}
 		switch t {
 		case render.TargetClaude, render.TargetAgents, render.TargetGemini:
-			body := render.Compose(res.PackObjs, t)
+			body := render.Compose(policy, t)
 			res.Artifacts = append(res.Artifacts, Artifact{
 				Path: render.TargetFile[t], Kind: KindBlock, Hash: render.BodyHash(body), Body: body,
-				BlockPacks: render.PackLabels(res.PackObjs),
+				BlockPacks: render.PackLabels(policy),
 			})
 		case render.TargetGovernance:
-			content := render.Governance(res.PackObjs)
+			content := render.Governance(policy)
 			res.Artifacts = append(res.Artifacts, Artifact{
 				Path: render.TargetFile[t], Kind: KindFile,
 				Hash: esc.HashBytes(render.NormalizeEndings([]byte(content))), Body: content,
@@ -291,7 +328,12 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 			// manifest name), case-folded: a repo path produced by two
 			// different packs is ErrConfig naming both.
 			ruleOwner := map[string]int{} // lowercased repo path -> pack index
+			// Ranged over res.PackObjs, not policy, so index i still names
+			// the same pack in res.Packs; the built-in pack is skipped.
 			for i, p := range res.PackObjs {
+				if p.Builtin {
+					continue
+				}
 				for _, f := range p.Fragments {
 					if !render.FragmentNamesTarget(f, render.TargetRules) {
 						continue
@@ -320,7 +362,7 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 			}
 		case render.TargetMCP:
 			servers := map[string]map[string]any{}
-			for _, p := range res.PackObjs {
+			for _, p := range policy {
 				for k, v := range p.Manifest.MCP.Servers {
 					servers[k] = v
 				}
@@ -364,7 +406,13 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 			// check all use it, so none of them can see a file (a .git
 			// entry, say) the others skip.
 			for _, f := range a.Files {
-				content, err := os.ReadFile(filepath.Join(a.SrcDir, filepath.FromSlash(f)))
+				var content []byte
+				var err error
+				if a.SrcFS != nil {
+					content, err = fs.ReadFile(a.SrcFS, path.Join(a.SrcDir, f))
+				} else {
+					content, err = os.ReadFile(filepath.Join(a.SrcDir, filepath.FromSlash(f)))
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -383,6 +431,9 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 
 // verifyTrust enforces the signing policy for one source.
 func verifyTrust(ctx context.Context, cfg *config.Config, ref config.PackRef, fetched *source.FetchResult, root string) error {
+	if ref.Source == config.BuiltinSource {
+		return nil // content of the binary itself: there is no tag to verify
+	}
 	if ref.Trust == "unsigned" {
 		return nil
 	}
@@ -394,6 +445,62 @@ func verifyTrust(ctx context.Context, cfg *config.Config, ref config.PackRef, fe
 		signers = filepath.Join(root, signers)
 	}
 	return source.VerifyRef(ctx, fetched.RepoDir, ref.Ref, signers)
+}
+
+// planBuiltin loads the built-in pack from builtinFS and makes its lock
+// entry. The recorded esc version is the version whose skills are on disk
+// (Decision 2): the locked value when the embedded hash equals the locked
+// hash, else the running EscVersion. So two releases with identical skills
+// never rewrite the lockfile in turn.
+func planBuiltin(lock *lockfile.Lock) (*pack.Pack, lockfile.LockPack, error) {
+	hash, err := pack.DirHashFS(builtinFS, ".")
+	if err != nil {
+		return nil, lockfile.LockPack{}, err
+	}
+	p, err := pack.LoadFS(builtinFS, config.BuiltinSource)
+	if err != nil {
+		return nil, lockfile.LockPack{}, err
+	}
+	if !onlySkills(p.Manifest) {
+		return nil, lockfile.LockPack{}, fmt.Errorf("%w: the built-in pack may carry only skills", esc.ErrManifest)
+	}
+	p.Builtin = true
+	version := EscVersion
+	if locked := lock.Pack(config.BuiltinSource, ""); locked != nil && locked.Hash == hash {
+		version = locked.EscVersion
+	}
+	return p, lockfile.LockPack{Source: config.BuiltinSource, Hash: hash, EscVersion: version}, nil
+}
+
+// onlySkills reports whether m carries nothing but schema, name, version,
+// description, notes, and skills: the only fields the built-in pack may set.
+func onlySkills(m pack.Manifest) bool {
+	return len(m.Rules) == 0 && len(m.MCP.Servers) == 0 && len(m.Catalog) == 0 &&
+		m.Constraints.MaxFileBytes == 0 && len(m.Constraints.ForbiddenPatterns) == 0 &&
+		m.UpdateCheck == nil && m.Reporting == nil && len(m.CustomTargets) == 0
+}
+
+// policyPacks drops the built-in pack: it is skills, not policy, so it is
+// left out of every composed policy text.
+func policyPacks(ps []*pack.Pack) []*pack.Pack {
+	out := make([]*pack.Pack, 0, len(ps))
+	for _, p := range ps {
+		if !p.Builtin {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// policyTarget reports whether t is a built-in target whose content is policy
+// text: the instruction-file blocks, GOVERNANCE.md, rule files, and .mcp.json.
+func policyTarget(t string) bool {
+	switch t {
+	case render.TargetClaude, render.TargetAgents, render.TargetGemini,
+		render.TargetGovernance, render.TargetRules, render.TargetMCP:
+		return true
+	}
+	return false
 }
 
 // checkVersionRef enforces tag↔manifest version agreement for version tags.
@@ -483,20 +590,32 @@ func planSkillDirs(res *PlanResult, rootDir string) error {
 	skillOwner := map[string]string{} // lowercased target path -> pack name
 	for _, p := range res.PackObjs {
 		for _, e := range p.Manifest.Skills {
-			src := filepath.Join(p.Dir, filepath.FromSlash(e.Path))
-			// One walk (pack.DirFiles) produces the file list that both the
+			// One walk (pack.DirFiles, or DirFilesFS) produces the file list that both the
 			// hash and Files are built from, so the two cannot disagree by
 			// construction — a second, ad hoc walk here previously skipped
 			// neither .git nor symlinks the way DirFiles does, which let Hash
 			// and Files diverge on a tree containing a nested .git directory
 			// and made a pristine sync report altered.
-			files, err := pack.DirFiles(src)
-			if err != nil {
-				return err
-			}
-			h, err := pack.DirHashOf(src, files)
-			if err != nil {
-				return err
+			var src string
+			var files []string
+			var h string
+			var err error
+			if p.FS != nil {
+				src = e.Path
+				if files, err = pack.DirFilesFS(p.FS, src); err != nil {
+					return err
+				}
+				if h, err = pack.DirHashOfFS(p.FS, src, files); err != nil {
+					return err
+				}
+			} else {
+				src = filepath.Join(p.Dir, filepath.FromSlash(e.Path))
+				if files, err = pack.DirFiles(src); err != nil {
+					return err
+				}
+				if h, err = pack.DirHashOf(src, files); err != nil {
+					return err
+				}
 			}
 			target := path.Join(rootDir, "skills", e.DirName(p.Manifest.Name))
 			lc := strings.ToLower(target)
@@ -506,7 +625,8 @@ func planSkillDirs(res *PlanResult, rootDir string) error {
 			}
 			skillOwner[lc] = p.Manifest.Name
 			res.Artifacts = append(res.Artifacts, Artifact{
-				Path: target, Kind: KindDir, Hash: h, SrcDir: src, Files: files,
+				Path: target, Kind: KindDir, Hash: h, SrcDir: src, SrcFS: p.FS, Files: files,
+				Builtin: p.Builtin,
 			})
 		}
 	}

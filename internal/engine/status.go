@@ -10,6 +10,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/tensorgroup/openescapement/internal/config"
 	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/lockfile"
 	"github.com/tensorgroup/openescapement/internal/pack"
@@ -148,9 +149,13 @@ func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*Status
 	// Config pin present but pack absent from lock → never synced at this pin.
 	for _, lp := range plan.Packs {
 		if lock.Pack(lp.Source, lp.Ref) == nil {
+			detail := fmt.Sprintf("pack pin %s not in lockfile — run `esc sync`", lp.Ref)
+			if lp.Source == config.BuiltinSource {
+				detail = "the esc skills are not in the lockfile; run `esc sync`"
+			}
 			res.Findings = append(res.Findings, Finding{
 				Subject: lp.Source, Kind: KindPack, State: Stale, Local: LocalNone,
-				Detail: fmt.Sprintf("pack pin %s not in lockfile — run `esc sync`", lp.Ref),
+				Detail: detail,
 			})
 		}
 	}

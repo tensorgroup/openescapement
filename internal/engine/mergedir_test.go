@@ -38,7 +38,7 @@ func TestMergeDirRejectsSelfTargetingLockEntries(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			_, err := mergeDir(root, artPath, src, dst, nil, []string{prev})
+			_, err := mergeDir(root, artPath, src, nil, dst, nil, []string{prev})
 			if err == nil {
 				t.Fatal("expected mergeDir to refuse a lockfile entry that resolves to the skill directory itself")
 			}
@@ -86,7 +86,7 @@ func TestMergeDirCopiesShapesVerbatim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	written, err := mergeDir(root, artPath, src, dst, planned, nil)
+	written, err := mergeDir(root, artPath, src, nil, dst, planned, nil)
 	if err != nil {
 		t.Fatalf("mergeDir: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestMergeDirCopiesShapesVerbatim(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(dst, ".git")); !os.IsNotExist(err) {
 		t.Errorf("mergeDir copied a .git entry outside the planned list (lstat err %v)", err)
 	}
-	again, err := mergeDir(root, artPath, src, dst, planned, written)
+	again, err := mergeDir(root, artPath, src, nil, dst, planned, written)
 	if err != nil {
 		t.Fatalf("second mergeDir (sync): %v", err)
 	}

@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/tensorgroup/openescapement/internal/config"
@@ -21,13 +23,39 @@ import (
 	"github.com/tensorgroup/openescapement/internal/updatecheck"
 )
 
+// devVersion is Version when -ldflags did not stamp it.
+const devVersion = "0.1.0-dev"
+
 // Version, Commit, and Date are stamped at release time via -ldflags
 // (see .goreleaser.yaml). Defaults identify from-source dev builds.
 var (
-	Version = "0.1.0-dev"
+	Version = devVersion
 	Commit  = "unknown"
 	Date    = "unknown"
 )
+
+func init() {
+	engine.EscVersion = resolveVersion(Version, debug.ReadBuildInfo)
+}
+
+// resolveVersion is the esc version recorded with the built-in skills. A
+// stamped Version wins. Otherwise a `go install ...@v0.3.0` build reports its
+// module version without the leading v, and a build with no module version
+// (a checkout build, or no build info at all) is "(devel)".
+func resolveVersion(stamped string, readBuildInfo func() (*debug.BuildInfo, bool)) string {
+	if stamped != devVersion {
+		return stamped
+	}
+	info, ok := readBuildInfo()
+	if !ok || info == nil {
+		return "(devel)"
+	}
+	v := strings.TrimPrefix(info.Main.Version, "v")
+	if v == "" || v == "(devel)" {
+		return "(devel)"
+	}
+	return v
+}
 
 const usage = `esc — deterministic governance for your AI usage
 

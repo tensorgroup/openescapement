@@ -68,11 +68,13 @@ func PolicyDiff(ctx context.Context, cur, next *PlanResult) (string, error) {
 		if render.TargetFile[t] == "" {
 			continue // skills/mcp targets have no single policy text; custom targets are diffed below
 		}
+		// The built-in pack is not policy: it never changes these texts.
+		curP, nextP := policyPacks(cur.PackObjs), policyPacks(next.PackObjs)
 		var a, b string
 		if t == render.TargetGovernance {
-			a, b = render.Governance(cur.PackObjs), render.Governance(next.PackObjs)
+			a, b = render.Governance(curP), render.Governance(nextP)
 		} else {
-			a, b = render.Compose(cur.PackObjs, t), render.Compose(next.PackObjs, t)
+			a, b = render.Compose(curP, t), render.Compose(nextP, t)
 		}
 		if a == b {
 			continue

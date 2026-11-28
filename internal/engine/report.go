@@ -22,6 +22,8 @@ type ReportPack struct {
 	Pinned string `json:"pinned"`
 	Latest string `json:"latest,omitempty"`
 	Signed bool   `json:"signed"`
+	// Builtin marks the pack that ships inside the binary (builtin:esc).
+	Builtin bool `json:"builtin,omitempty"`
 }
 
 // Report is the machine-readable status document and the contract the
@@ -76,8 +78,9 @@ func NewReport(st *StatusResult, coll Collection, sync *SyncResult) *Report {
 		for i, lp := range st.Plan.Packs {
 			r.Packs = append(r.Packs, ReportPack{
 				Source: lp.Source, Ref: lp.Ref, Pinned: lp.Hash,
-				Latest: st.LatestBySource[lp.Source],
-				Signed: packSigned(st.Plan.Config, i),
+				Latest:  st.LatestBySource[lp.Source],
+				Signed:  packSigned(st.Plan.Config, i),
+				Builtin: lp.Source == config.BuiltinSource,
 			})
 		}
 	}
@@ -163,8 +166,14 @@ func PopulateDiffs(ctx context.Context, root string, plan *PlanResult, rep *Repo
 // Trust == "unsigned" is the only value that skips signature verification
 // (see verifyTrust); every other value, including the empty default, means
 // signed.
+//
+// The built-in pack is never signed: its content comes from the esc binary,
+// not from a signed tag.
 func packSigned(cfg *config.Config, i int) bool {
 	if cfg == nil || i < 0 || i >= len(cfg.Packs) {
+		return false
+	}
+	if cfg.Packs[i].Source == config.BuiltinSource {
 		return false
 	}
 	return cfg.Packs[i].Trust != "unsigned"

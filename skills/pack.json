@@ -1,0 +1,20 @@
+{
+  "schema": 2,
+  "name": "esc",
+  "version": "builtin",
+  "description": "The esc adopter skills: set up, configure, and maintain esc in a repo.",
+  "skills": [
+    {
+      "path": "esc-setup",
+      "name": "esc-setup"
+    },
+    {
+      "path": "esc-configure",
+      "name": "esc-configure"
+    },
+    {
+      "path": "esc-maintain",
+      "name": "esc-maintain"
+    }
+  ]
+}
