@@ -353,8 +353,9 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
     the dashes, or blank lines before the fence. A file that opens with `---` and has no
     closing fence is an error. A body-only file that begins with blank lines and then
     `---` is now an error.
-  - A tag on a key or a list item, an explicit `?` key, a line that starts with `: `, and
-    a flow key such as `{"targets"}` are refused.
+  - A tag on a key or a list item, an explicit `?` key, a line that starts with `: `, an
+    alias at a key position, a merge key (`<<`), and a flow key such as `{"targets"}` are
+    refused.
   - The word `targets` or `paths` in the value of another key is refused until the author
     quotes the value.
   - A `paths:` list at indent 0 must be the last key.

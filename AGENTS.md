@@ -16,7 +16,6 @@ These are the canonical instructions for any coding agent working in this repo. 
 ## Gotchas and invariants
 
 - **The engine has zero external dependencies.** Everything is stdlib; system `git` via `os/exec`. This is a security posture (this tool writes instructions agents execute), not a preference. Adding a dependency needs explicit justification. `go list -deps -test ./...` must not list `gopkg.in/yaml.v3`.
-  - The CI-only `tools/` module (the `govulncheck` gate) is a separate module. Nothing in it reaches the `esc` binary.
   - Display-only dependency: `github.com/yuin/goldmark` renders markdown for the admin portal's browser views. Scope is strictly display: it never runs in the renderer or engine that writes instruction files. It carries zero transitive dependencies (empty require graph), is pinned by `go.sum`, and runs with raw HTML disabled (no `html.WithUnsafe`). Any wider use, or any second display dependency, needs the same explicit justification.
   - The `tools/` module is CI-only: the product never imports it, its own `go.sum` pins it, and it holds only `golang.org/x/vuln` today.
 - Sentinel errors in `internal/esc` map to exit codes: 0 ok, 1 drift/constraint, 2 usage, 3 integrity/signature, 4 other. New failure modes go through them.

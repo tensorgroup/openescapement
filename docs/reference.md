@@ -312,6 +312,7 @@ A rule file's `targets` key takes one form only: `targets: [a, b]` on one line, 
 | `pack.yaml` or `sources.yaml` is the old YAML format | 4 | Convert it to `pack.json` or `sources.json`. |
 | `Both X.yaml and X.json exist` | as above | Check that the JSON holds everything, then delete the YAML file. |
 | `pack ... pinned at ... has no pack.json` | 4 | The pinned release is old. Move the pin to a release that has `pack.json`. |
+| `pack ... pinned at ... has both pack.yaml and pack.json` | 4 | The pinned release holds both files. Move the pin to a release that has only `pack.json`. |
 | `models.yaml ... was edited` | 2 | Move your edits into `models.json`, delete `models.yaml`, run `esc serve` again. |
 
 `esc serve` retires an unmodified `models.yaml` by itself. A data dir made by a pre-release build has no record of what it seeded, so esc cannot prove the file is unmodified: move `models.yaml` aside and run `esc serve` again. The portal's pack list shows an old-format clone with the same fix text.

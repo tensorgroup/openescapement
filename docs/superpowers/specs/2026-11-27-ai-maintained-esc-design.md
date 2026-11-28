@@ -265,8 +265,9 @@ Every old-file error wraps `esc.ErrOldFormat` as well as the file's own
 sentinel (table above), and names the file and the fix. Every check runs
 before any mutation, the update-check log included. An unmodified,
 esc-seeded `models.yaml` is retired silently. The portal reports an old-format
-pack clone per clone and never fails the whole list. For a pack fetched at a pinned ref, the error names the pin and says to
-move to a release that has `pack.json`.
+pack clone per clone and never fails the whole list. For a pack fetched at a
+pinned ref, the error names the pin and says to move to a release that has
+`pack.json`.
 
 **Balancewheel.** `bw pack export` (`packs/export.py`) edits the `version:`
 line of `pack.yaml` and uses YAML comment markers to find its catalog
@@ -472,6 +473,8 @@ below was checked against the code on main (c034692).
   properties expose.
 - The old-file stop covers all four files and the both-exist case.
 - The site list for phase 2 is complete, and saves become atomic.
+- The Balancewheel exporter and the `feat/rules-targets` dependency are
+  named.
 
 ## Review changes (2026-11-27, phase 2 build)
 
@@ -497,5 +500,3 @@ The phase 2 build and its reviews changed section 2 as follows. The plan
   line indented less than its first item.
 - A8. Rendered `paths:` entries are double-quoted, two-space indented list
   items.
-- The Balancewheel exporter and the `feat/rules-targets` dependency are
-  named.
