@@ -116,6 +116,23 @@ func TestGoVersionAgrees(t *testing.T) {
 	}
 }
 
+// TestToolsGoModMatchesGoMod guards a Go bump that misses tools/go.mod. The
+// tools module builds vulngate and govulncheck, so a stale go line there
+// scans with an older toolchain than the product ships with.
+func TestToolsGoModMatchesGoMod(t *testing.T) {
+	mod, ok := readRoot(t, "tools/go.mod")
+	if !ok {
+		t.Fatal("tools/go.mod missing")
+	}
+	ms := regexp.MustCompile(`(?m)^go (\S+)$`).FindAllStringSubmatch(mod, -1)
+	if len(ms) != 1 {
+		t.Fatalf("tools/go.mod: want exactly one go line, found %d", len(ms))
+	}
+	if want := goDirective(t); ms[0][1] != want {
+		t.Errorf("tools/go.mod go %s, go.mod %s", ms[0][1], want)
+	}
+}
+
 // reproduceVar returns the value of the one top-level NAME=value line in
 // tools/reproduce.sh. The file is mandatory: the release gate depends on it.
 func reproduceVar(t *testing.T, name string) string {

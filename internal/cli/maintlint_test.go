@@ -49,9 +49,8 @@ var maintainerSkills = []string{"esc-release", "esc-verify-release", "esc-vuln-t
 // maintainerDrafts are the skills not written yet. The lint and the mirror
 // test skip a draft; each skill task deletes its key.
 var maintainerDrafts = map[string]bool{
-	"esc-vuln-triage": true,
-	"esc-fuzz":        true,
-	"esc-regen-docs":  true,
+	"esc-fuzz":       true,
+	"esc-regen-docs": true,
 }
 
 // maintainerStopRules are the lines every maintainer skill carries, verbatim,
