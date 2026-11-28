@@ -45,6 +45,10 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "not a fence", in: "---x\nb", ok: true, body: "---x\nb"},
 	{name: "all crlf", in: "---\r\ntargets: [claude]\r\npaths:\r\n  - a/**\r\n---\r\nb\r\n", ok: true, targets: []string{"claude"}, paths: []string{"a/**"}, body: "b\n"},
 	{name: "fence at eof", in: "---\ntargets: [claude]\n---", ok: true, targets: []string{"claude"}, body: ""},
+	{name: "one-line flow mapping", in: fm("metadata: {a: 1, b: [x, y]}\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
+	{name: "brackets in a plain scalar", in: fm("description: see arr[0] and {x\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
+	{name: "brackets in a quoted scalar", in: fm("title: \"a [b {c\"\nnote: 'x ['\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
+	{name: "bracket after a comment", in: fm("title: x # see [\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
 	{name: "escaped quotes in path", in: fm("paths:\n  - \"a\\\"q\"\n  - \"b\\\\s\"\n"), ok: true, paths: []string{`a"q`, `b\s`}},
 
 	// Refused: targets forms.
@@ -164,6 +168,18 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "flow explicit key after pair no space", in: fm("{a: 1,?\"t\\x61rgets\": [claude]}\n")},
 	{name: "flow explicit key in sequence no space", in: fm("x: [?\"t\\x61rgets\": [claude]]\n")},
 	{name: "flow explicit key after anchor no space", in: fm("{&a ?\"t\\x61rgets\": [claude]}\n")},
+	// Refused: a flow collection that continues onto a later line. yaml.v3
+	// reads the inner key as nested, so a column-0 targets or paths line
+	// there must not be read as top-level.
+	{name: "multi-line flow mapping hides targets", in: fm("metadata: {\ntargets: [claude]\n}\n"), errHas: "one line"},
+	{name: "multi-line flow mapping hides paths", in: fm("metadata: {\npaths: [\"src/**\"]\n}\n"), errHas: "one line"},
+	{name: "multi-line flow sequence hides targets", in: fm("x: [\ntargets: [claude]\n]\n"), errHas: "one line"},
+	{name: "multi-line flow after anchor", in: fm("x: &a {\ntargets: [claude]\n}\n"), errHas: "one line"},
+	{name: "multi-line flow in a sequence item", in: fm("- {a: 1,\n  b: 2}\n"), errHas: "one line"},
+	{name: "multi-line nested flow", in: fm("x: {a: [1,\n  2]}\n"), errHas: "one line"},
+	{name: "multi-line flow open quote", in: fm("x: {a: \"b\n  c\"}\n"), errHas: "one line"},
+	{name: "multi-line flow at line start", in: fm("{\n}\n"), errHas: "one line"},
+	{name: "multi-line flow behind a plain colon", in: fm("x: {a:\"[\" }\ntargets: [claude]\n"), errHas: "one line"},
 	{name: "fence with trailing space", in: "--- \ntargets: [c]\n---\nb\n"},
 	{name: "fence with trailing tab", in: "---\t\ntargets: [c]\n---\nb\n"},
 	{name: "blank line before fence", in: "\n---\ntargets: [c]\n---\nb\n"},

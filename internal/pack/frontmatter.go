@@ -516,7 +516,123 @@ func checkOtherLine(line string) error {
 	if !tokensQuoted(line) {
 		return errors.New("the word targets or paths appears outside a quoted string; quote the value, or " + targetsForm)
 	}
+	if flowOpenAtEnd(line) {
+		return errors.New("a flow collection (`[` or `{`) that continues onto the next line is not supported in rule frontmatter; write it on one line")
+	}
 	return nil
+}
+
+func blankAt(line string, i int) bool {
+	return i >= len(line) || line[i] == ' ' || line[i] == '\t'
+}
+
+// flowOpenAtEnd reports a line that leaves a flow collection, or a quoted
+// scalar inside one, open at its end. yaml.v3 reads the lines that follow
+// as part of that collection, so a column-0 `targets:` line there is a
+// nested key, not the top-level one. Refusing the opening line keeps the
+// reader from ever reading such a line as top-level.
+//
+// The scan follows YAML tokens: a `[` or `{` opens a collection only where
+// a node can start (the line start, after an indicator or a node property,
+// or inside a collection), never inside a block plain scalar. A comment
+// ends the line. A block quoted scalar left open is not a flow collection.
+func flowOpenAtEnd(line string) bool {
+	depth := 0
+	atNode := true    // a node can start here
+	jsonLike := false // the last token was a quoted scalar or a closed collection
+	for i := 0; i < len(line); {
+		c := line[i]
+		if c == ' ' || c == '\t' {
+			i++
+			if i < len(line) && line[i] == '#' {
+				return depth > 0
+			}
+			continue
+		}
+		if atNode {
+			switch {
+			case c == '#':
+				return depth > 0
+			case c == '[' || c == '{':
+				depth++
+				i++
+				continue
+			case c == '"' || c == '\'':
+				end := quotedEnd(line, i)
+				if end < 0 {
+					return depth > 0
+				}
+				i, atNode, jsonLike = end, false, true
+				continue
+			case c == '?' && (depth > 0 || blankAt(line, i+1)),
+				c == ':' && (depth > 0 || blankAt(line, i+1)),
+				c == '-' && blankAt(line, i+1):
+				i++
+				continue
+			case c == '&' || c == '!':
+				if strings.HasPrefix(line[i:], "!<") {
+					if e := strings.IndexByte(line[i:], '>'); e >= 0 {
+						i += e + 1
+						continue
+					}
+					return depth > 0
+				}
+				for i < len(line) && !blankAt(line, i) && (depth == 0 || !strings.ContainsRune(",[]{}", rune(line[i]))) {
+					i++
+				}
+				continue
+			case depth == 0 && (c == '|' || c == '>'):
+				return false // a block scalar header
+			}
+		}
+		if depth > 0 {
+			switch c {
+			case '[', '{':
+				depth++
+				i, atNode = i+1, true
+				continue
+			case ']', '}':
+				depth--
+				i, atNode, jsonLike = i+1, false, true
+				continue
+			case ',':
+				i, atNode = i+1, true
+				continue
+			case ':':
+				// Inside a flow plain scalar, `:` is text unless a space
+				// or a flow indicator follows (`{a:"[" }` is the plain
+				// scalar `a:"` and then a sequence). After a quoted scalar
+				// or a collection it is the value indicator.
+				if jsonLike || blankAt(line, i+1) || strings.ContainsRune(",[]{}", rune(line[i+1])) {
+					i, atNode = i+1, true
+					continue
+				}
+			}
+		} else if c == ':' && blankAt(line, i+1) {
+			i, atNode = i+1, true
+			continue
+		}
+		// Inside a plain scalar or an alias.
+		i, atNode, jsonLike = i+1, false, false
+	}
+	return depth > 0
+}
+
+// quotedEnd returns the index just past the quoted scalar that opens at i,
+// or -1 if it is not closed on the line.
+func quotedEnd(line string, i int) int {
+	q := line[i]
+	for j := i + 1; j < len(line); j++ {
+		switch {
+		case q == '"' && line[j] == '\\':
+			j++
+		case q == '\'' && line[j] == '\'' && j+1 < len(line) && line[j+1] == '\'':
+			j++
+		case line[j] == q:
+			return j + 1
+		}
+	}
+	return -1
 }
 
 // checkKeyAt checks one key position. A key here is the word targets or
