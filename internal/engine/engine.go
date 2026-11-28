@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -243,10 +244,13 @@ func planFromConfig(ctx context.Context, root string, cfg *config.Config) (*Plan
 			rendered[name] = c
 			continue
 		}
+		// config.json is JSON, so the copy-pasteable line is a JSON array
+		// with the file as a JSON string. Marshal of a string cannot fail.
+		file, _ := json.Marshal(c.file)
 		res.Violations = append(res.Violations, render.Violation{
 			Path: c.file,
-			Rule: fmt.Sprintf("custom target %q from pack %s is not acknowledged; add this line to allow_custom_target_files in %s:\n  - %s",
-				name, c.owner.Manifest.Name, config.Path(root), c.file),
+			Rule: fmt.Sprintf("custom target %q from pack %s is not acknowledged; add its file to the allow_custom_target_files array in %s:\n  \"allow_custom_target_files\": [%s]",
+				name, c.owner.Manifest.Name, config.Path(root), file),
 		})
 	}
 

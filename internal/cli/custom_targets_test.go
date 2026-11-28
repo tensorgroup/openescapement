@@ -73,11 +73,15 @@ func TestCustomTargetAcknowledgmentGate(t *testing.T) {
 	}
 	for _, want := range []string{
 		"copilot", "acme-org", ".github/copilot-instructions.md", "allow_custom_target_files",
-		"  - .github/copilot-instructions.md", // copy-pasteable YAML list line (§2.3)
+		// config.json is JSON: the copy-pasteable line is a JSON array (§2.3).
+		`"allow_custom_target_files": [".github/copilot-instructions.md"]`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("error missing %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "  - .github/copilot-instructions.md") {
+		t.Errorf("error still shows a YAML list line for a JSON config:\n%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".github", "copilot-instructions.md")); !os.IsNotExist(err) {
 		t.Error("file must not be written when unacknowledged (fail closed, not skip)")

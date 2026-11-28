@@ -609,3 +609,28 @@ func TestSignerIdentityExact(t *testing.T) {
 		}
 	}
 }
+
+// TestReproduceIgnoresHostGoSettings keeps the host's go.work and go env
+// file out of a rebuild. Both can change flags, the toolchain, or the
+// module graph, so two machines could build different binaries from one
+// tag. The settings must be in place before the first go command.
+func TestReproduceIgnoresHostGoSettings(t *testing.T) {
+	sh, ok := readRoot(t, "tools/reproduce.sh")
+	if !ok {
+		t.Fatal("tools/reproduce.sh missing")
+	}
+	first := strings.Index(sh, "go env GOVERSION")
+	if first < 0 {
+		t.Fatal("tools/reproduce.sh: no go env GOVERSION check")
+	}
+	for _, want := range []string{"export GOWORK=off\n", "export GOENV=off\n", "unset GOFLAGS"} {
+		i := strings.Index(sh, want)
+		if i < 0 {
+			t.Errorf("tools/reproduce.sh lacks %q", strings.TrimSpace(want))
+			continue
+		}
+		if i > first {
+			t.Errorf("tools/reproduce.sh sets %q after the first go command", strings.TrimSpace(want))
+		}
+	}
+}

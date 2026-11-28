@@ -495,35 +495,6 @@ func restoreConfig(root string, orig []byte) error {
 	return esc.WriteFileAtomic(config.Path(root), orig, 0o644)
 }
 
-// restoreFile atomically writes content back to path (temp file + rename in
-// the destination directory, matching the repo's atomic-write invariant).
-// The destination's existing permission bits are preserved rather than
-// forced to 0o644: a caller's CLAUDE.md at 0o600, say, must not be silently
-// widened to world-readable just because escapement rewrote it. A
-// destination that doesn't exist yet falls back to 0o644.
-func restoreFile(path string, content []byte) error {
-	mode := os.FileMode(0o644)
-	if fi, err := os.Stat(path); err == nil {
-		mode = fi.Mode().Perm()
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".esc-restore-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(content); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), mode); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
-}
-
 // bumpPins re-pins each stale tag pack in config.json to its latest tag.
 // Branch pins are left unchanged — a plain sync picks up the new tip. The
 // returned changed is true iff config.json was modified and saved, so callers
@@ -809,6 +780,10 @@ func skipHint(s engine.Skipped) string {
 		return "escapement never owned that file · move it aside, then `esc sync` (`--force` does not override this)"
 	case engine.SkipOrphanFileEdited:
 		return "the file is still there · revert it to the synced content, or `esc sync --force` to remove it"
+	case engine.SkipOrphanMCPEdited:
+		// esc diff lists the owned servers of a retired .mcp.json entry,
+		// and --force removes them; the team's own servers stay.
+		return "the owned servers are still in that file · `esc diff --json` lists them · `esc sync --force` removes them"
 	default:
 		return "`esc diff` to inspect · `esc sync --force` to overwrite"
 	}

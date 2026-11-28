@@ -168,7 +168,7 @@ func applyPlacement(root string, d Detected, p placement) error {
 		return nil
 	}
 	path := filepath.Join(root, d.Path)
-	existing, err := os.ReadFile(path)
+	existing, err := esc.ReadFileNoFollow(path)
 	if err != nil {
 		return err
 	}
@@ -197,11 +197,11 @@ func applyPlacement(root string, d Detected, p placement) error {
 	out = append(out, sep...)
 	out = append(out, render.Placeholder+"\n"...)
 	out = append(out, existing[at:]...)
-	// Same atomic-write discipline as restoreFile: temp file + rename in the
-	// destination directory (preserving the original file's mode), so a
-	// crash mid-write never leaves a half-written instruction file behind
-	// and a write never widens the file's permissions.
-	return restoreFile(path, out)
+	// esc.WriteFileAtomic: temp file + rename in the destination directory,
+	// keeping the original file's mode, so a crash mid-write never leaves a
+	// half-written instruction file behind and a write never widens the
+	// file's permissions. A symlink at path is refused (exit 4).
+	return esc.WriteFileAtomic(path, out, 0o644)
 }
 
 // gitCommand builds one git invocation scoped to root (`-C root`), with

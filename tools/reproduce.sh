@@ -62,6 +62,9 @@ fi
 export GOTOOLCHAIN="go${go_version}"
 # Settings from the caller's environment must not change the build.
 unset GOFLAGS GOEXPERIMENT GOFIPS140
+# A go.work above the clone, or a go env file, can also change the build.
+export GOWORK=off
+export GOENV=off
 have="$(cd "$work/src" && go env GOVERSION)"
 if [ "$have" != "go${go_version}" ]; then
   echo "reproduce.sh: go reports $have, want go${go_version}" >&2

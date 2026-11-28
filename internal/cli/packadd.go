@@ -136,9 +136,7 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 			os.RemoveAll(d)
 		}
 		if packManifestWritten {
-			if rerr := restoreFile(packManifestPath, origPackManifest); rerr != nil {
-				fmt.Fprintf(stderr, "esc: restoring %s after a failed vendor also failed: %v\n", packManifestPath, rerr)
-			}
+			restorePackManifest(packManifestPath, origPackManifest, stderr)
 		}
 	}()
 	for _, d := range skills {
@@ -171,6 +169,16 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 	}
 	fmt.Fprintln(stdout, "review the diff, then commit the pack repo.")
 	return nil
+}
+
+// restorePackManifest puts back the pack.json bytes from before a failed
+// vendor. It writes through esc.WriteFileAtomic, so a symlink at the path is
+// refused, never replaced or written through. A failure is only reported:
+// the caller already returns the error that caused the rollback.
+func restorePackManifest(path string, orig []byte, stderr io.Writer) {
+	if err := esc.WriteFileAtomic(path, orig, 0o644); err != nil {
+		fmt.Fprintf(stderr, "esc: restoring %s after a failed vendor also failed: %v\n", path, err)
+	}
 }
 
 // filterSkills narrows to the named skills; an unknown name is an error, not

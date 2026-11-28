@@ -659,6 +659,18 @@ ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
   hash-equal short-circuit), the same as `GOVERNANCE.md` already was.
 
 ### Fixed
+- The error for an unacknowledged custom target now shows the line to add to
+  `config.json` as a JSON array, `"allow_custom_target_files": ["<file>"]`. Before, it
+  showed a YAML list line.
+- `esc sync` now prints a remedy of its own for a retired `.mcp.json` entry with an
+  edited owned server: `esc diff --json` lists the owned servers, and
+  `esc sync --force` removes them. Before, it printed the hand-edit remedy.
+- The `esc init` marker write and the `esc pack add-skill` rollback of `pack.json` now
+  use the same atomic save as the other files. A symlink at the path is refused (exit
+  4), also when it appears after the earlier checks. Before, the rename replaced the
+  symlink.
+- `tools/reproduce.sh` sets `GOWORK=off` and `GOENV=off`, so a `go.work` file or a go
+  env file on the host cannot change a rebuild.
 - `esc diff` writes its scratch files at fixed names. Before, a lockfile path that
   `path.Join` cleans, such as `x/../CLAUDE.md`, could name a file outside the temp
   directory or make both sides one file. A lockfile entry whose path is not canonical,

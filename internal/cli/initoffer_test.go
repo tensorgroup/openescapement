@@ -193,7 +193,7 @@ func TestApplyPlacementAboveStaysBelowFrontmatter(t *testing.T) {
 	}
 }
 
-// restoreFile must preserve the destination's existing permission bits
+// applyPlacement must preserve the destination's existing permission bits
 // rather than forcing 0o644, so a user's CLAUDE.md at, say, 0o600 is not
 // silently made world-readable just because escapement wrote to it.
 func TestApplyPlacementPreservesFileMode(t *testing.T) {
