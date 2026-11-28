@@ -45,6 +45,9 @@ func ReadFileNoFollow(path string) ([]byte, error) {
 	}
 	afterLstat(path)
 	f, err := os.OpenFile(path, os.O_RDONLY|noFollow, 0)
+	// ELOOP is what Linux and macOS return for O_NOFOLLOW on a symlink.
+	// FreeBSD returns EMLINK; it is not a release target, so EMLINK is not
+	// mapped here.
 	if errors.Is(err, syscall.ELOOP) {
 		return nil, Containmentf("refusing to read %s: it is a symlink", path)
 	}

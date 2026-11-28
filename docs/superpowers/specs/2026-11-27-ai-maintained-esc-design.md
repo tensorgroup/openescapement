@@ -599,6 +599,9 @@ The phase 3 build and its reviews changed section 3 as follows. The plan
     `status` and `sync`. Both exited 0.
   - A retired dir entry that escapement does not own stops `status`. It was
     an orphan finding, exit 0 or 1. `sync` already refused it.
+  - A pack skill file with a non-canonical name (a backslash included) is a
+    pack error, kind `manifest`, exit 4, at plan time (`pack.DirFiles`). Such
+    a pack synced before.
 - B12. `esc sync` runs every containment check before its first write, so a
   refused sync writes nothing. The exit is unchanged.
 - B13. Text changes on exit-4 paths only: the `.escapement` symlink refusal

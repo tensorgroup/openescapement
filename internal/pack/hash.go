@@ -3,12 +3,16 @@ package pack
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"github.com/tensorgroup/openescapement/internal/esc"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
+	"strings"
+
+	"github.com/tensorgroup/openescapement/internal/esc"
 )
 
 // DirFiles walks dir and returns the sorted, slash-separated paths of every
@@ -47,7 +51,16 @@ func DirFiles(dir string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		files = append(files, filepath.ToSlash(rel))
+		rel = filepath.ToSlash(rel)
+		// The lockfile Files check (engine's canonicalEntry) refuses a name
+		// that is not canonical, a backslash included. A pack that ships one
+		// would sync once, record it, and then stop every later status and
+		// sync on escapement's own lockfile, so it is refused here, at plan
+		// time, before any write. A Windows checkout cannot hold such a name.
+		if !canonicalFileName(rel) {
+			return fmt.Errorf("%w: pack file %q in %s is not a canonical relative path (a backslash, or a name path.Clean changes); rename it", esc.ErrManifest, rel, dir)
+		}
+		files = append(files, rel)
 		return nil
 	})
 	if err != nil {
@@ -55,6 +68,21 @@ func DirFiles(dir string) ([]string, error) {
 	}
 	sort.Strings(files)
 	return files, nil
+}
+
+// canonicalFileName is the canonicalRel rule (internal/engine) for one walked
+// file name: no backslash, no leading slash, no ".." element, and path.Clean
+// is a no-op.
+func canonicalFileName(rel string) bool {
+	if rel == "" || strings.ContainsRune(rel, '\\') || strings.HasPrefix(rel, "/") || path.Clean(rel) != rel {
+		return false
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // DirHash computes a deterministic content hash of every regular file under

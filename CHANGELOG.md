@@ -367,6 +367,10 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
     cleaned path.
   - `esc status` and `esc sync` exit 4 (containment) on a hostile `Files` entry of a
     retired skill directory that is already gone. Both exited 0 before.
+  - A pack whose skill directory holds a file with a non-canonical name (a backslash, or
+    a name `path.Clean` changes) is refused at plan time, exit 4, kind `manifest`, before
+    any write. Such a pack used to sync, and the recorded lockfile entry then stopped every
+    later `esc status` and `esc sync`. A Windows checkout cannot hold such a name.
   - `esc status` exits 4 (containment) on a retired lockfile skill-directory entry that
     escapement does not own. It reported an `orphan` finding (exit 0, or 1 with `--check`)
     that told the user to delete the entry. `esc sync` already refused it with exit 4.

@@ -72,6 +72,9 @@ type parityCase struct {
 	setup func(t *testing.T) (root string, outside []string)
 	// extra lists more commands to run, beyond status and sync.
 	extra [][]string
+	// detail is a substring of the expected refusal, in the JSON detail and
+	// in human stderr, so a case cannot pass on a different refusal.
+	detail string
 }
 
 func parityCases() []parityCase {
@@ -79,7 +82,7 @@ func parityCases() []parityCase {
 	return []parityCase{
 		// Item 1: CheckOld calls CheckDir first, so a symlinked .escapement
 		// is containment before config.json or config.yaml is read through it.
-		{name: "symlinked .escapement holding a bad config.json", extra: initAndUpdate,
+		{name: "symlinked .escapement holding a bad config.json", detail: "refusing to read or write under ", extra: initAndUpdate,
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -87,7 +90,7 @@ func parityCases() []parityCase {
 				writeFiles(t, moved, map[string]string{"config.json": `{"schema":2,"packs":[],"bogus":1}`})
 				return root, []string{moved}
 			}},
-		{name: "symlinked .escapement holding config.yaml", extra: initAndUpdate,
+		{name: "symlinked .escapement holding config.yaml", detail: "refusing to read or write under ", extra: initAndUpdate,
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -96,7 +99,7 @@ func parityCases() []parityCase {
 				return root, []string{moved}
 			}},
 		// Item 2: config.json is read with no-follow.
-		{name: "symlinked config.json", extra: initAndUpdate[:2],
+		{name: "symlinked config.json", detail: "config.json: it is a symlink", extra: initAndUpdate[:2],
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -110,7 +113,7 @@ func parityCases() []parityCase {
 				return root, []string{outside}
 			}},
 		// Item 3: the orphan passes fail closed on the entry's own path.
-		{name: "retired block through a symlinked parent",
+		{name: "retired block through a symlinked parent", detail: "docs/CLAUDE.md: refusing to read or write through a symlink",
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -122,7 +125,7 @@ func parityCases() []parityCase {
 				})
 				return root, []string{outside}
 			}},
-		{name: "retired block escaping the root",
+		{name: "retired block escaping the root", detail: `"../outside/CLAUDE.md" escapes the repository root`,
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -131,7 +134,7 @@ func parityCases() []parityCase {
 				})
 				return root, nil
 			}},
-		{name: "retired skill directory is a symlink",
+		{name: "retired skill directory is a symlink", detail: ".claude/skills/gone: refusing to read or write through a symlink",
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -144,7 +147,7 @@ func parityCases() []parityCase {
 				return root, []string{outside}
 			}},
 		// Item 4: a symlinked managed skill directory, live or dangling.
-		{name: "symlinked managed skill directory",
+		{name: "symlinked managed skill directory", detail: vaultSkill + ": refusing to read or write through a symlink",
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -157,7 +160,7 @@ func parityCases() []parityCase {
 				symlinkOrSkip(t, moved, dir)
 				return root, []string{outside}
 			}},
-		{name: "dangling managed skill directory link",
+		{name: "dangling managed skill directory link", detail: vaultSkill + ": refusing to read or write through a symlink",
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -169,7 +172,7 @@ func parityCases() []parityCase {
 				return root, nil
 			}},
 		// Item 5: the Files list of an active skill directory is validated.
-		{name: "active skill Files entry escapes its directory",
+		{name: "active skill Files entry escapes its directory", detail: `lockfile entry "../outside.txt" for ` + vaultSkill,
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -180,7 +183,7 @@ func parityCases() []parityCase {
 				})
 				return root, nil
 			}},
-		{name: "active skill Files entry through a symlink",
+		{name: "active skill Files entry through a symlink", detail: "link.md: refusing to read or write through a symlink",
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -194,7 +197,7 @@ func parityCases() []parityCase {
 				return root, []string{outside}
 			}},
 		// Item 6: a noncanonical entry is refused before any use.
-		{name: "noncanonical retired Files entry",
+		{name: "noncanonical retired Files entry", detail: `"./notes.md" for .claude/skills/team-notes is not a canonical relative path`,
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -204,7 +207,7 @@ func parityCases() []parityCase {
 				})
 				return root, nil
 			}},
-		{name: "noncanonical active Files entry",
+		{name: "noncanonical active Files entry", detail: `"sub/../SKILL.md" for ` + vaultSkill + ` is not a canonical relative path`,
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -215,7 +218,7 @@ func parityCases() []parityCase {
 				return root, nil
 			}},
 		// Item 7: the escaping retired entry, with a managed file missing.
-		{name: "escaping retired Files entry",
+		{name: "escaping retired Files entry", detail: `lockfile entry "../outside.txt" for .claude/skills/team-notes`,
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				hostileFilesRepo(t, root)
@@ -223,7 +226,7 @@ func parityCases() []parityCase {
 			}},
 		// Item 13: the same entry when the retired directory is already
 		// gone. Validation runs before the existence check.
-		{name: "escaping retired Files entry, directory absent",
+		{name: "escaping retired Files entry, directory absent", detail: `lockfile entry "../outside.txt" for .claude/skills/team-notes`,
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				hostileFilesRepo(t, root)
@@ -235,7 +238,7 @@ func parityCases() []parityCase {
 		// Case 15 (controller ruling): a retired dir entry escapement does
 		// not own is containment under status, as under sync. It was an
 		// orphan finding.
-		{name: "unowned retired skill directory",
+		{name: "unowned retired skill directory", detail: `".claude/skills/esc-acme/team-notes": not an escapement-owned directory`,
 			setup: func(t *testing.T) (string, []string) {
 				root := setupGovernedRepo(t)
 				runEsc(t, root, "sync")
@@ -252,6 +255,9 @@ func parityCases() []parityCase {
 func TestStatusRefusesWhatSyncRefuses(t *testing.T) {
 	for _, c := range parityCases() {
 		t.Run(c.name, func(t *testing.T) {
+			if c.detail == "" {
+				t.Fatal("every case names its expected detail")
+			}
 			t.Setenv("HOME", t.TempDir())
 			overrideMaybe(t, false, "")
 			root, outside := c.setup(t)
@@ -279,9 +285,17 @@ func TestStatusRefusesWhatSyncRefuses(t *testing.T) {
 					if body["kind"] != "containment" || body["exit"] != float64(4) {
 						t.Errorf("%s: kind %v exit %v, want containment 4 (detail %v)", label, body["kind"], body["exit"], body["detail"])
 					}
+					if d, _ := body["detail"].(string); !strings.Contains(d, c.detail) {
+						t.Errorf("%s: detail %q, want it to contain %q", label, d, c.detail)
+					}
 					noEscLine(t, stderr)
-				} else if !strings.HasPrefix(stderr, "esc: ") && !strings.Contains(stderr, "\nesc: ") {
-					t.Errorf("%s: stderr has no esc: line:\n%s", label, stderr)
+				} else {
+					if !strings.HasPrefix(stderr, "esc: ") && !strings.Contains(stderr, "\nesc: ") {
+						t.Errorf("%s: stderr has no esc: line:\n%s", label, stderr)
+					}
+					if !strings.Contains(stderr, c.detail) {
+						t.Errorf("%s: stderr %q, want it to contain %q", label, stderr, c.detail)
+					}
 				}
 				for i, d := range dirs {
 					assertSameTree(t, label, before[i], snapshotTree(t, d))
