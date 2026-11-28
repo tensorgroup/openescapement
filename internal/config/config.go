@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,7 +47,7 @@ func CheckDir(root string) error {
 	switch {
 	case err == nil:
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return esc.Containmentf("refusing to write under %s: it is a symlink", dir)
+			return esc.Containmentf("refusing to read or write under %s: it is a symlink", dir)
 		}
 		if !fi.IsDir() {
 			return esc.Containmentf("%s is not a directory", dir)
@@ -76,18 +77,30 @@ func EnsureDir(root string) error {
 // CheckOld stops when .escapement/config.yaml exists, alone or beside
 // config.json, with esc.ErrConfig + esc.ErrOldFormat (exit 2). It only
 // reads, so every command can run it before it writes anything.
+//
+// It runs CheckDir first: a symlinked or non-directory .escapement is a
+// containment refusal (exit 4) before anything is looked up through it, so
+// every command that loads config refuses it, as sync does.
 func CheckOld(root string) error {
+	if err := CheckDir(root); err != nil {
+		return err
+	}
 	return esc.CheckOldFile(esc.ErrConfig, filepath.Join(root, Dir), oldFileName, fileName)
 }
 
 // Load reads .escapement/config.json under root. An old config.yaml stops it
 // first (CheckOld). A missing file is a plain error; a file that exists but
-// fails to decode or validate wraps esc.ErrConfig.
+// fails to decode or validate wraps esc.ErrConfig. A config.json that is
+// itself a symlink is a containment refusal (exit 4): it is never read
+// through.
 func Load(root string) (*Config, error) {
 	if err := CheckOld(root); err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(Path(root))
+	raw, err := esc.ReadFileNoFollow(Path(root))
+	if errors.Is(err, esc.ErrContainment) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w (run `esc init`?)", Path(root), err)
 	}

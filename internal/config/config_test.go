@@ -219,7 +219,7 @@ func TestCheckDirRefusesWithoutWriting(t *testing.T) {
 	if !errors.Is(err, esc.ErrContainment) {
 		t.Fatalf("symlink: want containment, got %v", err)
 	}
-	if want := "refusing to write under " + dir + ": it is a symlink"; err.Error() != want {
+	if want := "refusing to read or write under " + dir + ": it is a symlink"; err.Error() != want {
 		t.Errorf("symlink text = %q, want %q", err.Error(), want)
 	}
 	// Regular file at .escapement.
@@ -250,5 +250,55 @@ func TestCheckDirRefusesWithoutWriting(t *testing.T) {
 	}
 	if err := EnsureDir(root); err == nil || err.Error() != filepath.Join(root, Dir)+" is not a directory" {
 		t.Errorf("EnsureDir text changed: %v", err)
+	}
+}
+
+// TestCheckOldChecksDirFirst: a symlinked .escapement is containment before
+// config.yaml is looked up through it (final review item 1).
+func TestCheckOldChecksDirFirst(t *testing.T) {
+	root := t.TempDir()
+	target := t.TempDir()
+	if err := os.WriteFile(filepath.Join(target, oldFileName), []byte("packs: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, Dir)); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+	err := CheckOld(root)
+	if !errors.Is(err, esc.ErrContainment) || errors.Is(err, esc.ErrOldFormat) {
+		t.Fatalf("want containment and not old-format, got %v", err)
+	}
+	if _, err := Load(root); !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("Load: want containment, got %v", err)
+	}
+}
+
+// TestLoadRefusesSymlinkedConfig: config.json is read with no-follow (final
+// review item 2). The text names the file, with no "run esc init" advice.
+func TestLoadRefusesSymlinkedConfig(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, Dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(real, []byte(`{"schema":2,"packs":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, Path(root)); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+	_, err := Load(root)
+	if !errors.Is(err, esc.ErrContainment) || errors.Is(err, esc.ErrConfig) {
+		t.Fatalf("want containment and not config, got %v", err)
+	}
+	if want := "refusing to read " + Path(root) + ": it is a symlink"; err.Error() != want {
+		t.Errorf("text = %q, want %q", err.Error(), want)
+	}
+	// A dangling link is refused the same way, not reported as absent.
+	if err := os.Remove(real); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(root); !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("dangling: want containment, got %v", err)
 	}
 }

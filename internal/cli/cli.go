@@ -198,13 +198,11 @@ func cmdInit(ctx context.Context, root string, args []string, stdout, stderr io.
 		return o.usage(2, fmt.Sprintf("esc init takes no arguments (got %q); run it from the repository root, or use `cd`\n", fs.Arg(0)))
 	}
 	// An old config.yaml stops init before it writes anything: scaffolding
-	// config.json beside it would leave two configs that disagree.
+	// config.json beside it would leave two configs that disagree. CheckOld
+	// runs CheckDir first, so a symlinked or non-directory .escapement is a
+	// containment refusal, not "already exists", before config.json is
+	// looked up through it.
 	if err := config.CheckOld(root); err != nil {
-		return o.fail(err)
-	}
-	// A symlinked or non-directory .escapement is a containment refusal, not
-	// "already exists": check it before looking for config.json through it.
-	if err := config.CheckDir(root); err != nil {
 		return o.fail(err)
 	}
 	cfgPath := config.Path(root)
@@ -699,11 +697,10 @@ func cmdStatus(ctx context.Context, root string, args []string, stdout, stderr i
 	// machine-readable document, so it must never trigger that prompt.
 	var st *engine.StatusResult
 	var err error
-	// A symlinked or non-directory .escapement is refused here, as sync
-	// refuses it: otherwise status --check would pass a repo that sync stops on.
-	if err = config.CheckOld(root); err == nil {
-		err = config.CheckDir(root)
-	}
+	// A symlinked or non-directory .escapement is refused here (CheckOld runs
+	// CheckDir first), as sync refuses it: otherwise status --check would pass
+	// a repo that sync stops on.
+	err = config.CheckOld(root)
 	switch {
 	case err != nil:
 	case o.json:

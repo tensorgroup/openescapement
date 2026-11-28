@@ -236,6 +236,29 @@ func TestJSONErrorObject(t *testing.T) {
 			return root
 		}, args: []string{"status", "--json"}, kind: "internal", exit: 4, file: "escapement.lock"},
 	}
+	// Final review item 1: a symlinked .escapement holding a bad config.json
+	// or a config.yaml is containment, exit 4, for every command that loads
+	// config, before either file is read through the link.
+	for _, held := range []struct{ name, file, body string }{
+		{"bad config.json", "config.json", `{"schema":2,"packs":[],"bogus":1}`},
+		{"config.yaml", "config.yaml", oldConfigYAML},
+	} {
+		setup := func(t *testing.T) string {
+			root := symlinkedEscapementRepo(t)
+			moved, err := os.Readlink(filepath.Join(root, ".escapement"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFiles(t, moved, map[string]string{held.file: held.body})
+			return root
+		}
+		for _, args := range [][]string{{"sync", "--json"}, {"status", "--json"}, {"update", "--ref", "v1.0.0", "--json"}, {"init", "--json"}} {
+			cases = append(cases, jsonErrCase{
+				name: args[0] + " symlinked dir holding " + held.name, setup: setup,
+				args: args, kind: "containment", exit: 4,
+			})
+		}
+	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
