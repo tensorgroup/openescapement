@@ -317,10 +317,15 @@ func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*Status
 			// here for the same reason it does in Apply's orphan-dir pass:
 			// DirHashOf reads every entry, and an unvalidated entry would be
 			// read through a symlink or out of the root to produce a hash this
-			// report then publishes.
+			// report then publishes. A failure aborts status instead of
+			// becoming a finding.
 			if len(la.Files) > 0 {
 				if verr := validateDirEntries(abs, la.Path, la.Files); verr != nil {
-					f.Detail = "an esc skill directory for a target no longer in the effective set, with an unusable lockfile manifest (" + verr.Error() + "); `esc sync` fails closed on it"
+					// A hostile or non-canonical manifest entry stops status
+					// (exit 4), like an unowned orphan-file path. It is never
+					// a finding: a finding is published, and the entry is
+					// attacker-controlled text.
+					return nil, verr
 				} else if actual, herr := pack.DirHashOf(abs, la.Files); herr != nil || actual != la.Hash {
 					f.Alteration = &Alteration{ExpectedHash: la.Hash, ActualHash: actual}
 					f.Detail = "an esc skill directory for a target no longer in the effective set, holding a pack-provided file that was hand-edited or is no longer readable; `esc sync` leaves it in place, `esc sync --force` removes it"

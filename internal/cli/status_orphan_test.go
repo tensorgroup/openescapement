@@ -1,14 +1,20 @@
 package cli
 
 import (
+	"crypto/tls"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/tensorgroup/openescapement/internal/engine"
 	"github.com/tensorgroup/openescapement/internal/lockfile"
+	"github.com/tensorgroup/openescapement/internal/publisher"
 	"github.com/tensorgroup/openescapement/internal/shapetest"
 )
 
@@ -197,5 +203,104 @@ func TestStatusOrphanDirHashMismatchAdvisesForceMatchingApplySkip(t *testing.T) 
 	}
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(artPath), "notes.md")); err != nil {
 		t.Fatalf("hash-mismatched pack-provided file must survive a force-less sync: %v", err)
+	}
+}
+
+// hostileFilesRepo returns a synced governed repo with an orphaned skill
+// directory whose lockfile Files list holds "../outside.txt". The file
+// outside.txt exists next to the directory, so a naive read would succeed.
+func hostileFilesRepo(t *testing.T, root string) {
+	t.Helper()
+	runEsc(t, root, "sync")
+	const artPath = ".claude/skills/team-notes"
+	writeFiles(t, root, map[string]string{
+		artPath + "/notes.md":        "ours\n",
+		".claude/skills/outside.txt": "outside\n",
+	})
+	lock, err := lockfile.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock.Artifacts = append(lock.Artifacts, lockfile.LockArtifact{
+		Path: artPath, Kind: engine.KindDir,
+		Hash: "irrelevant", Files: []string{"notes.md", "../outside.txt"},
+	})
+	if err := lock.Save(root); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStatusHostileFilesEntryExitsFour: R4. Bare status fails closed with
+// exit 4 and prints no orphan line.
+func TestStatusHostileFilesEntryExitsFour(t *testing.T) {
+	root := setupGovernedRepo(t)
+	hostileFilesRepo(t, root)
+	stdout, stderr, code := runSplit(t, root, "status")
+	if code != 4 {
+		t.Fatalf("exit %d, want 4\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	if !strings.HasPrefix(stderr, `esc: lockfile entry "../outside.txt"`) {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if strings.Contains(stdout, "orphan") {
+		t.Errorf("stdout reported an orphan:\n%s", stdout)
+	}
+}
+
+// TestStatusHostileFilesEntryNeverPublishes: the hostile entry must not
+// reach a published envelope. Status fails before Publish runs, so the
+// endpoint sees nothing and nothing is queued.
+func TestStatusHostileFilesEntryNeverPublishes(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var hits atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(202)
+	}))
+	defer srv.Close()
+	origClient := publisher.Client
+	publisher.Client = &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+	}
+	t.Cleanup(func() { publisher.Client = origClient })
+	t.Setenv("ESC_PORTAL_TOKEN", "test-token")
+
+	packRepo := newPackRepo(t, "1.0.0")
+	writeFiles(t, packRepo, map[string]string{
+		"org/pack.json": withReporting(t, packRepo, "content", srv.URL),
+	})
+	gitIn(t, packRepo, "add", ".")
+	gitIn(t, packRepo, "commit", "-m", "declare reporting")
+	gitIn(t, packRepo, "tag", "-f", "v1.0.0")
+	root := newGoverned(t, packRepo, "v1.0.0")
+
+	// Control: a healthy status publishes, so a zero below is not vacuous.
+	runSplit(t, root, "sync")
+	hits.Store(0)
+	if _, _, code := runSplit(t, root, "status"); code != 0 {
+		t.Fatalf("control status exit %d", code)
+	}
+	if hits.Load() == 0 {
+		t.Fatal("control: healthy status published nothing; the test cannot prove anything")
+	}
+
+	outbox := filepath.Join(root, ".escapement", "outbox.jsonl")
+	before, berr := os.ReadFile(outbox) // control runs may leave an empty file
+	hostileFilesRepo(t, root)
+	hits.Store(0)
+	stdout, stderr, code := runSplit(t, root, "status")
+	if code != 4 {
+		t.Fatalf("exit %d, want 4\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("server got %d requests, want 0", n)
+	}
+	after, aerr := os.ReadFile(outbox)
+	if os.IsNotExist(berr) != os.IsNotExist(aerr) || string(before) != string(after) {
+		t.Errorf("outbox changed by a failed status: before=%q (%v) after=%q (%v)", before, berr, after, aerr)
+	}
+	if len(after) != 0 {
+		t.Errorf("outbox holds queued entries: %q", after)
 	}
 }
