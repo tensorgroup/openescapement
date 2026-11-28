@@ -71,6 +71,7 @@ git commit -m <message>
    - Run `git status --porcelain` and `git diff`, and show the human the output. The new seed file shows as not in git.
    - Show the human a commit message that names the target and the cause, such as `fix(render): keep a non-owned server in MergeMCP`.
    - For a security target, the commit message names the target but not the cause, such as `fix(pack): harden SafeRel`. A public commit message must not tell a reader how to attack a release that users still run.
+   - A file of the fix is also in the `git status --porcelain` output of step 2: stop. The human's change and the fix are in one file.
    - Run `git diff --cached --name-only`. It must print nothing. Any output is a staged change of the human: stop.
    - Run `git add -- <files>` with only the fix and the seed, and the esc-regen-docs files when that skill ran. Add no file from the `git status --porcelain` output of step 2.
    - Run `git diff --cached` and show the human the output. That output is exactly what the commit holds.
