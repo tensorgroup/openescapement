@@ -279,6 +279,8 @@ stops on. These conditions are:
   escapes its directory, resolves to it, runs through a symlink, or is not a
   canonical relative path (`./a`, `a//b`, `sub/../a`, `/a`). This holds when
   the retired directory is already gone, too.
+- A retired lockfile skill-directory entry whose path escapement does not
+  own (not exactly one element below `.claude/skills` or `.agents/skills`).
 
 `esc sync` checks all of these before it writes anything, so a refused sync
 leaves the repository as it found it.

@@ -367,6 +367,9 @@ then. The steps are in `docs/reference.md`, "Converting from YAML".
     cleaned path.
   - `esc status` and `esc sync` exit 4 (containment) on a hostile `Files` entry of a
     retired skill directory that is already gone. Both exited 0 before.
+  - `esc status` exits 4 (containment) on a retired lockfile skill-directory entry that
+    escapement does not own. It reported an `orphan` finding (exit 0, or 1 with `--check`)
+    that told the user to delete the entry. `esc sync` already refused it with exit 4.
   - `esc sync` checks every artifact path and every lockfile entry before it writes
     anything. A refused sync wrote the artifacts before the refusal; it writes nothing
     now. The exit stays 4.

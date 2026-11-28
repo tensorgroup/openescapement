@@ -140,7 +140,7 @@ func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*Status
 	// containment): a symlinked or escaping artifact path, a symlinked or
 	// escaping retired entry, and a hostile Files entry of any skill
 	// directory, active or retired, present or gone.
-	if err := checkPaths(root, plan, lock, false); err != nil {
+	if err := checkPaths(root, plan, lock); err != nil {
 		return nil, err
 	}
 	res := &StatusResult{Plan: plan}
@@ -284,18 +284,12 @@ func StatusFromPlan(ctx context.Context, root string, plan *PlanResult) (*Status
 				continue
 			}
 			// Ownership mirrors Apply's rule (apply.go, ownedSkillPath):
-			// decided on the repo-relative path, never the absolute path.
-			// Status must never advise `esc sync --force` for an entry Apply
-			// refuses to touch: that advice-versus-behavior divergence sends
-			// a user to a command that exits 4. Checked before containment
-			// or the existence stat below, mirroring Apply's check order, so
-			// the entry is reported even when the directory is already gone.
+			// decided on the repo-relative path, never the absolute path. An
+			// unowned entry stops status (exit 4, kind containment), as it
+			// stops Apply, whether or not the directory still exists.
+			// checkPaths already ran this; it stays beside the reads.
 			if !ownedSkillPath(la.Path) {
-				res.Findings = append(res.Findings, Finding{
-					Subject: la.Path, Kind: la.Kind, State: Orphan, Local: LocalNone,
-					Detail: "lockfile records a retired skill directory escapement does not own; `esc sync` refuses to remove it. Delete the stale lockfile entry by hand",
-				})
-				continue
+				return nil, unownedDirError(la.Path)
 			}
 			// The entry's own path and its whole Files list are contained
 			// before anything reads them, and before the gone-directory

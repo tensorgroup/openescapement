@@ -232,6 +232,20 @@ func parityCases() []parityCase {
 				}
 				return root, nil
 			}},
+		// Case 15 (controller ruling): a retired dir entry escapement does
+		// not own is containment under status, as under sync. It was an
+		// orphan finding.
+		{name: "unowned retired skill directory",
+			setup: func(t *testing.T) (string, []string) {
+				root := setupGovernedRepo(t)
+				runEsc(t, root, "sync")
+				const artPath = ".claude/skills/esc-acme/team-notes"
+				writeFiles(t, root, map[string]string{artPath + "/notes.md": "ours\n"})
+				editLock(t, root, func(l *lockfile.Lock) {
+					l.Artifacts = append(l.Artifacts, lockfile.LockArtifact{Path: artPath, Kind: engine.KindDir, Hash: "irrelevant", Files: []string{"notes.md"}})
+				})
+				return root, nil
+			}},
 	}
 }
 

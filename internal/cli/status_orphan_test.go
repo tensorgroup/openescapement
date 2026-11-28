@@ -86,16 +86,16 @@ func TestStatusOrphanBlockRefusesSymlinkedPath(t *testing.T) {
 	}
 }
 
-// TestStatusOrphanDirNotOwnedMatchesApplyRefusal: status used to advise
-// `esc sync --force` for a lockfile dir entry Apply refuses to touch as
-// not escapement-owned (exit 4). Advice must describe what sync will
-// actually do.
+// TestStatusOrphanDirNotOwnedMatchesApplyRefusal: a lockfile dir entry
+// escapement does not own makes Apply refuse with exit 4. Status refuses it
+// the same way (exit 4, kind containment) instead of reporting an orphan
+// finding, so status never shows a repo that sync then stops on.
 //
-// Ownership (apply.go's ownedSkillPath, mirrored by status.go) is "exactly
-// one path element below .claude/skills" — the parent-dir rule that replaced
-// the old "esc-" name-prefix marker so a name-overridden skill (Task 1/2)
-// can retire cleanly. A dir nested one level deeper than that is still never
-// owned regardless of name, which is the scenario this test drives.
+// Ownership (apply.go's ownedSkillPath) is "exactly one path element below
+// .claude/skills" — the parent-dir rule that replaced the old "esc-"
+// name-prefix marker so a name-overridden skill can retire cleanly. A dir
+// nested one level deeper than that is never owned regardless of name, which
+// is the scenario this test drives.
 func TestStatusOrphanDirNotOwnedMatchesApplyRefusal(t *testing.T) {
 	root := setupGovernedRepo(t)
 	runEsc(t, root, "sync")
@@ -112,35 +112,16 @@ func TestStatusOrphanDirNotOwnedMatchesApplyRefusal(t *testing.T) {
 	if err := lock.Save(root); err != nil {
 		t.Fatal(err)
 	}
-	out, _ := runEscOut(t, root, "status", "--json")
-	var report struct {
-		Findings []struct {
-			Subject string `json:"subject"`
-			Managed string `json:"managed"`
-			Detail  string `json:"detail"`
-		} `json:"findings"`
+	stdout, stderr, code := runSplit(t, root, "status", "--json")
+	if code != 4 {
+		t.Fatalf("status exit %d, want 4:\n%s%s", code, stdout, stderr)
 	}
-	if err := json.Unmarshal([]byte(out), &report); err != nil {
-		t.Fatalf("status --json did not parse: %v\n%s", err, out)
+	body := errorBodyOf(t, decodeOnlyObject(t, stdout))
+	if body["kind"] != "containment" {
+		t.Errorf("kind = %v, want containment", body["kind"])
 	}
-	var found bool
-	for _, f := range report.Findings {
-		if f.Subject != artPath {
-			continue
-		}
-		found = true
-		if f.Managed != "orphan" {
-			t.Errorf("managed = %q, want orphan", f.Managed)
-		}
-		if strings.Contains(f.Detail, "--force") {
-			t.Errorf("status advises --force where Apply refuses: %q", f.Detail)
-		}
-		if !strings.Contains(f.Detail, "refuses") {
-			t.Errorf("detail must say sync refuses, got %q", f.Detail)
-		}
-	}
-	if !found {
-		t.Fatal("no finding for the non-owned lockfile dir entry; sync will exit 4 on it and status said nothing")
+	if d, _ := body["detail"].(string); !strings.Contains(d, "not an escapement-owned directory") {
+		t.Errorf("detail = %q", d)
 	}
 	if _, code := runEscOut(t, root, "sync"); code != 4 {
 		t.Fatalf("Apply must still refuse this entry with exit 4, got %d", code)

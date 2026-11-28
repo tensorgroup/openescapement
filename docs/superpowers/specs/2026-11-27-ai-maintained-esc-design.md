@@ -343,6 +343,8 @@ The phase 3 build made these rules binding:
   - `esc status` and `esc sync` exit 4, kind `containment`, on a
     noncanonical `Files` entry, and on a hostile `Files` entry of a retired
     skill directory that is already gone. Both exited 0 before.
+  - `esc status` exits 4, kind `containment`, on a retired lockfile dir
+    entry that escapement does not own. It was an orphan finding, exit 0 or 1.
   - `esc sync` runs every containment check before its first write. The
     exit stays 4; a refused sync now writes nothing.
 
@@ -595,6 +597,8 @@ The phase 3 build and its reviews changed section 3 as follows. The plan
     symlink check, hash, or removal. Both exited 0.
   - A hostile `Files` entry of a retired directory that is already gone stops
     `status` and `sync`. Both exited 0.
+  - A retired dir entry that escapement does not own stops `status`. It was
+    an orphan finding, exit 0 or 1. `sync` already refused it.
 - B12. `esc sync` runs every containment check before its first write, so a
   refused sync writes nothing. The exit is unchanged.
 - B13. Text changes on exit-4 paths only: the `.escapement` symlink refusal

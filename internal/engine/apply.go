@@ -450,12 +450,9 @@ func orphanFilePath(root, rel string) (string, error) {
 // Status runs it too, so it refuses every containment condition sync
 // refuses before it reads through one, and a skill that runs
 // `esc status --json` first never sees a clean repo that sync then stops on.
-//
-// refuseUnownedDirs is Apply's choice. A retired dir entry escapement does
-// not own is a refusal there; status reports it as an orphan finding that
-// tells the user to delete the entry, so status passes false and its
-// orphan-dir pass decides.
-func checkPaths(root string, p *PlanResult, lock *lockfile.Lock, refuseUnownedDirs bool) error {
+// A retired dir entry escapement does not own (ownedSkillPath false) is a
+// refusal in both commands.
+func checkPaths(root string, p *PlanResult, lock *lockfile.Lock) error {
 	desired := map[[2]string]bool{}
 	for _, a := range p.Artifacts {
 		if _, err := containedPath(root, a.Path); err != nil {
@@ -485,10 +482,7 @@ func checkPaths(root string, p *PlanResult, lock *lockfile.Lock, refuseUnownedDi
 			}
 		case la.Kind == KindDir:
 			if retired && !ownedSkillPath(la.Path) {
-				if refuseUnownedDirs {
-					return unownedDirError(la.Path)
-				}
-				continue
+				return unownedDirError(la.Path)
 			}
 			abs, err := containedPath(root, la.Path)
 			if err != nil {
@@ -536,7 +530,7 @@ func Apply(root string, p *PlanResult, force bool) (*SyncResult, error) {
 	}
 	// Every containment check the loops below run part way through their
 	// writes runs here first, so a refusal never comes after a write.
-	if err := checkPaths(root, p, prevLock, true); err != nil {
+	if err := checkPaths(root, p, prevLock); err != nil {
 		return nil, err
 	}
 	if err := config.EnsureDir(root); err != nil {
