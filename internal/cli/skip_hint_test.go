@@ -32,6 +32,7 @@ func TestSkipHintPerCause(t *testing.T) {
 		{engine.SkipOrphanBlockEdited, "the block is still in that file · `esc sync --force` to remove it"},
 		{engine.SkipUnmanagedFileAtTarget, "escapement never owned that file · move it aside, then `esc sync` (`--force` does not override this)"},
 		{engine.SkipOrphanFileEdited, "the file is still there · revert it to the synced content, or `esc sync --force` to remove it"},
+		{engine.SkipTeamFileAtPackPath, "a file the team added is where the pack now puts one · move it aside, then `esc sync` (`--force` does not override this)"},
 	}
 	seen := map[string]engine.SkipCause{}
 	for _, c := range cases {

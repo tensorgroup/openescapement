@@ -555,6 +555,24 @@ func classify(root string, a Artifact, lock *lockfile.Lock) Finding {
 		if am := newAmendment("", unmanaged); am != nil {
 			f.Local, f.Amendment = LocalAmended, am
 		}
+		if prior != nil && !droppedFilePresent(abs, a.Files, prior.Files) {
+			// The directory already matches the plan, and no file the pack
+			// dropped is still on disk (sync would delete it, and it may
+			// hold an edit). This is the state an upgrade interrupted after
+			// its writes and before the lock save leaves behind: the new
+			// pack files are escapement's, not the team's, so the next sync
+			// converges instead of skipping forever.
+			if actual, herr := pack.DirHashOf(abs, a.Files); herr == nil && actual == a.Hash {
+				f.State = InSync
+				f.Local, f.Amendment = LocalNone, nil
+				if team, uerr := unmanagedDirFiles(abs, a.Files); uerr == nil {
+					if am := newAmendment("", team); am != nil {
+						f.Local, f.Amendment = LocalAmended, am
+					}
+				}
+				return f
+			}
+		}
 		if prior != nil {
 			// First, on its own and whatever the hashes say: a new pack path
 			// where the team already put a file. A directory there is not a
@@ -571,7 +589,7 @@ func classify(root string, a Artifact, lock *lockfile.Lock) Finding {
 		// report as an amendment above, not flip the entire directory to
 		// altered.
 		actual, err := pack.DirHashOf(abs, a.Files)
-		if err == nil && actual == a.Hash {
+		if prior == nil && err == nil && actual == a.Hash {
 			f.State = InSync
 			return f
 		}
@@ -691,6 +709,26 @@ func teamFileAtPackPath(abs string, files, prior []string) string {
 		}
 	}
 	return ""
+}
+
+// droppedFilePresent reports whether a path in prior (what escapement last
+// wrote) that is not in files (the pack's new list) still exists on disk.
+// Sync removes such a file, so the directory cannot read as in sync while
+// one is there: the prior-hash check must decide whether it was edited.
+func droppedFilePresent(abs string, files, prior []string) bool {
+	keep := make(map[string]bool, len(files))
+	for _, f := range files {
+		keep[f] = true
+	}
+	for _, p := range prior {
+		if keep[p] {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(abs, filepath.FromSlash(p))); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // unmanagedDirFiles walks dir and returns the sorted, slash-separated paths

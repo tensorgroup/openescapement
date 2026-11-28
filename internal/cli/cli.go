@@ -702,6 +702,8 @@ func skipHint(s engine.Skipped) string {
 		return "the block is still in that file · `esc sync --force` to remove it"
 	case engine.SkipUnmanagedDirAtTarget:
 		return "escapement never owned that directory · move it aside, then `esc sync` (`--force` does not override this)"
+	case engine.SkipTeamFileAtPackPath:
+		return "a file the team added is where the pack now puts one · move it aside, then `esc sync` (`--force` does not override this)"
 	case engine.SkipUnmanagedFileAtTarget:
 		return "escapement never owned that file · move it aside, then `esc sync` (`--force` does not override this)"
 	case engine.SkipOrphanFileEdited:
