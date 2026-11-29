@@ -21,15 +21,17 @@ import (
 // comes before the </details> line, so that GitHub renders the Markdown
 // inside the block.
 //
-// The skill names: each esc-* name that a doc calls a skill (alone or in a
-// list before the word skill or skills), and each skills/esc-* path,
-// names a skill directory in this repo, a skill that an example pack
-// syncs, or a name in skillNameAllow. Each href value is read too.
+// The skill names: in each doc in docSkillDocs, each esc-* name that the
+// doc calls a skill (alone or in a list before the word skill or skills),
+// and each skills/esc-* path, names a skill directory in this repo, a
+// skill that an example pack syncs, or a name in skillNameAllow. Each href
+// value is read too.
 //
 // The pinned installs: no doc in pinnedInstallDocs installs from a branch
 // or from @latest in any letter case, gives version: latest,
-// ESC_VERSION=latest, or an empty version:, or pipes install.sh to bash or
-// sh with no ESC_VERSION value.
+// ESC_VERSION=latest, or an empty version:, pipes install.sh to bash or
+// sh with no ESC_VERSION value, or pipes install.sh to sh at all.
+// install.sh is a bash script, so a pipe to sh is wrong with any version.
 //
 // In Markdown, a fence opens on a line that starts with three or more
 // backticks or tildes. A backtick fence has no backtick in its info string,
@@ -119,6 +121,7 @@ var floatingRules = []floatingRule{
 	{"version: latest", regexp.MustCompile(`version:\s*["']?(?i:latest)\b`)},
 	{"ESC_VERSION=latest", regexp.MustCompile(`ESC_VERSION=["']?(?i:latest)\b`)},
 	{"an empty version:", regexp.MustCompile(`version:\s*(?:''|"")\s*$`)},
+	{"install.sh piped to sh, not bash", regexp.MustCompile(`install\.sh\S*\s*\|\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*sh(?:\s|$)`)},
 }
 
 var (
@@ -384,7 +387,8 @@ func skillNameProblems(src string, known map[string]bool) []string {
 // floatingInstallProblems returns one problem for each line of src that
 // floats: it installs from a branch or @latest (in any letter case), gives
 // version: latest, ESC_VERSION=latest, or an empty version:, or pipes
-// install.sh to bash or sh with no ESC_VERSION value.
+// install.sh to bash or sh with no ESC_VERSION value, or pipes install.sh
+// to sh with any value.
 func floatingInstallProblems(src string) []string {
 	var probs []string
 	for i, line := range strings.Split(src, "\n") {
@@ -636,7 +640,7 @@ func TestSkillFirstDocs(t *testing.T) {
 }
 
 // docSkillDocs are the docs that TestDocsNameRealSkills reads.
-var docSkillDocs = []string{"README.md", "VERIFYING.md", "docs/reference.md", "docs/start/index.html", "AGENTS.md"}
+var docSkillDocs = []string{"README.md", "VERIFYING.md", "docs/reference.md", "docs/start/index.html", "AGENTS.md", "docs/usage-map/infra.js"}
 
 func TestDocsNameRealSkills(t *testing.T) {
 	known := knownSkills(t)
@@ -669,6 +673,23 @@ func TestDocsPinInstalls(t *testing.T) {
 	}
 }
 
+// dlOldReleaseRe matches the first release as a claim: v0.1 or v0.1.0, or
+// 0.1.0 in a tag or a file name. The dev version 0.1.0-dev is not a release,
+// so oldReleaseProblems removes it first.
+var dlOldReleaseRe = regexp.MustCompile(`\bv0\.1\b|0\.1\.0`)
+
+// oldReleaseProblems returns one problem for each line of src that names
+// the first release.
+func oldReleaseProblems(src string) []string {
+	var probs []string
+	for i, line := range strings.Split(src, "\n") {
+		if dlOldReleaseRe.MatchString(strings.ReplaceAll(line, "0.1.0-dev", "")) {
+			probs = append(probs, fmt.Sprintf("line %d names the release v0.1 or 0.1.0; use vX.Y.Z or X.Y.Z", i+1))
+		}
+	}
+	return probs
+}
+
 // TestDocsNoOldRelease keeps the first release tag out of the docs and the
 // two files that quote a tag. A doc gives a tag as vX.Y.Z or <tag>.
 func TestDocsNoOldRelease(t *testing.T) {
@@ -677,8 +698,21 @@ func TestDocsNoOldRelease(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(b), "0.1.0") {
-			t.Errorf("%s names the release 0.1.0; use vX.Y.Z or X.Y.Z", rel)
+		for _, p := range oldReleaseProblems(string(b)) {
+			t.Errorf("%s: %s", rel, p)
+		}
+	}
+}
+
+func TestOldReleaseRule(t *testing.T) {
+	for _, bad := range []string{"v0.1", "see v0.1 (this release)", "v0.1.0", "TAG=v0.1.0", "esc_0.1.0_linux_amd64.tar.gz"} {
+		if p := oldReleaseProblems("x\n" + bad + "\n"); len(p) != 1 {
+			t.Errorf("%q: want one problem, got %q", bad, p)
+		}
+	}
+	for _, good := range []string{"v0.10", "0.1.0-dev", "esc version 0.1.0-dev", "vX.Y.Z", "v0.2", "<tag>"} {
+		if p := oldReleaseProblems(good); len(p) != 0 {
+			t.Errorf("%q: want no problem, got %q", good, p)
 		}
 	}
 }
@@ -756,6 +790,8 @@ func TestFloatingInstallRule(t *testing.T) {
 		"go install github.com/tensorgroup/openescapement/cmd/esc@LATEST",
 		"npx -y @acme/paved-path-mcp@Latest",
 		"    version: Latest",
+		"curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=v1.2.3 sh",
+		"curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=v1.2.3 sh -s",
 	} {
 		if p := floatingInstallProblems("x\n" + bad + "\n"); len(p) != 1 {
 			t.Errorf("%q: want one problem, got %q", bad, p)
@@ -769,6 +805,7 @@ func TestFloatingInstallRule(t *testing.T) {
 		"go install github.com/tensorgroup/openescapement/cmd/esc@<tag>",
 		"An npx server pinned with @latest floats.",
 		"Never write @main or @latest in an install line.",
+		"curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=v1.2.3 bash # see install.sh",
 	} {
 		if p := floatingInstallProblems(good); len(p) != 0 {
 			t.Errorf("%q: want no problem, got %q", good, p)
