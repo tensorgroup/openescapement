@@ -30,6 +30,10 @@ if [ -z "${CHROME:-}" ]; then
     exit 1
   fi
 fi
+if [ ! -x "$CHROME" ]; then
+  echo "preview.sh: CHROME is not an executable file: $CHROME" >&2
+  exit 1
+fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
