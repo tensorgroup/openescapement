@@ -20,6 +20,8 @@ prints `+N lines local` (the portal says augmented), and `skipped[].cause` has a
 
 ## Adding `esc` to a repo that already has instruction files
 
+Ask your agent to run the esc-setup skill (see the README's [For agents](../README.md#for-agents)). It runs `esc init` and asks you each question that init asks.
+
 Most first contact isn't a blank repo, it's one with a hand-written `CLAUDE.md` or
 `AGENTS.md` already in place. `esc init` handles that case explicitly:
 
@@ -218,6 +220,17 @@ configuration, and keep it current. Together they are the built-in pack `esc`.
 
 ### Add it
 
+Ask your agent:
+
+```text
+Run the esc-configure skill from github.com/tensorgroup/openescapement at tag <tag> and add the esc skills.
+```
+
+The esc skills ship with the next esc release.
+
+<details>
+<summary>Do it by hand</summary>
+
 Run `esc init --with-skills`, or answer yes to `Add the esc skills to this repo?`
 on a TTY. To add it by hand, put this entry in `packs` in
 `.escapement/config.json`:
@@ -233,6 +246,8 @@ directory can supply the skill bytes. `esc sync` writes the skills to
 `.claude/skills/esc-maintain`, and to the same names under `.agents/skills` when
 the `agents-skills` target is on. The files get mode `0644` and the directories
 `0755`. In `--json` reports the pack has `"builtin": true`.
+
+</details>
 
 The skill directories follow the same rules as the skills of any pack. A file
 that you add to one survives every sync and shows as `local: amended`. A hand edit
@@ -633,13 +648,15 @@ leaves the repository as it found it.
 ## The GitHub Action
 
 
+Ask your agent to run the esc-setup skill. Its CI step adds this action at a pinned tag.
+
 There's also a GitHub Action:
 
 ```yaml
-- uses: tensorgroup/openescapement@main
-  # runs `esc status --check` — policy drift fails the build
+- uses: tensorgroup/openescapement@vX.Y.Z
+  # runs `esc status --check`; policy drift fails the build
   with:
-    version: vX.Y.Z   # pin a release tag for a repeatable install
+    version: vX.Y.Z   # the esc release that synced the repo
 ```
 
 The action installs a cosign-verified release of `esc`. It runs on Linux and macOS runners only, and `version` must be a release tag. Without `version`, a SHA or branch ref installs the latest release with a warning.
@@ -740,7 +757,10 @@ The key names do not change. Two things do change. `schema` is `2` in `pack.json
 
 ### Ask your agent
 
-Ask your agent to convert the files using this section. It reads the old file, writes the JSON file, deletes the old file, and runs the steps below.
+Ask your agent to run the esc-maintain skill from github.com/tensorgroup/openescapement at tag <tag>. In a governed repo, it converts each old file that esc stops on. In a pack repo, ask your agent to convert the files with this section.
+
+<details>
+<summary>Do it by hand</summary>
 
 ### In a governed repo
 
@@ -756,6 +776,8 @@ A rule file's `targets` key takes one form only: `targets: [a, b]` on one line, 
 1. Convert `pack.yaml` to `pack.json` with `"schema": 2`. Convert `sources.yaml`, if the pack has one, to `sources.json` and keep `"schema": 1`. Delete the old files.
 2. Check each rule file's frontmatter (see below).
 3. Bump the pack `version` and tag a release. A governed repo that pins an older tag still holds `pack.yaml`, and the new `esc` stops on it. Tell your consumers to move their pin to the new release.
+
+</details>
 
 `sources.yaml` is author provenance. Consumer commands (`esc sync`, `status`, `diff`, `render`) never read it, so a pinned release that still holds one does not stop them. The author commands (`esc pack outdated`, `add-skill`, `update-skill`) and the portal's publish and add-fragment actions stop on it before they write.
 
@@ -785,6 +807,7 @@ Rule-file frontmatter stays YAML-shaped, but esc reads it with a strict reader t
 - `paths` is a list of strings. A list at indent 0 must be the last key.
 - A second `targets` or `paths` key is an error.
 - A tag (`!`), an alias, a merge key (`<<`), or an explicit key (`?`) on a key or list item is an error. A `?` is an error at any key position, with or without a space after it.
+- In the value of a key other than `paths`, a `?` that follows a comma, `[`, or `{`, with or without spaces, is an error, also inside quotes (`description: a, ?b` and `description: "a, ?b"`). esc reads it as an explicit key and refuses the file, because it fails closed. Rewrite the text without that `?`. A `?` elsewhere (`Why? Because`) is not an error, and a quoted `paths` entry can hold one.
 - A flow collection (`[` or `{`) that continues onto the next line is an error. Write it on one line.
 - The first line must be a `key: value` line at column 0. An indented first line, a flow collection (`{a: 1}`) on the first line, node properties alone on it (`&a`), or properties then `]`, `}`, or `,` (`&a]`) is an error.
 - A plain `paths` entry that YAML reads as a number, a boolean, or null (`0XA`, `1e5`, `yes`, `~`) is an error. Quote it.

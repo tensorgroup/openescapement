@@ -62,10 +62,11 @@ var skillFirstDocs = map[string]int{
 	"docs/start/index.html": 2,
 	"README.md":             3,
 	"VERIFYING.md":          2,
+	"docs/reference.md":     2,
 }
 
 // pinnedInstallDocs are the docs that must give only pinned install lines.
-var pinnedInstallDocs = []string{"docs/start/index.html", "README.md", "install.sh", "VERIFYING.md", "action.yml"}
+var pinnedInstallDocs = []string{"docs/start/index.html", "README.md", "install.sh", "VERIFYING.md", "action.yml", "docs/reference.md"}
 
 var (
 	dlFenceRe        = regexp.MustCompile("^\\s*(\x60{3,}|~{3,})(.*)$")
