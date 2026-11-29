@@ -55,9 +55,11 @@ pack would overlap with. It asks you before each choice, runs `esc init`, previe
 first sync on a branch, adds the CI check, and opens a pull request. When you say yes to the
 esc skills, it runs `esc init --with-skills`. After that and a sync, the three esc skills
 (`esc-setup`, `esc-configure`, and `esc-maintain`) live in the repo under `.claude/skills`,
-and your agent can use them again later.
+and under `.agents/skills` when the `agents-skills` target is on. Your agent can use them
+again later.
 
 After `esc init --with-skills` and a sync, ask your agent to run the esc-configure skill to change the config, or the esc-maintain skill when `esc status` reports drift or esc stops on an old YAML file.
+The esc-configure skill is [`skills/esc-configure/SKILL.md`](skills/esc-configure/SKILL.md) and the esc-maintain skill is [`skills/esc-maintain/SKILL.md`](skills/esc-maintain/SKILL.md), in github.com/tensorgroup/openescapement at `<tag>`.
 
 If you also run a per-user review panel, the sibling project's README carries the
 matching prompt for a brand-new project; see
@@ -216,7 +218,7 @@ Ask your agent:
 Set up esc in this repo with the esc-setup skill from github.com/tensorgroup/openescapement at tag <tag>
 ```
 
-The esc-setup skill does each step below and asks you before each choice.
+The esc-setup skill does each step below, asks you before each choice, and tells you which steps are yours.
 
 <details>
 <summary>Do it by hand</summary>
@@ -348,7 +350,7 @@ acknowledged. Use `--check` in CI, so any drift exits 1.
 
 ## What drift means and how to fix it
 
-Ask your agent to run the esc-maintain skill (the source and tag are in [For agents](#for-agents)). It reads `esc status --json` and fixes each finding after your yes.
+Ask your agent to run the esc-maintain skill (the source and tag are in [For agents](#for-agents)). It reads `esc status --json`, acts on each finding, and asks you before each write.
 
 `esc status` reports two things for each file. The **managed** state says whether the
 pack's content is correct. The **local** state says whether you added your own content
@@ -543,7 +545,7 @@ out. It is a regulator, not a firewall or a scanner.
 
 ## Status & roadmap
 
-**v0.1 (this release):** rule-pack format, renderer, git-native sync with signatures + lockfile, drift detection, CI gate, eight render targets, example pack.
+**Today:** rule-pack format, renderer, git-native sync with signatures + lockfile, drift detection, CI gate, eight render targets, example pack.
 
 **Next:** self-service project registry with expiry (the shadow-IT map), MCP server surface (live policy queries: *"am I allowed to open a port?"*), usage telemetry and dashboard, SIEM export, review workflows. See `ai-governance-product-spec.md` for the full picture.
 
