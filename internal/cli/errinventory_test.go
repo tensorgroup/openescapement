@@ -26,8 +26,9 @@ var containmentShape = regexp.MustCompile(`(?i)symlink|escapes the|refusing to (
 // containmentShapedNotContainment lists constructors whose format matches
 // containmentShape but are not filesystem-edge refusals. Key: ctor.key().
 var containmentShapedNotContainment = map[string]string{
-	"internal/pack/pack.go\tsafeRel\t\"path %q escapes the pack directory\"":   "validation of a declared pack.json path; kind manifest (Decision 4)",
-	"internal/source/source.go\tFetch\t\"%w: local pack %s: not a directory\"": "a missing local pack path is fetch; a link or file in the path keeps its cause through esc.WithCause and is containment (Task 2)",
+	"internal/pack/pack.go\tsafeRel\t\"path %q escapes the pack directory\"":                                                                      "validation of a declared pack.json path; kind manifest (Decision 4)",
+	"internal/engine/apply.go\tcheckPaths\t\"%s is a directory, but escapement wrote a file there; move the directory aside, then run esc sync\"": "a team directory at a locked whole-file path is a property of the checkout: no path leaves the repo and no link is followed, so exit 4 internal, not containment; reporting it as occupied is a follow-up",
+	"internal/source/source.go\tFetch\t\"%w: local pack %s: not a directory\"":                                                                    "a missing local pack path is fetch; a link or file in the path keeps its cause through esc.WithCause and is containment (Task 2)",
 }
 
 // inventoryProblems returns one message per violation: a plain constructor

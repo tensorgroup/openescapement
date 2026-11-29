@@ -240,3 +240,45 @@ func TestOccupiedDirWithFileAtPackSubdir(t *testing.T) {
 	})
 	assertOccupiedSkip(t, root, ".claude/skills/brainstorming", "unmanaged-dir-at-target")
 }
+
+// TestDirAtLockedWholeFilePathRefuses: after a sync, the team replaces
+// GOVERNANCE.md (or a rule file) with a directory that holds a team file.
+// The lock entry says escapement owns a file there, so this is not an
+// occupied target. Every command refuses with exit 4 before any write:
+// the managed blocks in AGENTS.md and CLAUDE.md stay as they are, and the
+// team file is kept.
+func TestDirAtLockedWholeFilePathRefuses(t *testing.T) {
+	for _, subject := range []string{"GOVERNANCE.md", ".claude/rules/esc-acme-api.md"} {
+		t.Run(subject, func(t *testing.T) {
+			root := governRulePack(t, "---\ntargets: [rules]\n---\nbody\n", "")
+			runEsc(t, root, "sync")
+			p := filepath.Join(root, filepath.FromSlash(subject))
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+			writeFiles(t, root, map[string]string{subject + "/notes.txt": "the team's own file\n"})
+			// A block that sync would rewrite: a command that writes
+			// before it refuses would change AGENTS.md.
+			agents := filepath.Join(root, "AGENTS.md")
+			if err := os.WriteFile(agents, []byte("team text only\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			before := snapshotTree(t, root)
+			for _, args := range [][]string{
+				{"status"}, {"status", "--check"}, {"status", "--json"},
+				{"diff"}, {"diff", "--json"},
+				{"sync"}, {"sync", "--json"}, {"sync", "--force"},
+			} {
+				label := "esc " + strings.Join(args, " ")
+				stdout, stderr, code := runSplit(t, root, args...)
+				if code != 4 {
+					t.Errorf("%s: exit %d, want 4\nstdout:\n%s\nstderr:\n%s", label, code, stdout, stderr)
+				}
+				if !strings.Contains(stdout+stderr, subject) {
+					t.Errorf("%s: the refusal does not name %s:\nstdout:\n%s\nstderr:\n%s", label, subject, stdout, stderr)
+				}
+				assertSameTree(t, label, before, snapshotTree(t, root))
+			}
+		})
+	}
+}

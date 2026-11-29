@@ -557,6 +557,16 @@ func checkPaths(root string, p *PlanResult, lock *lockfile.Lock) error {
 		if err := refuseSymlinks(root, a.Path); err != nil {
 			return err
 		}
+		if a.Kind == KindFile && lock.Artifact(a.Path) != nil {
+			// A directory where escapement wrote a whole file, under its
+			// lock entry: the occupied gate (no lock entry) does not cover
+			// it, and the write would fail after the blocks were written.
+			// Refuse before any write. It is not containment: no path
+			// leaves the repo, and no link is followed.
+			if fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(a.Path))); err == nil && fi.IsDir() {
+				return fmt.Errorf("%s is a directory, but escapement wrote a file there; move the directory aside, then run esc sync", a.Path)
+			}
+		}
 		if a.Kind == KindDir {
 			if err := checkPlannedFiles(root, a, lock); err != nil {
 				return err

@@ -17,6 +17,7 @@ internal/cli/skillvendor.go	discoverSkills	"root skill directory %s contains a n
 internal/cli/skillvendor.go	discoverSkills	"skill directory %s contains a nested skill directory %s; ambiguous — vendor from a narrower #subdir"
 internal/cli/skillvendor.go	discoverSkills	"two skill directories are both named %q; use --only after moving one aside upstream, or vendor from a narrower #subdir"
 internal/cli/skillvendor.go	vendorCopy	"destination %s already exists"
+internal/engine/apply.go	checkPaths	"%s is a directory, but escapement wrote a file there; move the directory aside, then run esc sync"
 internal/engine/diff.go	SelectSource	"multiple packs configured; use --source to pick one"
 internal/engine/diff.go	SelectSource	"no configured pack matches source %q"
 internal/engine/diff.go	SelectSource	"no pack with a pin to move; the built-in pack follows the esc binary version"
