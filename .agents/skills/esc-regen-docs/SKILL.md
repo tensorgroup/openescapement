@@ -119,7 +119,7 @@ In each case, show the human what you found and ask before you go on.
 
 ## Not checked here
 
-- `docs/start/preview.png` and `docs/usage-map/preview.png`. A screenshot needs a browser.
+- `docs/start/preview.png` and `docs/usage-map/preview.png`. A screenshot needs a browser and a human eye. On a machine with Chrome, `bash tools/preview.sh start` recaptures `docs/start/preview.png`. The usage map screenshot is out of scope for the script.
 - How GitHub Pages renders the two pages.
 - An output that depends on a TTY, such as the `esc init` questions. This skill runs without one.
 - The README block for `esc render --stdout`. Its output depends on the pack in the config of the human's repo, not on the example.

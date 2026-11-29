@@ -58,10 +58,12 @@ var skillNameAllow = map[string]string{
 
 // skillFirstDocs maps a repo-relative doc path to the minimum number of
 // "Do it by hand" blocks it must hold.
-var skillFirstDocs = map[string]int{}
+var skillFirstDocs = map[string]int{
+	"docs/start/index.html": 2,
+}
 
 // pinnedInstallDocs are the docs that must give only pinned install lines.
-var pinnedInstallDocs = []string{}
+var pinnedInstallDocs = []string{"docs/start/index.html"}
 
 var (
 	dlFenceRe        = regexp.MustCompile("^\\s*(\x60{3,}|~{3,})(.*)$")
