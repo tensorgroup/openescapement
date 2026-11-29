@@ -728,9 +728,10 @@ R1 to R18. Where an item and section 6 disagree, the item applies.
   `Ask your agent` and names the skill. A `<details>` block follows it, and
   its `<summary>` starts with `Do it by hand`. In Markdown, a blank line
   comes after `</summary>` and before `</details>`, so GitHub renders the
-  Markdown inside. `internal/cli/doclint_test.go` checks the form, the skill
-  names, and the pinned installs in the README, `VERIFYING.md`,
-  `docs/reference.md`, `docs/start/index.html`, `install.sh`, `action.yml`,
+  Markdown inside. `internal/cli/doclint_test.go` checks the form in the
+  README, `VERIFYING.md`, `docs/reference.md`, and `docs/start/index.html`.
+  It checks the skill names in those four docs and in `AGENTS.md`. It checks
+  the pinned installs in the four docs and in `install.sh`, `action.yml`,
   and `docs/usage-map/infra.js` (R2, R8).
 - E2. The playground shows the hunk tail of the example and leaves out the
   `index` line, because that line holds blob hashes that change with each
