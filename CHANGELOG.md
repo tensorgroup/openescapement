@@ -554,7 +554,9 @@ ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
     on one line.
   - The first line must be a `key: value` line at column 0. An indented first line, a
     first line that is a flow collection (`{a: 1}`), node properties alone on the first
-    line (`&a`), and properties then `]`, `}`, or `,` (`&a]`) are refused: yaml.v3 reads the rest of such frontmatter differently.
+    line (`&a`), properties then `]`, `}`, or `,` (`&a]`), a block scalar header (`|`,
+    `>`), a scalar with no key (`"x"`), and a sequence entry (`- x`, `&a - x: 1`) are
+    refused: yaml.v3 reads the rest of such frontmatter differently, or refuses it.
   - A plain `paths` entry that YAML reads as a number (`0XA`, `0O7`, `1e5`) is refused.
     Quote it.
   - The word `targets` or `paths` in the value of another key is refused until the author

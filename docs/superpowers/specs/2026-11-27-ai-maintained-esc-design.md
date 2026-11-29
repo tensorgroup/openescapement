@@ -730,9 +730,9 @@ R1 to R18. Where an item and section 6 disagree, the item applies.
   comes after `</summary>` and before `</details>`, so GitHub renders the
   Markdown inside. `internal/cli/doclint_test.go` checks the form in the
   README, `VERIFYING.md`, `docs/reference.md`, and `docs/start/index.html`.
-  It checks the skill names in those four docs and in `AGENTS.md`. It checks
-  the pinned installs in the four docs and in `install.sh`, `action.yml`,
-  and `docs/usage-map/infra.js` (R2, R8).
+  It checks the skill names in those four docs, in `AGENTS.md`, and in
+  `docs/usage-map/infra.js`. It checks the pinned installs in the four docs
+  and in `install.sh`, `action.yml`, and `docs/usage-map/infra.js` (R2, R8).
 - E2. The playground shows the hunk tail of the example and leaves out the
   `index` line, because that line holds blob hashes that change with each
   edit. The page says so. A test ties the hunk start and the tail to
