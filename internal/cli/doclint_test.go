@@ -794,7 +794,7 @@ func playgroundDiffProblems(page, agents string) []string {
 		probs = append(probs, fmt.Sprintf("HUNK_START is %d, want %d (3 lines above the end marker at line %d)", start, end-3, end))
 	}
 	wantTail := ""
-	for i := end - 4; i >= 0; i-- {
+	for i := end - 5; i >= 0; i-- {
 		if gitFuncLineRe.MatchString(lines[i]) {
 			wantTail = strings.TrimRightFunc(lines[i], unicode.IsSpace)
 			break
@@ -859,7 +859,7 @@ func TestPlaygroundDiffMatchesExample(t *testing.T) {
 		return strings.Join(f(ls), "\n")
 	}
 	tailAt := -1
-	for i := end - 3; i >= 0; i-- {
+	for i := end - 4; i >= 0; i-- {
 		if gitFuncLineRe.MatchString(lines[i]) {
 			tailAt = i
 			break
@@ -880,9 +880,6 @@ func TestPlaygroundDiffMatchesExample(t *testing.T) {
 			ls[tailAt] += " (changed)"
 			return ls
 		}),
-		"a new function line below the old one": edit(func(ls []string) []string {
-			return append(ls[:end-3], append([]string{"New text here."}, ls[end-3:]...)...)
-		}),
 	}
 	for name, mutated := range mutations {
 		t.Run(name, func(t *testing.T) {
@@ -891,4 +888,16 @@ func TestPlaygroundDiffMatchesExample(t *testing.T) {
 			}
 		})
 	}
+	// The line just above the hunk becomes a function line. The line count
+	// stays the same, so only the tail can fail.
+	t.Run("a new function line just above the hunk", func(t *testing.T) {
+		mutated := edit(func(ls []string) []string {
+			ls[end-4] = "New text here."
+			return ls
+		})
+		probs := playgroundDiffProblems(page, mutated)
+		if len(probs) != 1 || !strings.Contains(probs[0], "HUNK_TAIL") {
+			t.Errorf("want one HUNK_TAIL problem, got %q", probs)
+		}
+	})
 }
