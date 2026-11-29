@@ -36,6 +36,8 @@ import (
 //   - An indented code block reads as prose.
 //   - A heading made with an underline (setext) is not a section boundary.
 //   - A code span that wraps across two lines is not read as code.
+//   - The skill-name rule reads one line at a time. A name at the end of a
+//     line with "skill" at the start of the next line is not checked.
 
 // skillNameAllow holds the names that a doc can call a skill with no skill
 // directory in this repo, each with the reason.
@@ -373,7 +375,7 @@ func TestByHandRules(t *testing.T) {
 		// Lesson: <script> in an inline code span opens no script block.
 		{"script in a code span", "A `<script>` tag.\n\nAsk your agent: x\n\n" + byHandBlock, false, 1, ""},
 		{"script on one line", "<script src=\"a.js\"></script>\n<p>Ask your agent: x</p>\n" + byHandBlock, false, 1, ""},
-		{"details inside a script", "<script>\nvar s = '<details><summary>Do it by hand</summary>';\n</script>\n", false, 0, ""},
+		{"details inside a script", "<script>\nconst t = \x60\n<details><summary>Do it by hand</summary>\n\x60;\n</script>\n", false, 0, ""},
 		// Lesson: a fence or a <script> that never closes is a problem.
 		{"fence never closes", "```\n" + byHandBlock, true, 0, "fence never closes"},
 		{"script never closes", "<script>\nvar a = 1;\n", false, 0, "<script> never closes"},
