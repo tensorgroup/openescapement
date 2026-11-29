@@ -380,10 +380,11 @@ func commandFlags(bin string, args []string) []flagInfo {
 // Which part of the system each package belongs to. Unknown packages go to "Other".
 var packageArea = map[string]string{
 	"config": "pipeline", "source": "pipeline", "pack": "pipeline", "render": "pipeline", "targets": "pipeline",
-	"engine": "pipeline", "lockfile": "pipeline", "esc": "pipeline",
+	"engine": "pipeline", "lockfile": "pipeline", "esc": "pipeline", "strictjson": "pipeline",
 	"publisher": "reporting", "updatecheck": "reporting",
 	"portal/web": "portal", "portal/store": "portal", "portal/publish": "portal", "portal/seed": "portal", "portal/charts": "portal",
 	"cli": "cli", "tty": "cli", "guidance": "guidance", "shapetest": "test",
+	"releasecheck": "test", "testgit": "test",
 }
 
 var areaGroups = []struct{ key, title, blurb string }{

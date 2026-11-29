@@ -717,3 +717,47 @@ reasons. Where an item and section 4 disagree, the item applies.
 - C16. The GitHub Action `version` input pins the esc release that synced
   the built-in skills. An older esc in CI refuses newer skills, and a newer
   esc reports older skills as stale (Astra 6).
+
+## Review changes (2026-11-28, phase 6 build)
+
+The phase 6 build and its reviews changed section 6 as follows. The plan
+(`docs/superpowers/plans/2026-11-28-skill-first-docs.md`) holds the rulings
+R1 to R18. Where an item and section 6 disagree, the item applies.
+
+- E1. The how-to form. Each how-to starts with a line that starts with
+  `Ask your agent` and names the skill. A `<details>` block follows it, and
+  its `<summary>` starts with `Do it by hand`. In Markdown, a blank line
+  comes after `</summary>` and before `</details>`, so GitHub renders the
+  Markdown inside. `internal/cli/doclint_test.go` checks the form, the skill
+  names, and the pinned installs in the README, `VERIFYING.md`,
+  `docs/reference.md`, `docs/start/index.html`, `install.sh`, `action.yml`,
+  and `docs/usage-map/infra.js` (R2, R8).
+- E2. The playground shows the hunk tail of the example and leaves out the
+  `index` line, because that line holds blob hashes that change with each
+  edit. The page says so. A test ties the hunk start and the tail to
+  `examples/governed-service/AGENTS.md`, so CI fails when the example moves
+  the hunk (R11).
+- E3. The screenshots come from `tools/preview.sh`, not from CI. The script
+  needs Chrome, and a human looks at each image before the commit (R4, R5).
+- E4. The `?` after a comma refusal in rule frontmatter is documented as a
+  fail-closed refusal in `docs/reference.md`. Accepting a quoted value there
+  is a reader follow-up.
+- E5. The docs hold no `0.1.0` text. Every install line and every Action
+  snippet pins a tag: `tensorgroup/openescapement@vX.Y.Z` with
+  `version: vX.Y.Z`, an install script URL at `<tag>` with
+  `ESC_VERSION=<tag>`, and `go install ...@<tag>`. The lint also refuses
+  `install.sh | sh` with no version, `ESC_VERSION=latest`, and `@latest` in
+  any letter case (R3, R10).
+- E6. Four code fixes (R13 to R16):
+  - Rule frontmatter refuses an open quote after a flow key, text after a
+    closed quote that follows a flow key, and a first line that does not
+    open a block mapping (R13).
+  - A directory at a whole-file path with no lock entry is `occupied`. It
+    went from exit 4 to exit 0, and exit 1 under `esc status --check`. With
+    a lock entry, every command refuses with exit 4 before any write (R14).
+  - An unmanaged directory at a skill path, with no lock entry, is
+    `occupied`, also when it holds a symlink at a pack file path or a file
+    at a pack directory path. It went from exit 4 (kind `containment`) to
+    exit 0, and exit 1 under `esc status --check` (R15).
+  - `esc sync --json` and the publish step build the report from the
+    applied plan, with no second fetch (R16).

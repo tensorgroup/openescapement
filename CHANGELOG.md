@@ -28,6 +28,12 @@ empty `version` installs the action's own tag when that tag is a version, so a `
 ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
 
 ### Added
+- `tools/preview.sh` recaptures the `docs/start/` screenshot with headless Chrome. It
+  needs Chrome, so CI does not run it, and a human looks at each image before the commit.
+- A doc lint, `internal/cli/doclint_test.go`. It checks that each how-to has an "Ask your
+  agent" line and then a "Do it by hand" panel, that each skill name a doc uses is a real
+  skill, and that each install line and Action snippet pins a tag. It also ties the
+  playground diff in `docs/start/` to `examples/governed-service`.
 - The built-in pack `builtin:esc`. The esc binary embeds three skills, `esc-setup`,
   `esc-configure`, and `esc-maintain`, that let a coding agent set up, configure, and
   maintain esc in a repo. A repo opts in with `{"source": "builtin:esc"}` in `packs`, and
@@ -377,6 +383,12 @@ ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
   target; an older binary rejects the fragment as an unknown target (exit 1).
 
 ### Changed
+- Skill-first docs. Each how-to in the README, `docs/start/`, `VERIFYING.md`, and
+  `docs/reference.md` leads with an "Ask your agent" line that names the skill. The
+  commands and their real outputs sit in a collapsed "Do it by hand" panel. Every GitHub
+  Action snippet pins `tensorgroup/openescapement@vX.Y.Z` with `version: vX.Y.Z`, and
+  every install line pins a tag. The usage map shows the current Action (cosign and
+  `install.sh`) and shows the `rules` and `agents-skills` targets as built.
 - `.mcp.json` retirement. When no pack declares an MCP server, or the repo drops the
   `mcp` target, `esc status` reports `.mcp.json` as `orphan`, `esc diff` lists the owned
   servers it removes, and `esc sync` removes only those servers. The team's servers and
@@ -658,6 +670,26 @@ ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
   hash-equal short-circuit), the same as `GOVERNANCE.md` already was.
 
 ### Fixed
+- Rule-file frontmatter that YAML reads in a different way is refused. An open quote
+  after a flow key (`[a]: 'hello`) can hide a later `paths:` or `targets:` line from
+  YAML. Text after a closed quote that follows a flow key is refused too. So is a first
+  line that does not open a block mapping, for example `|`, `>`, `- x`, or a quoted
+  scalar. Before, esc read a scope from each of these that YAML tools do not see.
+- A directory at a whole-file path (`GOVERNANCE.md` or a rule file) with no lock entry is
+  `occupied`. `esc status` reports it, `esc status --check` exits 1, and `esc sync`
+  skips it with cause `unmanaged-file-at-target` and exits 0. Before, each command
+  exited 4 when it read the directory. With a lock entry, each command still exits 4,
+  before any write, and the message says to move the directory aside.
+- An unmanaged directory at a skill path, with no lock entry, is `occupied` (cause
+  `unmanaged-dir-at-target`) also when it holds a symlink where the pack puts a file, or
+  a file where the pack puts a directory. Before, `esc status` and `esc sync` exited 4
+  (kind `containment`). With a lock entry, these paths are still containment refusals.
+- `esc sync --json` builds its report from the plan that it applied, with no second
+  fetch. `esc sync` publishes from that plan too. Before, a pack source that changed or
+  went away after the write gave an error object (exit 4) after a successful sync.
+- The `docs/start/` drift playground gives the correct hunk counts when lines follow the
+  managed block, and shows the hunk tail of the example. The README `esc sync` cell says
+  7 artifacts.
 - The error for an unacknowledged custom target now shows the line to add to
   `config.json` as a JSON array, `"allow_custom_target_files": ["<file>"]`. Before, it
   showed a YAML list line.

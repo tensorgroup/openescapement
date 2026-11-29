@@ -27,8 +27,9 @@ import (
 // syncs, or a name in skillNameAllow. Each href value is read too.
 //
 // The pinned installs: no doc in pinnedInstallDocs installs from a branch
-// or from @latest, gives version: latest or an empty version:, or pipes
-// install.sh to bash with no ESC_VERSION value.
+// or from @latest in any letter case, gives version: latest,
+// ESC_VERSION=latest, or an empty version:, or pipes install.sh to bash or
+// sh with no ESC_VERSION value.
 //
 // In Markdown, a fence opens on a line that starts with three or more
 // backticks or tildes. A backtick fence has no backtick in its info string,
@@ -66,7 +67,7 @@ var skillFirstDocs = map[string]int{
 }
 
 // pinnedInstallDocs are the docs that must give only pinned install lines.
-var pinnedInstallDocs = []string{"docs/start/index.html", "README.md", "install.sh", "VERIFYING.md", "action.yml", "docs/reference.md"}
+var pinnedInstallDocs = []string{"docs/start/index.html", "README.md", "install.sh", "VERIFYING.md", "action.yml", "docs/reference.md", "docs/usage-map/infra.js"}
 
 var (
 	dlFenceRe        = regexp.MustCompile("^\\s*(\x60{3,}|~{3,})(.*)$")
@@ -111,16 +112,17 @@ var floatingRules = []floatingRule{
 	{"a branch in a raw URL", regexp.MustCompile(`raw\.githubusercontent\.com/[^/\s]+/[^/\s]+/(?:main|master|HEAD|refs/heads/[^/\s]+)/`)},
 	{"a branch in an install.sh path", regexp.MustCompile(`/(?:main|master|HEAD|refs/heads/[^/\s]+)/install\.sh`)},
 	{"a branch in a /raw/ path", regexp.MustCompile(`/raw/(?:main|master|HEAD)/`)},
-	{"a branch or @latest in uses:", regexp.MustCompile(`uses:\s*[^\s@]+@(?:main|master|HEAD|latest)\b`)},
-	{"a branch or @latest in go install", regexp.MustCompile(`go\s+install\s+[^\s@]+@(?:main|master|HEAD|latest)\b`)},
-	{"a branch or @latest in npx", regexp.MustCompile(`npx\s+(?:-\S+\s+)*\S+@(?:main|master|HEAD|latest)\b`)},
-	{"a branch of openescapement", regexp.MustCompile(`openescapement@(?:main|master|HEAD|latest)\b`)},
-	{"version: latest", regexp.MustCompile(`version:\s*["']?latest\b`)},
+	{"a branch or @latest in uses:", regexp.MustCompile(`uses:\s*[^\s@]+@(?:main|master|HEAD|(?i:latest))\b`)},
+	{"a branch or @latest in go install", regexp.MustCompile(`go\s+install\s+[^\s@]+@(?:main|master|HEAD|(?i:latest))\b`)},
+	{"a branch or @latest in npx", regexp.MustCompile(`npx\s+(?:-\S+\s+)*\S+@(?:main|master|HEAD|(?i:latest))\b`)},
+	{"a branch of openescapement", regexp.MustCompile(`openescapement@(?:main|master|HEAD|(?i:latest))\b`)},
+	{"version: latest", regexp.MustCompile(`version:\s*["']?(?i:latest)\b`)},
+	{"ESC_VERSION=latest", regexp.MustCompile(`ESC_VERSION=["']?(?i:latest)\b`)},
 	{"an empty version:", regexp.MustCompile(`version:\s*(?:''|"")\s*$`)},
 }
 
 var (
-	dlPipeInstallRe = regexp.MustCompile(`install\.sh\S*\s*\|.*\bbash\b`)
+	dlPipeInstallRe = regexp.MustCompile(`install\.sh\S*\s*\|.*\b(?:ba)?sh\b`)
 	dlEscVersionRe  = regexp.MustCompile(`ESC_VERSION=(?:"[^"\s]+"|'[^'\s]+'|[^\s"']+)`)
 )
 
@@ -380,8 +382,9 @@ func skillNameProblems(src string, known map[string]bool) []string {
 }
 
 // floatingInstallProblems returns one problem for each line of src that
-// floats: it installs from a branch or @latest, gives version: latest or an
-// empty version:, or pipes install.sh to bash with no ESC_VERSION value.
+// floats: it installs from a branch or @latest (in any letter case), gives
+// version: latest, ESC_VERSION=latest, or an empty version:, or pipes
+// install.sh to bash or sh with no ESC_VERSION value.
 func floatingInstallProblems(src string) []string {
 	var probs []string
 	for i, line := range strings.Split(src, "\n") {
@@ -746,6 +749,13 @@ func TestFloatingInstallRule(t *testing.T) {
 		"    version: 'latest'",
 		"    version: ''",
 		"    version: \"\"",
+		"curl -sSfL " + raw + "v1.2.3/install.sh | sh",
+		"curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=latest bash",
+		"curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=\"Latest\" bash",
+		"- uses: tensorgroup/openescapement@Latest",
+		"go install github.com/tensorgroup/openescapement/cmd/esc@LATEST",
+		"npx -y @acme/paved-path-mcp@Latest",
+		"    version: Latest",
 	} {
 		if p := floatingInstallProblems("x\n" + bad + "\n"); len(p) != 1 {
 			t.Errorf("%q: want one problem, got %q", bad, p)

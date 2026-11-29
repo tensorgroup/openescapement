@@ -648,7 +648,7 @@ leaves the repository as it found it.
 ## The GitHub Action
 
 
-Ask your agent to run the esc-setup skill. Its CI step adds this action at a pinned tag.
+Ask your agent to run the esc-setup skill (see the README's [For agents](../README.md#for-agents)). Its CI step adds this action at a pinned tag.
 
 There's also a GitHub Action:
 
