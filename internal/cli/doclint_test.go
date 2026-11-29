@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 )
 
 // This file is the lint for the public docs. It holds three rules.
@@ -18,31 +21,39 @@ import (
 // comes before the </details> line, so that GitHub renders the Markdown
 // inside the block.
 //
-// The skill names: each esc-* name that a doc calls a skill, and each
-// skills/esc-*/SKILL.md path, names a skill directory in this repo, or a
-// name in skillNameAllow.
+// The skill names: each esc-* name that a doc calls a skill (alone or in a
+// list before the word skill or skills), and each skills/esc-* path,
+// names a skill directory in this repo, a skill that an example pack
+// syncs, or a name in skillNameAllow. Each href value is read too.
 //
-// The pinned installs: no doc in pinnedInstallDocs installs from main or
-// from @latest.
+// The pinned installs: no doc in pinnedInstallDocs installs from a branch
+// or from @latest, gives version: latest or an empty version:, or pipes
+// install.sh to bash with no ESC_VERSION value.
 //
-// A fence opens on a line that starts with three or more backticks or
-// tildes. A backtick fence has no backtick in its info string, so an inline
-// code span at the start of a line opens no fence. A fence closes only on a
-// line with the same character, at least as many of it, and no info string.
-// A <script> outside an inline code span opens a script block. Fence and
-// script lines count for no rule of the skill-first form.
+// In Markdown, a fence opens on a line that starts with three or more
+// backticks or tildes. A backtick fence has no backtick in its info string,
+// so an inline code span at the start of a line opens no fence. A fence
+// closes only on a line with the same character, at least as many of it,
+// and no info string. In both Markdown and HTML, a <script>, a <pre>, or an
+// HTML comment outside an inline code span opens a block that ends on its
+// closing tag. These lines count for no rule of the skill-first form. A #
+// heading is a section boundary only in Markdown.
 //
 // Known limits:
 //   - An indented code block reads as prose.
 //   - A heading made with an underline (setext) is not a section boundary.
 //   - A code span that wraps across two lines is not read as code.
+//   - A <details> that does not start its line opens no block.
 //   - The skill-name rule reads one line at a time. A name at the end of a
 //     line with "skill" at the start of the next line is not checked.
+//   - A name in the forms "skill esc-x", "esc-x (a skill)", or "esc-x's
+//     skill" with a curly apostrophe is not checked.
 
 // skillNameAllow holds the names that a doc can call a skill with no skill
 // directory in this repo, each with the reason.
 var skillNameAllow = map[string]string{
 	"esc-reconcile": "the seeded demo pack ships it; docs/reference.md tells the reader to run it",
+	"esc-org-demo":  "a sample skill directory in the esc diff --json example in docs/reference.md",
 }
 
 // skillFirstDocs maps a repo-relative doc path to the minimum number of
@@ -52,27 +63,60 @@ var skillFirstDocs = map[string]int{}
 // pinnedInstallDocs are the docs that must give only pinned install lines.
 var pinnedInstallDocs = []string{}
 
-// floatingInstalls are the strings a pinned doc must not hold.
-var floatingInstalls = []string{
-	"raw.githubusercontent.com/tensorgroup/openescapement/main/",
-	"openescapement/main/install.sh",
-	"openescapement@main",
-	"@latest",
+var (
+	dlFenceRe        = regexp.MustCompile("^\\s*(\x60{3,}|~{3,})(.*)$")
+	dlTagRe          = regexp.MustCompile(`<[^>]+>`)
+	dlSpaceRe        = regexp.MustCompile(`\s+`)
+	dlDetailsOpenRe  = regexp.MustCompile(`(?i)^\s*<details(\s[^>]*)?>`)
+	dlDetailsCloseRe = regexp.MustCompile(`(?i)</details\s*>`)
+	dlSummaryRe      = regexp.MustCompile(`(?i)<summary(\s[^>]*)?>(.*?)</summary>`)
+	dlMDHeadingRe    = regexp.MustCompile(`^#{1,6} `)
+	dlHTMLHeadingRe  = regexp.MustCompile(`(?i)<h[1-6][\s>]`)
+	dlHrefRe         = regexp.MustCompile(`(?i)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
+	dlSkillNameRe    = regexp.MustCompile(`esc-[a-z0-9]+(?:-[a-z0-9]+)*`)
+	// dlSkillWordRe is a name, or a list of names joined by commas, "and",
+	// or "or", and then the word skill or skills.
+	dlSkillWordRe = regexp.MustCompile("(\x60?\\besc-[a-z0-9]+(?:-[a-z0-9]+)*\x60?" +
+		"(?:(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)\x60?\\besc-[a-z0-9]+(?:-[a-z0-9]+)*\x60?)*)" +
+		"\\s+(?i:skills?)\\b")
+	dlSkillPathRe = regexp.MustCompile("(?:^|[\\s(\x60/\"'=])(?:\\.claude/|\\.agents/)?skills/(esc-[a-z0-9]+(?:-[a-z0-9]+)*)")
+)
+
+// htmlBlockKind is an HTML element whose lines count as code, not prose.
+type htmlBlockKind struct {
+	name        string
+	open, close *regexp.Regexp
+}
+
+var htmlBlockKinds = []htmlBlockKind{
+	{"<script>", regexp.MustCompile(`(?i)<script\b`), regexp.MustCompile(`(?i)</script\s*>`)},
+	{"<pre>", regexp.MustCompile(`(?i)<pre(\s[^>]*)?>`), regexp.MustCompile(`(?i)</pre\s*>`)},
+	{"HTML comment", regexp.MustCompile(`<!--`), regexp.MustCompile(`-->`)},
+}
+
+// floatingRule is one form of an install line that floats.
+type floatingRule struct {
+	what string
+	re   *regexp.Regexp
+}
+
+// floatingRules are the forms that a pinned doc must not hold. A bare
+// @latest in prose is not one: it counts only in uses:, go install, or npx.
+var floatingRules = []floatingRule{
+	{"a branch in a raw URL", regexp.MustCompile(`raw\.githubusercontent\.com/[^/\s]+/[^/\s]+/(?:main|master|HEAD|refs/heads/[^/\s]+)/`)},
+	{"a branch in an install.sh path", regexp.MustCompile(`/(?:main|master|HEAD|refs/heads/[^/\s]+)/install\.sh`)},
+	{"a branch in a /raw/ path", regexp.MustCompile(`/raw/(?:main|master|HEAD)/`)},
+	{"a branch or @latest in uses:", regexp.MustCompile(`uses:\s*[^\s@]+@(?:main|master|HEAD|latest)\b`)},
+	{"a branch or @latest in go install", regexp.MustCompile(`go\s+install\s+[^\s@]+@(?:main|master|HEAD|latest)\b`)},
+	{"a branch or @latest in npx", regexp.MustCompile(`npx\s+(?:-\S+\s+)*\S+@(?:main|master|HEAD|latest)\b`)},
+	{"a branch of openescapement", regexp.MustCompile(`openescapement@(?:main|master|HEAD|latest)\b`)},
+	{"version: latest", regexp.MustCompile(`version:\s*["']?latest\b`)},
+	{"an empty version:", regexp.MustCompile(`version:\s*(?:''|"")\s*$`)},
 }
 
 var (
-	dlFenceRe        = regexp.MustCompile("^\\s*(\x60{3,}|~{3,})(.*)$")
-	dlScriptOpenRe   = regexp.MustCompile(`(?i)<script\b`)
-	dlScriptCloseRe  = regexp.MustCompile(`(?i)</script\s*>`)
-	dlTagRe          = regexp.MustCompile(`<[^>]+>`)
-	dlSpaceRe        = regexp.MustCompile(`\s+`)
-	dlDetailsOpenRe  = regexp.MustCompile(`^\s*<details(\s[^>]*)?>`)
-	dlDetailsCloseRe = regexp.MustCompile(`</details\s*>`)
-	dlSummaryRe      = regexp.MustCompile(`<summary(\s[^>]*)?>(.*?)</summary>`)
-	dlMDHeadingRe    = regexp.MustCompile(`^#{1,6} `)
-	dlHTMLHeadingRe  = regexp.MustCompile(`<h[1-6][\s>]`)
-	dlSkillWordRe    = regexp.MustCompile("\x60?\\b(esc-[a-z0-9]+(?:-[a-z0-9]+)*)\x60?\\s+skill\\b")
-	dlSkillPathRe    = regexp.MustCompile("(?:^|[\\s(\x60/])(?:\\.claude/|\\.agents/)?skills/(esc-[a-z0-9-]+)/SKILL\\.md")
+	dlPipeInstallRe = regexp.MustCompile(`install\.sh\S*\s*\|.*\bbash\b`)
+	dlEscVersionRe  = regexp.MustCompile(`ESC_VERSION=(?:"[^"\s]+"|'[^'\s]+'|[^\s"']+)`)
 )
 
 // fenceOpen returns the marker run of a line that opens a fence, or "". A
@@ -136,38 +180,51 @@ func blankCodeSpans(line string) string {
 	return string(b)
 }
 
-// docCodeMask returns a flag per line, true for a line in a fence or a
-// <script> block, and the kind of block that never closes ("" when all
-// close). A <script> inside an inline code span opens no script block.
-func docCodeMask(lines []string) (mask []bool, unclosed string) {
+// docCodeMask returns a flag per line, true for a line that counts as code,
+// and the kind of block that never closes ("" when all close). A code line
+// is in a fence (Markdown only), a <script>, a <pre>, or a multi-line HTML
+// comment. An opening tag inside an inline code span opens no block.
+func docCodeMask(lines []string, md bool) (mask []bool, unclosed string) {
 	mask = make([]bool, len(lines))
-	fence, script := "", false
+	fence := ""
+	var in *htmlBlockKind
 	for i, line := range lines {
 		switch {
-		case script:
+		case in != nil:
 			mask[i] = true
-			script = !dlScriptCloseRe.MatchString(line)
+			if in.close.MatchString(line) {
+				in = nil
+			}
 		case fence != "":
 			mask[i] = true
 			if closesFence(line, fence) {
 				fence = ""
 			}
-		case fenceOpen(line) != "":
+		case md && fenceOpen(line) != "":
 			mask[i] = true
 			fence = fenceOpen(line)
 		default:
 			prose := blankCodeSpans(line)
-			if loc := dlScriptOpenRe.FindStringIndex(prose); loc != nil {
-				mask[i] = true
-				script = !dlScriptCloseRe.MatchString(prose[loc[1]:])
+			for k := range htmlBlockKinds {
+				kind := &htmlBlockKinds[k]
+				if loc := kind.open.FindStringIndex(prose); loc != nil {
+					if kind.close.MatchString(prose[loc[1]:]) {
+						if kind.name != "HTML comment" {
+							mask[i] = true
+						}
+						continue
+					}
+					mask[i], in = true, kind
+					break
+				}
 			}
 		}
 	}
 	switch {
 	case fence != "":
 		unclosed = "fence"
-	case script:
-		unclosed = "<script>"
+	case in != nil:
+		unclosed = in.name
 	}
 	return mask, unclosed
 }
@@ -178,20 +235,29 @@ func summaryText(inner string) string {
 	return strings.TrimSpace(dlSpaceRe.ReplaceAllString(dlTagRe.ReplaceAllString(inner, ""), " "))
 }
 
-// isAgentLine reports whether a prose line starts with "Ask your agent"
-// once tags, "*", ">", and leading spaces are stripped.
+// isAgentLine reports whether a prose line starts with the words "Ask your
+// agent" once tags, "*", ">", and leading spaces are stripped.
 func isAgentLine(line string) bool {
 	s := dlTagRe.ReplaceAllString(line, "")
 	s = strings.ReplaceAll(s, "*", "")
 	s = strings.TrimLeft(s, " \t>")
-	return strings.HasPrefix(s, "Ask your agent")
+	rest, ok := strings.CutPrefix(s, "Ask your agent")
+	if !ok {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
+	return rest == "" || !(unicode.IsLetter(r) || unicode.IsDigit(r))
 }
 
 // byHandProblems counts the "Do it by hand" blocks in src and returns each
 // problem with the skill-first form. md is true for a Markdown file.
 func byHandProblems(src string, md bool) (blocks int, probs []string) {
-	lines := strings.Split(src, "\n")
-	mask, unclosed := docCodeMask(lines)
+	raw := strings.Split(src, "\n")
+	mask, unclosed := docCodeMask(raw, md)
+	lines := make([]string, len(raw))
+	for i, l := range raw {
+		lines[i] = blankCodeSpans(l)
+	}
 	blank := func(i int) bool { return i >= 0 && i < len(lines) && !mask[i] && strings.TrimSpace(lines[i]) == "" }
 	add := func(i int, format string, args ...any) {
 		probs = append(probs, fmt.Sprintf("line %d: ", i+1)+fmt.Sprintf(format, args...))
@@ -262,7 +328,7 @@ func byHandProblems(src string, md bool) (blocks int, probs []string) {
 			boundary = i
 			continue
 		}
-		if dlMDHeadingRe.MatchString(line) || dlHTMLHeadingRe.MatchString(line) {
+		if (md && dlMDHeadingRe.MatchString(line)) || dlHTMLHeadingRe.MatchString(line) {
 			boundary = i
 		}
 	}
@@ -276,32 +342,55 @@ func byHandProblems(src string, md bool) (blocks int, probs []string) {
 }
 
 // skillNameProblems returns each esc-* skill name in src that is not in
-// known. A name counts when "skill" follows it, or when it is the directory
-// of a skills/<name>/SKILL.md path. Tags and "*" are stripped first.
+// known, once per name per line. A name counts when the word skill or
+// skills follows it or a list of names that holds it, or when it is the
+// directory of a skills/<name> path. Each href value is read first, then
+// tags and "*" are stripped.
 func skillNameProblems(src string, known map[string]bool) []string {
 	var probs []string
 	for i, line := range strings.Split(src, "\n") {
+		var hrefs []string
+		for _, m := range dlHrefRe.FindAllStringSubmatch(line, -1) {
+			hrefs = append(hrefs, m[1]+m[2]+m[3])
+		}
 		line = strings.ReplaceAll(dlTagRe.ReplaceAllString(line, ""), "*", "")
-		for _, re := range []*regexp.Regexp{dlSkillWordRe, dlSkillPathRe} {
-			for _, m := range re.FindAllStringSubmatch(line, -1) {
-				if !known[m[1]] {
-					probs = append(probs, fmt.Sprintf("line %d: %s: no skill with this name", i+1, m[1]))
-				}
+		line = strings.ReplaceAll(line, "&nbsp;", " ")
+		line += " " + strings.Join(hrefs, " ")
+		var names []string
+		for _, m := range dlSkillWordRe.FindAllStringSubmatch(line, -1) {
+			names = append(names, dlSkillNameRe.FindAllString(m[1], -1)...)
+		}
+		for _, m := range dlSkillPathRe.FindAllStringSubmatch(line, -1) {
+			names = append(names, m[1])
+		}
+		seen := map[string]bool{}
+		for _, n := range names {
+			if !known[n] && !seen[n] {
+				seen[n] = true
+				probs = append(probs, fmt.Sprintf("line %d: %s: no skill with this name", i+1, n))
 			}
 		}
 	}
 	return probs
 }
 
-// floatingInstallProblems returns each line of src that installs from main
-// or from @latest.
+// floatingInstallProblems returns one problem for each line of src that
+// floats: it installs from a branch or @latest, gives version: latest or an
+// empty version:, or pipes install.sh to bash with no ESC_VERSION value.
 func floatingInstallProblems(src string) []string {
 	var probs []string
 	for i, line := range strings.Split(src, "\n") {
-		for _, bad := range floatingInstalls {
-			if strings.Contains(line, bad) {
-				probs = append(probs, fmt.Sprintf("line %d: a floating install (%s)", i+1, bad))
+		var what []string
+		for _, r := range floatingRules {
+			if r.re.MatchString(line) {
+				what = append(what, r.what)
 			}
+		}
+		if dlPipeInstallRe.MatchString(line) && !dlEscVersionRe.MatchString(line) {
+			what = append(what, "install.sh with no ESC_VERSION")
+		}
+		if len(what) > 0 {
+			probs = append(probs, fmt.Sprintf("line %d: a floating install (%s)", i+1, strings.Join(what, "; ")))
 		}
 	}
 	return probs
@@ -329,8 +418,50 @@ func knownSkills(t *testing.T) map[string]bool {
 	return known
 }
 
+// exampleSkills returns the on-disk name of each skill that an example pack
+// under examples/packs syncs into a repo.
+func exampleSkills(t *testing.T) map[string]bool {
+	t.Helper()
+	dirs, err := filepath.Glob(filepath.Join(maintRoot, "examples", "packs", "*", "pack.json"))
+	if err != nil || len(dirs) == 0 {
+		t.Fatalf("no example packs: %v", err)
+	}
+	out := map[string]bool{}
+	for _, path := range dirs {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pk struct {
+			Name   string            `json:"name"`
+			Skills []json.RawMessage `json:"skills"`
+		}
+		if err := json.Unmarshal(b, &pk); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		for _, raw := range pk.Skills {
+			var dir string
+			if json.Unmarshal(raw, &dir) == nil {
+				out["esc-"+pk.Name+"-"+filepath.Base(dir)] = true
+				continue
+			}
+			var obj struct {
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal(raw, &obj); err != nil || obj.Name == "" {
+				t.Fatalf("%s: a skills entry with no name: %s", path, raw)
+			}
+			out[obj.Name] = true
+		}
+	}
+	return out
+}
+
 // byHandBlock is a good "Do it by hand" block in Markdown.
 const byHandBlock = "<details>\n<summary>Do it by hand</summary>\n\ny\n\n</details>\n"
+
+// htmlBlock is a good "Do it by hand" block in HTML.
+const htmlBlock = "<details class=\"by-hand\"><summary>Do it by hand</summary><p>y</p></details>\n"
 
 func TestByHandRules(t *testing.T) {
 	const good = "Ask your agent: x\n\n" + byHandBlock
@@ -379,6 +510,24 @@ func TestByHandRules(t *testing.T) {
 		// Lesson: a fence or a <script> that never closes is a problem.
 		{"fence never closes", "```\n" + byHandBlock, true, 0, "fence never closes"},
 		{"script never closes", "<script>\nvar a = 1;\n", false, 0, "<script> never closes"},
+
+		// I4: <pre> is masked, and Markdown fences and # headings apply only to Markdown.
+		{"pre with a hash line html", "<p>Ask your agent: x</p>\n<pre>\n# a comment\n</pre>\n" + htmlBlock, false, 1, ""},
+		{"hash line html", "<p>Ask your agent: x</p>\n# not a heading\n" + htmlBlock, false, 1, ""},
+		{"pre with a fence line html", "<p>Ask your agent: x</p>\n<pre>\n```\n</pre>\n" + htmlBlock, false, 1, ""},
+		{"fence line html", "<p>Ask your agent: x</p>\n<p>```</p>\n```\n" + htmlBlock, false, 1, ""},
+		{"pre with details html", "<p>Ask your agent: x</p>\n<pre>\n<details>\n</pre>\n" + htmlBlock, false, 1, ""},
+		{"pre with h2 html", "<p>Ask your agent: x</p>\n<pre class=\"mono\">\n<h2>T</h2>\n</pre>\n" + htmlBlock, false, 1, ""},
+		{"ask line only in a pre html", "<pre>\nAsk your agent: x\n</pre>\n" + htmlBlock, false, 1, `no "Ask your agent" line`},
+		{"pre on one line html", "<p>Ask your agent: x</p>\n<pre id=\"a\"></pre>\n" + htmlBlock, false, 1, ""},
+		{"pre never closes", "<pre>\nx\n", false, 0, "<pre> never closes"},
+		// S3: a word boundary after the lead, and no lead inside an HTML comment.
+		{"ask your agents", "Ask your agents nothing\n\n" + byHandBlock, true, 1, `no "Ask your agent" line`},
+		{"ask in a multi-line comment", "<!--\nAsk your agent: x\n-->\n\n" + byHandBlock, true, 1, `no "Ask your agent" line`},
+		{"comment never closes", "<!--\nx\n", true, 0, "HTML comment never closes"},
+		// Probe: a </details> in a code span closes no block, and tags are case-insensitive.
+		{"close in a code span", "Ask your agent: x\n\n<details>\n<summary>Do it by hand</summary>\n\nType `</details>` here.\n\n</details>\n", true, 1, ""},
+		{"uppercase tags", "Ask your agent: x\n\n<DETAILS>\n<Summary>Do it by hand</Summary>\n\ny\n\n</DETAILS>\n", true, 1, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -392,16 +541,16 @@ func TestByHandRules(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(strings.Join(probs, "\n"), c.wantSub) {
-				t.Errorf("want a problem with %q, got %q", c.wantSub, probs)
+			if len(probs) != 1 || !strings.Contains(probs[0], c.wantSub) {
+				t.Errorf("want one problem with %q, got %q", c.wantSub, probs)
 			}
 		})
 	}
 }
 
 func TestSkillNameRule(t *testing.T) {
-	known := map[string]bool{"esc-setup": true}
-	withAllow := map[string]bool{"esc-setup": true}
+	known := map[string]bool{"esc-setup": true, "esc-maintain": true}
+	withAllow := map[string]bool{"esc-setup": true, "esc-maintain": true}
 	for n := range skillNameAllow {
 		withAllow[n] = true
 	}
@@ -423,8 +572,21 @@ func TestSkillNameRule(t *testing.T) {
 		{"wrong path", ".claude/skills/esc-nope/SKILL.md", known, "esc-nope: no skill"},
 		{"allowed", "the esc-reconcile skill", withAllow, ""},
 		{"not allowed", "the esc-reconcile skill", known, "esc-reconcile: no skill"},
-		{"dir with no SKILL.md", "see .claude/skills/esc-acme-org-acme-vault for it", known, ""},
-		{"plural skills", "the esc-setpu skills", known, ""},
+		{"plural skills", "the esc-setpu skills", known, "esc-setpu: no skill"},
+		{"capital Skill", "the esc-setpu Skill", known, "esc-setpu: no skill"},
+		{"and list", "the esc-setpu and esc-setup skills", known, "esc-setpu: no skill"},
+		{"comma list", "the `esc-maintain`, `esc-setup`, and `esc-setpu` skills", known, "esc-setpu: no skill"},
+		{"good list", "the `esc-maintain`, `esc-setup`, and `esc-setup` skills", known, ""},
+		{"nbsp", "the `esc-setpu`&nbsp;skill", known, "esc-setpu: no skill"},
+		{"dir with no SKILL.md", "see .claude/skills/esc-acme-org-acme-vault for it", known, "esc-acme-org-acme-vault: no skill"},
+		{"dir with a slash", "see skills/esc-setpu/", known, "esc-setpu: no skill"},
+		{"double-quoted path", "\"skills/esc-setpu/SKILL.md\"", known, "esc-setpu: no skill"},
+		{"single-quoted path", "'skills/esc-setpu'", known, "esc-setpu: no skill"},
+		{"path after =", "src=skills/esc-setpu/SKILL.md", known, "esc-setpu: no skill"},
+		{"href", "<a href=\"skills/esc-setpu/SKILL.md\">the setup guide</a>", known, "esc-setpu: no skill"},
+		{"one problem per name per line", "[skills/esc-setpu/SKILL.md](skills/esc-setpu/SKILL.md), the esc-setpu skill", known, "esc-setpu: no skill"},
+		{"good href", "<a href=\"skills/esc-setup/SKILL.md\">the esc-setup skill</a>", known, ""},
+		{"hyphen joins no skill word", "esc-setpu-skill", known, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -435,8 +597,8 @@ func TestSkillNameRule(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(strings.Join(probs, "\n"), c.want) {
-				t.Errorf("want a problem with %q, got %q", c.want, probs)
+			if len(probs) != 1 || !strings.Contains(probs[0], c.want) {
+				t.Errorf("want one problem with %q, got %q", c.want, probs)
 			}
 		})
 	}
@@ -465,12 +627,18 @@ func TestSkillFirstDocs(t *testing.T) {
 	}
 }
 
+// docSkillDocs are the docs that TestDocsNameRealSkills reads.
+var docSkillDocs = []string{"README.md", "VERIFYING.md", "docs/reference.md", "docs/start/index.html", "AGENTS.md"}
+
 func TestDocsNameRealSkills(t *testing.T) {
 	known := knownSkills(t)
+	for n := range exampleSkills(t) {
+		known[n] = true
+	}
 	for n := range skillNameAllow {
 		known[n] = true
 	}
-	for _, rel := range []string{"README.md", "VERIFYING.md", "docs/reference.md", "docs/start/index.html", "AGENTS.md"} {
+	for _, rel := range docSkillDocs {
 		b, err := os.ReadFile(filepath.Join(maintRoot, rel))
 		if err != nil {
 			t.Fatal(err)
@@ -494,19 +662,95 @@ func TestDocsPinInstalls(t *testing.T) {
 }
 
 func TestFloatingInstallRule(t *testing.T) {
+	const raw = "https://raw.githubusercontent.com/tensorgroup/openescapement/"
 	for _, bad := range []string{
-		"curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/main/install.sh | bash",
+		"curl -sSfL " + raw + "main/install.sh | bash",
+		"curl -sSfL " + raw + "master/install.sh | ESC_VERSION=v1.2.3 bash",
+		"curl -sSfL " + raw + "HEAD/install.sh | ESC_VERSION=v1.2.3 bash",
+		"curl -sSfL " + raw + "refs/heads/main/install.sh | ESC_VERSION=v1.2.3 bash",
+		"see https://github.com/tensorgroup/openescapement/blob/main/install.sh",
 		"see openescapement/main/install.sh",
-		"uses: tensorgroup/openescapement@main",
+		"https://github.com/tensorgroup/openescapement/raw/main/README.md",
+		raw + "main/action.yml",
+		"curl -sSfL " + raw + "v1.2.3/install.sh | bash",
+		"curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION= bash",
+		"- uses: tensorgroup/openescapement@main",
+		"- uses: tensorgroup/openescapement@master",
+		"- uses: tensorgroup/openescapement@HEAD",
+		"- uses: actions/checkout@latest",
+		"go install github.com/tensorgroup/openescapement/cmd/esc@main",
 		"go install github.com/tensorgroup/openescapement/cmd/esc@latest",
+		"go install github.com/tensorgroup/openescapement/cmd/esc@HEAD",
+		"npx -y @acme/paved-path-mcp@latest",
+		"npx some-server@main",
+		"see tensorgroup/openescapement@main",
+		"    version: latest",
+		"    version: \"latest\"",
+		"    version: 'latest'",
+		"    version: ''",
+		"    version: \"\"",
 	} {
-		if len(floatingInstallProblems("x\n"+bad+"\n")) == 0 {
-			t.Errorf("want a problem for %q", bad)
+		if p := floatingInstallProblems("x\n" + bad + "\n"); len(p) != 1 {
+			t.Errorf("%q: want one problem, got %q", bad, p)
 		}
 	}
-	good := "curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/<tag>/install.sh | ESC_VERSION=<tag> bash\n" +
-		"uses: tensorgroup/openescapement@vX.Y.Z\ngo install github.com/tensorgroup/openescapement/cmd/esc@<tag>\n"
-	if p := floatingInstallProblems(good); len(p) != 0 {
-		t.Errorf("want no problem, got %q", p)
+	for _, good := range []string{
+		"curl -sSfL " + raw + "<tag>/install.sh | ESC_VERSION=<tag> bash",
+		"curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=v1.2.3 bash",
+		"- uses: tensorgroup/openescapement@vX.Y.Z",
+		"    version: vX.Y.Z",
+		"go install github.com/tensorgroup/openescapement/cmd/esc@<tag>",
+		"An npx server pinned with @latest floats.",
+		"Never write @main or @latest in an install line.",
+	} {
+		if p := floatingInstallProblems(good); len(p) != 0 {
+			t.Errorf("%q: want no problem, got %q", good, p)
+		}
+	}
+}
+
+// TestSkillNameAllowGuard keeps the allowlist from hiding a typo: each name
+// is not a real skill, is at least 3 edits from every real skill, and is
+// named in some doc.
+func TestSkillNameAllowGuard(t *testing.T) {
+	known := knownSkills(t)
+	for n := range exampleSkills(t) {
+		known[n] = true
+	}
+	var docs strings.Builder
+	for _, rel := range docSkillDocs {
+		b, err := os.ReadFile(filepath.Join(maintRoot, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs.Write(b)
+	}
+	for name, reason := range skillNameAllow {
+		if reason == "" {
+			t.Errorf("%s: no reason", name)
+		}
+		if known[name] {
+			t.Errorf("%s: a real skill, so it needs no allowlist entry", name)
+		}
+		for k := range known {
+			if d := editDistance(name, k); d < 3 {
+				t.Errorf("%s: %d edits from the real skill %s", name, d, k)
+			}
+		}
+		if !strings.Contains(docs.String(), name) {
+			t.Errorf("%s: no doc names it", name)
+		}
+	}
+}
+
+func TestKnownSkillsReadsEachRoot(t *testing.T) {
+	known := knownSkills(t)
+	for _, n := range []string{"esc-setup", "esc-verify-release", "sweep-sources"} {
+		if !known[n] {
+			t.Errorf("knownSkills has no %s", n)
+		}
+	}
+	if ex := exampleSkills(t); !ex["esc-acme-org-acme-vault"] {
+		t.Errorf("exampleSkills has no esc-acme-org-acme-vault: %v", ex)
 	}
 }
