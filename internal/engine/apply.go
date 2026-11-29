@@ -639,11 +639,17 @@ func checkPlannedFiles(root string, a Artifact, lock *lockfile.Lock) error {
 		for _, f := range prev.Files {
 			owned[f] = true
 		}
-	} else if fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(a.Path))); err == nil && !fi.IsDir() {
-		// A file (not a directory) at a new skill directory's own path is
-		// team content (E8): the occupied gate skips the artifact, and no
-		// file under it is ever read or written. A symlink there was
-		// already refused (refuseSymlinks on a.Path).
+	} else if fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(a.Path))); err == nil && (prev == nil || !fi.IsDir()) {
+		// Team content at a new skill directory's own path (E8): no file
+		// under it is ever read or written here. A file there, whatever
+		// the lock says, is skipped by the occupied gate, or refused by
+		// checkPaths for a lock entry of another kind. A directory with
+		// no lock entry at all is adopted only when identicalDirContent
+		// finds it equal to the pack, and otherwise skipped, so what it
+		// holds (a symlink, a file where the pack has a directory) is that
+		// gate's evidence, not a containment failure. A directory under a
+		// lock entry of another kind is still walked below. A symlink at
+		// a.Path itself was already refused (refuseSymlinks on a.Path).
 		return nil
 	}
 	for _, f := range a.Files {

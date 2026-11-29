@@ -201,3 +201,41 @@ func TestDirAtWholeFilePathIsOccupied(t *testing.T) {
 		})
 	}
 }
+
+// TestOccupiedDirWithSymlinkAtPackFile: the team's own skill directory sits
+// at the pack's skill path with no lock entry, and holds SKILL.md as a
+// symlink. Escapement never reads or writes under a directory it does not
+// own, so this is occupied, not a containment refusal.
+func TestOccupiedDirWithSymlinkAtPackFile(t *testing.T) {
+	root := t.TempDir()
+	src := writeLocalPack(t, root, "policy", "acme",
+		`{"path":"skills/brainstorming","name":"brainstorming"}`)
+	writeFiles(t, root, map[string]string{
+		".escapement/config.json":        localConfig(src),
+		".claude/skills/shared/SKILL.md": "the team's shared copy\n",
+	})
+	dir := filepath.Join(root, ".claude", "skills", "brainstorming")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../shared/SKILL.md", filepath.Join(dir, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	assertOccupiedSkip(t, root, ".claude/skills/brainstorming", "unmanaged-dir-at-target")
+}
+
+// TestOccupiedDirWithFileAtPackSubdir: the pack skill has guide/index.md,
+// and the team's directory at that skill path, with no lock entry, holds a
+// regular file guide. This is occupied, not a containment refusal.
+func TestOccupiedDirWithFileAtPackSubdir(t *testing.T) {
+	root := t.TempDir()
+	src := writeLocalPack(t, root, "policy", "acme",
+		`{"path":"skills/brainstorming","name":"brainstorming"}`)
+	writeFiles(t, root, map[string]string{
+		"policy/skills/brainstorming/guide/index.md": "Pack guide.\n",
+		".escapement/config.json":                    localConfig(src),
+		".claude/skills/brainstorming/SKILL.md":      "the team's own copy\n",
+		".claude/skills/brainstorming/guide":         "the team's guide file\n",
+	})
+	assertOccupiedSkip(t, root, ".claude/skills/brainstorming", "unmanaged-dir-at-target")
+}

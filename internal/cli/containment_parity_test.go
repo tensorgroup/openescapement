@@ -351,6 +351,23 @@ func parityCases() []parityCase {
 				})
 				return root, nil
 			}},
+		// A team file at a skill directory's path under a lock entry of
+		// another kind: the wrong-kind refusal names the lockfile, and no
+		// walk under the file replaces it with a read error.
+		{name: "wrong-kind lock entry at a team file on a skill path", detail: `lockfile entry "` + vaultSkill + `" has kind block, but escapement writes that path as kind dir`,
+			extra: [][]string{{"diff"}, {"diff", "--json"}},
+			setup: func(t *testing.T) (string, []string) {
+				root := setupGovernedRepo(t)
+				runEsc(t, root, "sync")
+				if err := os.RemoveAll(filepath.Join(root, filepath.FromSlash(vaultSkill))); err != nil {
+					t.Fatal(err)
+				}
+				writeFiles(t, root, map[string]string{vaultSkill: "a team file\n"})
+				editLock(t, root, func(l *lockfile.Lock) {
+					lockDir(t, l, vaultSkill).Kind = engine.KindBlock
+				})
+				return root, nil
+			}},
 		// E1: a retired json-keys entry is owned only at .mcp.json.
 		{name: "retired json-keys entry at another path", detail: `not an escapement-owned file: "notes.json"`,
 			extra: [][]string{{"diff"}, {"diff", "--json"}},
