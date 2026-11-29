@@ -353,7 +353,10 @@ func parityCases() []parityCase {
 			}},
 		// A team file at a skill directory's path under a lock entry of
 		// another kind: the wrong-kind refusal names the lockfile, and no
-		// walk under the file replaces it with a read error.
+		// walk under the file replaces it with a read error. This case
+		// guards the !fi.IsDir() half of checkPlannedFiles's early return
+		// (prev == nil || !fi.IsDir()). Without that half, prev is set
+		// here, the walk runs, and lstat under the file fails first.
 		{name: "wrong-kind lock entry at a team file on a skill path", detail: `lockfile entry "` + vaultSkill + `" has kind block, but escapement writes that path as kind dir`,
 			extra: [][]string{{"diff"}, {"diff", "--json"}},
 			setup: func(t *testing.T) (string, []string) {
