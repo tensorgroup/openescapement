@@ -578,9 +578,9 @@ func flagDetail(o *cmdOut, err error) string {
 // second fetch: a pack source that changes or vanishes after the write
 // must not turn a successful sync into an error report, nor report on a
 // plan other than the one written.
-// afterSyncApply is a test seam. syncJSON calls it right after Apply
-// returns with no error, so a test can change the pack source after the
-// write and before the report is built.
+// afterSyncApply is a test seam. syncJSON and syncOnce call it right after
+// Apply returns with no error, so a test can change the pack source after
+// the write and before the report is built or the result is published.
 var afterSyncApply = func(root string) {}
 
 func syncJSON(ctx context.Context, root string, force bool, stdout, stderr io.Writer) error {
@@ -684,6 +684,7 @@ func syncOnce(ctx context.Context, root string, force bool, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
+	afterSyncApply(root)
 	updatecheck.RecordSync(ctx, root, plan.PackObjs)
 	skipped := make(map[string]bool, len(res.Skipped))
 	for _, s := range res.Skipped {

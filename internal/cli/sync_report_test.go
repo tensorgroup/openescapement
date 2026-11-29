@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -44,5 +45,41 @@ func TestSyncJSONReportsAfterSourceVanishes(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); err != nil {
 			t.Fatalf("sync did not write %s: %v", p, err)
 		}
+	}
+}
+
+// TestSyncPublishesAfterSourceVanishes is the human `esc sync` path of the
+// same rule: publishSyncResult builds its status from the applied plan, so
+// a pack source that vanishes after the write does not fail the publish
+// side channel with a second fetch.
+func TestSyncPublishesAfterSourceVanishes(t *testing.T) {
+	root := t.TempDir()
+	src := writeLocalPack(t, root, "policy", "acme",
+		`{"path":"skills/brainstorming","name":"brainstorming"}`)
+	writeFiles(t, root, map[string]string{".escapement/config.json": localConfig(src)})
+	t.Setenv("HOME", t.TempDir()) // runSplit calls Run directly, past run()'s HOME pin
+
+	orig := afterSyncApply
+	t.Cleanup(func() { afterSyncApply = orig })
+	ran := false
+	afterSyncApply = func(root string) {
+		ran = true
+		if err := os.RemoveAll(filepath.Join(root, "policy")); err != nil {
+			t.Errorf("removing the pack source: %v", err)
+		}
+	}
+
+	stdout, stderr, code := runSplit(t, root, "sync")
+	if code != 0 {
+		t.Fatalf("sync exited %d:\nstdout: %s\nstderr: %s", code, stdout, stderr)
+	}
+	if !ran {
+		t.Fatal("afterSyncApply did not run on the human sync path")
+	}
+	if strings.Contains(stderr, "resolving status for publish failed") {
+		t.Fatalf("publish fetched the pack again after the write:\n%s", stderr)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "brainstorming", "SKILL.md")); err != nil {
+		t.Fatalf("sync did not write the skill: %v", err)
 	}
 }
