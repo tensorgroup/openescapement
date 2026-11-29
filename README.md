@@ -37,7 +37,7 @@ flowchart LR
 - [What drift means and how to fix it](#what-drift-means-and-how-to-fix-it)
 - [How it works](#how-it-works)
 - [Independently, or with Balancewheel](#independently-or-with-balancewheel)
-- [Security model](#security-model) · [Why](#why) · [Status](#status--roadmap) · [Development](#development)
+- [Security model](#security-model) · [Why](#why) · [Status](#status--roadmap) · [Development](#development) · [See also](#see-also)
 
 <a id="set-up-esc-in-a-repo-with-your-agent"></a>
 ## For agents
@@ -561,6 +561,16 @@ Package layout: `internal/pack` (manifest + rule fragments), `internal/source` (
 Design docs live in `docs/superpowers/specs/`. The engine has no external dependency. The only module in `go.mod` is `goldmark`, used for portal display only; see the [security model](#security-model).
 
 Instructions for coding agents working on this repo live in [`AGENTS.md`](AGENTS.md) (`CLAUDE.md` imports it, so all agents read one source — the same convention `esc` enforces for its users). Vendor conventions for these files evolve; we track them in `docs/roadmap/vendor-guidance-tracking.md`.
+
+## See also
+
+- [Balancewheel](https://github.com/tensorgroup/balancewheel) finds the seat policy that a
+  rule pack ships.
+- [Agent Orrery](https://github.com/tensorgroup/agent-orrery) shows the agents of a Claude Code
+  session as a live 3D solar system in a browser tab.
+- [Capybara Onsen](https://github.com/tensorgroup/capybara-onsen) shows the same agents as
+  capybaras in a hot spring, in a pane beside the chat.
+- [Tensor Group](https://tensor.group) makes these tools.
 
 ## License
 

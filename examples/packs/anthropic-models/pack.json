@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "anthropic-models",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Model selection guidance for Anthropic Claude. Which model, when, and why. Every status carries the reason and, where it departs from the vendor's default, the condition that would reverse it.",
   "rules": [
     "rules/model-selection.md"
@@ -17,7 +17,7 @@
       "name": "Claude Fable 5.2 (claude-fable-5-2)",
       "category": "model",
       "status": "reserved",
-      "notes": "Escalation only, because it costs twice as much as Opus 5.5 ($8/$40 per 1M tokens) and its default effort is high. Use it when a person asks for it, when the task is very hard or very high-stakes, or when the work is stuck (a first fix failed, a bug keeps coming back, or review seats keep disagreeing). Released 2026-11-09 and the successor to Fable 5.1 at a lower price. Requires 30-day data retention. Its safety classifiers may refuse security-adjacent work, so keep Opus 5.5 as its fallback."
+      "notes": "Escalation only, because it costs twice as much as Opus 5.5 ($8/$40 per 1M tokens) and its vendor default effort is high. Run it at effort medium and set that explicitly; raise effort only for a stated need (a very complex or high-stakes task, a stuck problem, or a dispute that a medium run did not settle). Use it when a person asks for it, when the task is very hard or very high-stakes, or when the work is stuck (a first fix failed, a bug keeps coming back, or review seats keep disagreeing). Released 2026-11-09 and the successor to Fable 5.1 at a lower price. Requires 30-day data retention. Its safety classifiers may refuse security-adjacent work, so keep Opus 5.5 as its fallback."
     },
     {
       "name": "Claude Sonnet 5.5 (claude-sonnet-5-5)",

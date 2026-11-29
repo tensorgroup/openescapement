@@ -152,6 +152,70 @@
       "name": "OpenAI",
       "models": [
         {
+          "id": "gpt-6.2-astra",
+          "name": "GPT-6.2 Astra",
+          "tier": "frontier",
+          "roles": [
+            "planning",
+            "plan-check",
+            "review"
+          ],
+          "status": "current",
+          "docs": [
+            "https://platform.openai.com/docs/models",
+            "https://developers.openai.com/codex/models"
+          ],
+          "verified": "2026-11-27",
+          "starter": "examples/openai/starter-gpt-6.2-astra.md"
+        },
+        {
+          "id": "gpt-6.2-sol",
+          "name": "GPT-6.2 Sol",
+          "tier": "mid",
+          "roles": [
+            "coding",
+            "review"
+          ],
+          "status": "current",
+          "docs": [
+            "https://platform.openai.com/docs/models",
+            "https://developers.openai.com/codex/models"
+          ],
+          "verified": "2026-11-27",
+          "starter": "examples/openai/starter-gpt-6.2-sol.md"
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra",
+          "tier": "mid",
+          "roles": [
+            "coding"
+          ],
+          "status": "current",
+          "docs": [
+            "https://platform.openai.com/docs/models",
+            "https://developers.openai.com/codex/models"
+          ],
+          "verified": "2026-11-27",
+          "starter": "examples/openai/starter-gpt-6.1-terra.md"
+        },
+        {
+          "id": "gpt-6-luna",
+          "name": "GPT-6 Luna",
+          "tier": "fast",
+          "roles": [
+            "bulk"
+          ],
+          "status": "current",
+          "docs": [
+            "https://platform.openai.com/docs/models",
+            "https://platform.openai.com/docs/models/gpt-6-luna",
+            "https://developers.openai.com/codex/models"
+          ],
+          "verified": "2026-11-27",
+          "starter": "examples/openai/starter-gpt-6-luna.md"
+        },
+        {
           "id": "gpt-6-astra",
           "name": "GPT-6 Astra",
           "tier": "frontier",
@@ -166,7 +230,7 @@
             "https://platform.openai.com/docs/models/gpt-6-astra",
             "https://developers.openai.com/codex/models"
           ],
-          "verified": "2026-09-25",
+          "verified": "2026-11-27",
           "starter": "examples/openai/starter-gpt-6-astra.md"
         },
         {
@@ -183,7 +247,7 @@
             "https://developers.openai.com/api/docs/changelog",
             "https://developers.openai.com/codex/models"
           ],
-          "verified": "2026-10-24",
+          "verified": "2026-11-27",
           "starter": "examples/openai/starter-gpt-6.1-sol.md"
         },
         {
@@ -194,30 +258,13 @@
             "coding",
             "review"
           ],
-          "status": "current",
+          "status": "legacy",
           "docs": [
             "https://platform.openai.com/docs/models",
             "https://platform.openai.com/docs/models/gpt-6-sol",
             "https://developers.openai.com/codex/models"
           ],
-          "verified": "2026-10-24",
-          "starter": "examples/openai/starter-gpt-6-sol.md"
-        },
-        {
-          "id": "gpt-6-luna",
-          "name": "GPT-6 Luna",
-          "tier": "fast",
-          "roles": [
-            "bulk"
-          ],
-          "status": "current",
-          "docs": [
-            "https://platform.openai.com/docs/models",
-            "https://platform.openai.com/docs/models/gpt-6-luna",
-            "https://developers.openai.com/codex/models"
-          ],
-          "verified": "2026-09-25",
-          "starter": "examples/openai/starter-gpt-6-luna.md"
+          "verified": "2026-11-27"
         },
         {
           "id": "gpt-5.6-sol",
@@ -226,13 +273,13 @@
           "roles": [
             "review"
           ],
-          "status": "current",
+          "status": "legacy",
           "docs": [
             "https://platform.openai.com/docs/models",
-            "https://platform.openai.com/docs/models/gpt-5.6-sol"
+            "https://platform.openai.com/docs/models/gpt-5.6-sol",
+            "https://developers.openai.com/codex/models"
           ],
-          "verified": "2026-09-25",
-          "starter": "examples/openai/starter-gpt-5.6-sol.md"
+          "verified": "2026-11-27"
         },
         {
           "id": "gpt-5.6-terra",
@@ -242,13 +289,13 @@
             "coding",
             "review"
           ],
-          "status": "current",
+          "status": "legacy",
           "docs": [
             "https://platform.openai.com/docs/models",
-            "https://platform.openai.com/docs/models/gpt-5.6-terra"
+            "https://platform.openai.com/docs/models/gpt-5.6-terra",
+            "https://developers.openai.com/codex/models"
           ],
-          "verified": "2026-09-25",
-          "starter": "examples/openai/starter-gpt-5.6-terra.md"
+          "verified": "2026-11-27"
         },
         {
           "id": "gpt-5.6-luna",
@@ -257,13 +304,13 @@
           "roles": [
             "bulk"
           ],
-          "status": "current",
+          "status": "legacy",
           "docs": [
             "https://platform.openai.com/docs/models",
-            "https://platform.openai.com/docs/models/gpt-5.6-luna"
+            "https://platform.openai.com/docs/models/gpt-5.6-luna",
+            "https://developers.openai.com/codex/models"
           ],
-          "verified": "2026-09-25",
-          "starter": "examples/openai/starter-gpt-5.6-luna.md"
+          "verified": "2026-11-27"
         },
         {
           "id": "gpt-5.5",

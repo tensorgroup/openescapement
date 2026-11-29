@@ -114,6 +114,32 @@ ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
   to `allowed` in the pack. Gemini 3.1 Pro Preview moves to legacy, because Google now
   names Neon as its upgrade; it stays only for workloads that need explicit context
   caching. Every Google starter and the routing example now route to Neon and Hydrogen.
+- `examples/packs/model-seats` 0.7.0: a seat-policy conduct rule, "Shell steps go to a
+  helper". When a step is only a shell command and its result (a test run, a verify, a pull,
+  a wait) and the lead's harness can start a helper on a cheaper model, the lead gives the
+  step to that helper. The helper returns the exit status and every failure or verdict line,
+  word for word; the lead judges them. Balancewheel's lead protocol carries the same rule.
+- `examples/packs/model-seats` 0.6.0: the reference roster's metered peer seat moves from
+  `glm-5.3-flash` to DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash` via pi on
+  OpenRouter, thinking medium). The author's scoreboard showed DeepSeek doing the same job
+  with far fewer timeouts and more unique catches. The 2026-10 DeepSeek trial entry is
+  folded into the seat. The planning seat moves from `gpt-6-astra` to `gpt-6.2-astra`
+  (seat name unchanged). Its note says the reference user runs `gpt-6.2-sol` as a driver
+  for spec'd, mechanical work on a budget, not as a seat: Sol shares Astra's vendor and
+  family, so its blind read would correlate with Astra's.
+- `examples/packs/openai-models` 0.4.0: refreshed for OpenAI's 6.2 generation. GPT-6.2
+  Astra (`gpt-6.2-astra`) is now `preferred` for planning, design, and review; GPT-6.2 Sol
+  (`gpt-6.2-sol`) is the day-to-day coding model; GPT-6.1 Terra (`gpt-6.1-terra`) is added
+  for visual understanding and computer use. The new models' notes quote OpenAI's own
+  one-line descriptions and point to OpenAI's pricing page for prices. GPT-6 Astra and
+  GPT-6.1 Sol are marked previous generation and drop to fallbacks (Astra from
+  `preferred` to `allowed`); GPT-6 Sol and the GPT-5.6 tiers are marked legacy. The
+  GPT-5.6 Sol promotional price, which ended 2026-11-21, is removed.
+- The portal's OpenAI guidance (`internal/guidance/models/`) matches `openai-models` 0.4.0.
+  GPT-6.2 Astra, GPT-6.2 Sol, and GPT-6.1 Terra are added with starters, and the routing
+  example moves judgment to GPT-6.2 Astra and coding to GPT-6.2 Sol. GPT-6 Astra and
+  GPT-6.1 Sol stay `current` as fallbacks. GPT-6 Sol and the GPT-5.6 models move to
+  `legacy`, and their starters are removed.
 - `examples/packs/model-seats` 0.5.0: the Google seat entry moves from the 2026-10
   `gemini-4-argon-high` trial to a 2026-11 stand-in seat on `gemini-4-neon-high` via agy.
   It runs in place of the planning seat or the Kimi seat when their plans are capped,
@@ -383,6 +409,11 @@ ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
   target; an older binary rejects the fragment as an unknown target (exit 1).
 
 ### Changed
+- `examples/packs/anthropic-models` 0.5.1 and the portal's Anthropic guidance: run Claude Fable 5.2 at
+  effort `medium` and set it explicitly, because the vendor default is `high`. Raise effort (`high`,
+  `xhigh`, `max`) only for a stated need: a very complex or high-stakes task, a stuck problem, or a
+  dispute that a `medium` run did not settle, and record the reason. The catalog note, the selection
+  rule, the guidance, the routing example, and the Fable 5.2 starter say this.
 - Skill-first docs. Each how-to in the README, `docs/start/`, `VERIFYING.md`, and
   `docs/reference.md` leads with an "Ask your agent" line that names the skill. The
   commands and their real outputs sit in a collapsed "Do it by hand" panel. Every GitHub

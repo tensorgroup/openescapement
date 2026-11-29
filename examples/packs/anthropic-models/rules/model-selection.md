@@ -5,7 +5,7 @@ Start every task on Claude Opus 5.5 at effort `medium`. Raise effort when the ta
 | Model | ID | $/1M tokens (in/out) | Status | Use for |
 |---|---|---|---|---|
 | Claude Opus 5.5 | `claude-opus-5-5` | $4 / $20 | Preferred | The default for all work: planning, design, review, debugging, and coding. Start at effort `medium`. Thinking is always on. |
-| Claude Fable 5.2 | `claude-fable-5-2` | $8 / $40 | Reserved | Escalation only. See the escalation rules below. Default effort is `high`. Requires 30-day data retention; its safety classifiers may refuse security-adjacent work. |
+| Claude Fable 5.2 | `claude-fable-5-2` | $8 / $40 | Reserved | Escalation only. See the escalation rules below. The vendor default effort is `high`; run it at `medium` and set that explicitly. Requires 30-day data retention; its safety classifiers may refuse security-adjacent work. |
 | Claude Sonnet 5.5 | `claude-sonnet-5-5` | $2 / $10 | Allowed | Routine coding, high-volume pipelines, subagents, and executors working from a written plan with tests. |
 | Claude Haiku 4.5 | `claude-haiku-4-5` | $1 / $5 | Allowed | High-volume simple tasks: classification, summarization, extraction. 200K context. |
 | Claude Fable 5.1 | `claude-fable-5-1` | $10 / $50 | Review required | Legacy; superseded by Fable 5.2 at a lower price. Migrate pins. |
@@ -17,6 +17,7 @@ Start every task on Claude Opus 5.5 at effort `medium`. Raise effort when the ta
 Escalation to Fable 5.2:
 
 - Escalate in two steps. First raise Opus 5.5's effort to `high` or `xhigh`. Switch to Fable 5.2 only if that is not enough, because effort costs less than a model change.
+- Run Fable 5.2 at effort `medium` by default. Set effort explicitly, because the vendor default is `high`. Raise it to `high`, `xhigh`, or `max` only for a stated need: a very complex or high-stakes task, a stuck problem, or a dispute that a `medium` run did not settle. Record the reason with the escalation.
 - Use Fable 5.2 when a person asks for it by name.
 - Use Fable 5.2 when the task is very hard or very high-stakes, and a wrong answer is expensive to undo.
 - Use Fable 5.2 when the work is stuck: a first fix failed, the same bug came back, or review seats keep disagreeing after cross-examination.
