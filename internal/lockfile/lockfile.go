@@ -11,6 +11,8 @@ import (
 	"sort"
 
 	"github.com/tensorgroup/openescapement/internal/config"
+	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/strictjson"
 )
 
 const fileName = "escapement.lock"
@@ -20,6 +22,9 @@ type LockPack struct {
 	Ref    string `json:"ref"`
 	Commit string `json:"commit,omitempty"` // empty for plain local dirs
 	Hash   string `json:"hash"`             // pack content hash
+	// EscVersion is set only on the builtin:esc entry: the esc version whose
+	// skills are on disk. An older esc ignores the field.
+	EscVersion string `json:"esc_version,omitempty"`
 }
 
 type LockArtifact struct {
@@ -40,7 +45,7 @@ func Path(root string) string { return filepath.Join(root, config.Dir, fileName)
 
 // Load returns (nil, nil) when no lockfile exists yet.
 func Load(root string) (*Lock, error) {
-	raw, err := os.ReadFile(Path(root))
+	raw, err := esc.ReadFileNoFollow(Path(root))
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -48,8 +53,8 @@ func Load(root string) (*Lock, error) {
 		return nil, err
 	}
 	var l Lock
-	if err := json.Unmarshal(raw, &l); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", Path(root), err)
+	if err := strictjson.Decode(raw, &l, strictjson.Options{AllowUnknown: true}); err != nil {
+		return nil, &esc.FileError{File: filepath.Base(Path(root)), Err: fmt.Errorf("parsing %s: %w", Path(root), err)}
 	}
 	return &l, nil
 }
@@ -64,10 +69,10 @@ func (l *Lock) Save(root string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(root, config.Dir), 0o755); err != nil {
+	if err := config.EnsureDir(root); err != nil {
 		return err
 	}
-	return os.WriteFile(Path(root), append(out, '\n'), 0o644)
+	return esc.WriteFileAtomic(Path(root), append(out, '\n'), 0o644)
 }
 
 // Pack returns the locked entry for a source+ref, or nil.

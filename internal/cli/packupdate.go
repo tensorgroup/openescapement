@@ -17,7 +17,7 @@ import (
 // (default: highest semver tag, else default branch head). Divergence gate,
 // mirroring sync's hand-edit rule (spec §4): if the vendored copy no longer
 // matches its recorded hash, the author edited it after vendoring, so the
-// skill is warned about and skipped — and sources.yaml is left untouched so
+// skill is warned about and skipped — and sources.json is left untouched so
 // the divergence keeps reporting — unless --force.
 func cmdPackUpdateSkill(ctx context.Context, root string, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("pack update-skill", flag.ContinueOnError)
@@ -26,7 +26,7 @@ func cmdPackUpdateSkill(ctx context.Context, root string, args []string, stdout,
 	ref := fs.String("ref", "", "ref to vendor (default: highest semver tag, else default branch head)")
 	force := fs.Bool("force", false, "overwrite a vendored copy that was edited after vendoring")
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
-		return fmt.Errorf("%w: %v", esc.ErrUsage, err)
+		return fmt.Errorf("%w: %w", esc.ErrUsage, err)
 	}
 	if fs.NArg() == 0 && !*all {
 		return fmt.Errorf("%w: name at least one skill, or pass --all", esc.ErrUsage)
@@ -50,7 +50,7 @@ func cmdPackUpdateSkill(ctx context.Context, root string, args []string, stdout,
 		}
 	}
 	sort.Strings(names)
-	// Validate the whole requested name set against sources.yaml before any
+	// Validate the whole requested name set against sources.json before any
 	// write happens: without this, an unknown name discovered mid-loop would
 	// abort the command after earlier names in the same invocation had
 	// already been re-vendored, leaving a partially-applied --all or
@@ -146,7 +146,7 @@ func cmdPackUpdateSkill(ctx context.Context, root string, args []string, stdout,
 			return fmt.Errorf("replacing %s with the updated copy: %w", dir, err)
 		}
 		// The swap is done: skills/<name> now holds the new content. The
-		// invariant from here on is that sources.yaml agrees with what's on
+		// invariant from here on is that sources.json agrees with what's on
 		// disk before any further fallible step runs, so Save happens next,
 		// with nothing else fallible in between — and a failed Save rolls
 		// the swap back rather than stranding the new content under the old
@@ -158,9 +158,9 @@ func cmdPackUpdateSkill(ctx context.Context, root string, args []string, stdout,
 		})
 		if err := srcs.Save(root); err != nil {
 			if rerr := os.RemoveAll(dir); rerr != nil {
-				fmt.Fprintf(stderr, "esc: restoring %s after a failed sources.yaml save also failed: %v\n", dir, rerr)
+				fmt.Fprintf(stderr, "esc: restoring %s after a failed sources.json save also failed: %v\n", dir, rerr)
 			} else if rerr := os.Rename(backup, dir); rerr != nil {
-				fmt.Fprintf(stderr, "esc: restoring %s after a failed sources.yaml save also failed: %v\n", dir, rerr)
+				fmt.Fprintf(stderr, "esc: restoring %s after a failed sources.json save also failed: %v\n", dir, rerr)
 			}
 			return err
 		}

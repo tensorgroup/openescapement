@@ -106,3 +106,17 @@ func TestLinesPreservedRefusesUnterminatedBlockExemption(t *testing.T) {
 		t.Errorf("an untouched file must pass regardless of marker health: %v", err)
 	}
 }
+
+func TestFenceEndShapes(t *testing.T) {
+	for in, want := range map[string]int{
+		"\xEF\xBB\xBF---\na\n---\nb": len("\xEF\xBB\xBF---\na\n---\n"),
+		"---\n---\nb":                len("---\n---\n"),
+		"---\na\n---x\n---\n":        len("---\na\n---x\n---\n"),
+		"---\r\na\n---\n":            0,
+		"---\na\n---":                len("---\na\n---"),
+	} {
+		if got := fenceEnd([]byte(in)); got != want {
+			t.Errorf("fenceEnd(%q) = %d, want %d", in, got, want)
+		}
+	}
+}

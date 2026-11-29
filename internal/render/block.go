@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 const (
@@ -59,31 +60,16 @@ func NormalizeEndings(b []byte) []byte {
 // is built on, so the two can never disagree about where frontmatter ends.
 func FrontmatterEnd(b []byte) int { return frontmatterEnd(string(b)) }
 
+// frontmatterEnd is pack.SplitFrontmatter's BodyStart for a closed fence and
+// 0 otherwise. pack's splitter is the only one in the codebase, so placement
+// here and the rule reader in pack agree on every file shape: a BOM before
+// the fence, an empty frontmatter, and a file that mixes line endings across
+// its fences (not frontmatter for either).
 func frontmatterEnd(s string) int {
-	// The fence's line ending is taken from the opening line and required
-	// throughout: a file that mixes endings inside its fence is not treated
-	// as frontmatter, keeping the rule set closed (same philosophy as the
-	// LF-only version, extended by exactly one ending).
-	nl := "\n"
-	if strings.HasPrefix(s, "---\r\n") {
-		nl = "\r\n"
-	} else if !strings.HasPrefix(s, "---\n") {
-		return 0
+	if f := pack.SplitFrontmatter([]byte(s)); f.State == pack.FenceClosed {
+		return f.BodyStart
 	}
-	open := 3 + len(nl)
-	end := strings.Index(s[open:], nl+"---")
-	if end < 0 {
-		return 0
-	}
-	after := open + end + len(nl) + 3
-	rest := s[after:]
-	if rest != "" && !strings.HasPrefix(rest, nl) {
-		return 0
-	}
-	if strings.HasPrefix(rest, nl) {
-		after += len(nl)
-	}
-	return after
+	return 0
 }
 
 // insertAt returns the offset where a new block belongs: the top of the file,
@@ -126,10 +112,23 @@ func renderBlock(body string, meta BlockMeta) string {
 	return begin + "\n" + body + endMarker + "\n"
 }
 
-// Splice returns existing with the managed block set to body. The block is
-// replaced in place if present, substituted for the placeholder comment if
-// present, and appended otherwise. Bytes outside the block are never modified.
+// Splice returns existing with the managed block set to body. An existing
+// block is replaced in place. Otherwise a usable placeholder line is replaced
+// whole by the block: the placeholder must start in column 0, be alone on its
+// line, and sit outside YAML frontmatter. Otherwise the block goes at the top,
+// after frontmatter and a leading H1 (see insertAt). Bytes outside the block
+// are never modified, except the consumed placeholder line and one separator.
+//
+// Splice returns esc.ErrManifest (exit 4) when body contains a block marker:
+// that is a pack defect. It returns esc.ErrConfig (exit 2) when the file holds
+// the placeholder text but no usable placeholder line: the user fixes the file
+// and retries.
 func Splice(existing []byte, body string, meta BlockMeta) ([]byte, error) {
+	for _, m := range []string{beginPrefix, endMarker} {
+		if strings.Contains(body, m) {
+			return nil, fmt.Errorf("%w: a rule body contains the block marker %q", esc.ErrManifest, m)
+		}
+	}
 	block := renderBlock(body, meta)
 	s := string(existing)
 	found, err := Extract(existing)
@@ -139,8 +138,12 @@ func Splice(existing []byte, body string, meta BlockMeta) ([]byte, error) {
 	if found != nil {
 		return []byte(s[:found.start] + block + s[found.end:]), nil
 	}
-	if idx := strings.Index(s, Placeholder); idx >= 0 {
-		return []byte(s[:idx] + strings.TrimSuffix(block, "\n") + s[idx+len(Placeholder):]), nil
+	if strings.Contains(s, Placeholder) {
+		start, end, ok := placeholderLine(s)
+		if !ok {
+			return nil, fmt.Errorf("%w: the placeholder %s must be alone on its own line, start in column 0, and sit outside YAML frontmatter", esc.ErrConfig, Placeholder)
+		}
+		return []byte(s[:start] + block + s[end:]), nil
 	}
 	if len(s) == 0 {
 		return []byte(block), nil
@@ -154,6 +157,46 @@ func Splice(existing []byte, body string, meta BlockMeta) ([]byte, error) {
 		return []byte(s + sep + block), nil
 	}
 	return []byte(s[:at] + block + "\n" + s[at:]), nil
+}
+
+// HasPlaceholderLine reports whether content holds a placeholder that Splice
+// would use: alone on its line, in column 0, outside YAML frontmatter. Callers
+// that describe what sync will do use this, so they agree with Splice.
+func HasPlaceholderLine(content []byte) bool {
+	_, _, ok := placeholderLine(string(content))
+	return ok
+}
+
+// placeholderLine finds the first placeholder that is alone on its line and
+// outside leading frontmatter. It returns the byte range of that whole line,
+// from the previous newline (or file start) through its own line ending (or
+// file end). Alone means the placeholder starts in column 0 and only spaces,
+// tabs, or one trailing \r follow it. An indented placeholder is not usable:
+// it sits under a list item or in an indented code block, and an unindented
+// block in its place would change what the list or code block means.
+func placeholderLine(s string) (start, end int, ok bool) {
+	fe := frontmatterEnd(s)
+	for from := fe; from <= len(s); {
+		i := strings.Index(s[from:], Placeholder)
+		if i < 0 {
+			return 0, 0, false
+		}
+		i += from
+		from = i + len(Placeholder)
+		start = strings.LastIndexByte(s[:i], '\n') + 1
+		if start < fe || start != i {
+			continue
+		}
+		end = len(s)
+		if nl := strings.IndexByte(s[from:], '\n'); nl >= 0 {
+			end = from + nl + 1
+		}
+		if strings.Trim(strings.TrimSuffix(strings.TrimSuffix(s[from:end], "\n"), "\r"), " \t") != "" {
+			continue
+		}
+		return start, end, true
+	}
+	return 0, 0, false
 }
 
 // RemoveBlock returns file with its managed block removed, preserving every

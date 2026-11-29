@@ -112,7 +112,7 @@ func TestPackUpdateSkillRefusesSymlinkAtSkillsParent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(victimSkill, "original.txt"), []byte(victimContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// The manifest (pack.yaml) also declares "writing-plans" (vendoredAuthorPack
+	// The manifest (pack.json) also declares "writing-plans" (vendoredAuthorPack
 	// vendors the whole two-skill upstream suite). pack.Load's manifest
 	// validation Stats every declared skill path, and once skills/ is a
 	// symlink that Stat resolves through it too — so a placeholder directory

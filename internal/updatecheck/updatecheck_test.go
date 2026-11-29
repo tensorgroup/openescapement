@@ -98,7 +98,7 @@ func tagRepo(t *testing.T, dir, tag string) {
 
 func TestCheckTagPinNewerTag(t *testing.T) {
 	repo := newRepo(t)
-	cfg := &config.Config{Schema: 1, Packs: []config.PackRef{
+	cfg := &config.Config{Schema: 2, Packs: []config.PackRef{
 		{Source: "file://" + repo, Ref: "v1.0.0", Trust: "unsigned"},
 	}}
 	// No newer tag yet.
@@ -127,7 +127,7 @@ func TestCheckBranchPinMoved(t *testing.T) {
 		out, _ := cmd.Output()
 		return string(out[:40])
 	}
-	cfg := &config.Config{Schema: 1, Packs: []config.PackRef{
+	cfg := &config.Config{Schema: 2, Packs: []config.PackRef{
 		{Source: "file://" + repo, Ref: "main", Trust: "unsigned"},
 	}}
 	lock := &lockfile.Lock{Schema: 1, Packs: []lockfile.LockPack{
@@ -148,7 +148,7 @@ func TestCheckBranchPinMoved(t *testing.T) {
 }
 
 func TestCheckSkipsLocalDirs(t *testing.T) {
-	cfg := &config.Config{Schema: 1, Packs: []config.PackRef{
+	cfg := &config.Config{Schema: 2, Packs: []config.PackRef{
 		{Source: "/abs/local/pack", Ref: "", Trust: "unsigned"},
 	}}
 	st, err := check(context.Background(), cfg, nil)

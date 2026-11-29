@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tensorgroup/openescapement/internal/config"
 	"github.com/tensorgroup/openescapement/internal/render"
 )
 
@@ -192,7 +193,7 @@ func TestApplyPlacementAboveStaysBelowFrontmatter(t *testing.T) {
 	}
 }
 
-// restoreFile must preserve the destination's existing permission bits
+// applyPlacement must preserve the destination's existing permission bits
 // rather than forcing 0o644, so a user's CLAUDE.md at, say, 0o600 is not
 // silently made world-readable just because escapement wrote to it.
 func TestApplyPlacementPreservesFileMode(t *testing.T) {
@@ -291,10 +292,10 @@ func TestAskPlacementWarnsWhenNoGitUndo(t *testing.T) {
 	var warned, quiet bytes.Buffer
 	askPlacement(&warned, bufio.NewReader(strings.NewReader("n\n")), targets, true)
 	askPlacement(&quiet, bufio.NewReader(strings.NewReader("n\n")), targets, false)
-	if !strings.Contains(warned.String(), "not a git repository") || !strings.Contains(warned.String(), "no undo") {
+	if !strings.Contains(warned.String(), "git cannot check this directory (no repository, or git refuses it)") || !strings.Contains(warned.String(), "no undo") {
 		t.Errorf("expected a no-undo warning at the gate, got:\n%s", warned.String())
 	}
-	if strings.Contains(quiet.String(), "not a git repository") {
+	if strings.Contains(quiet.String(), "git cannot check this directory") {
 		t.Errorf("a real git repo must not be warned about:\n%s", quiet.String())
 	}
 }
@@ -462,7 +463,7 @@ func TestFileIsCleanIgnoresUnrelatedUntrackedFiles(t *testing.T) {
 	writeFiles(t, root, map[string]string{"CLAUDE.md": "rules\n"})
 	initGitRepo(t, root)
 	commitAll(t, root, "init")
-	writeFiles(t, root, map[string]string{".escapement/config.yaml": "schema: 1\npacks: []\n"})
+	writeFiles(t, root, map[string]string{".escapement/config.json": testConfig(t, config.Config{})})
 	clean, err := fileIsClean(context.Background(), root, "CLAUDE.md")
 	if err != nil {
 		t.Fatal(err)
@@ -554,7 +555,7 @@ func TestOfferPlacementSurfacesWriteFailure(t *testing.T) {
 	initGitRepo(t, root)
 	commitAll(t, root, "init")
 	d := Detected{Target: render.TargetClaude, Path: "CLAUDE.md"}
-	fakeStdin(t, "y\na\n")
+	br := bufio.NewReader(strings.NewReader("y\na\n"))
 
 	// applyPlacement's atomic write needs to create a temp file in root;
 	// removing write permission on root makes that fail, without touching
@@ -565,7 +566,7 @@ func TestOfferPlacementSurfacesWriteFailure(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(root, 0o700) })
 
 	var stdout bytes.Buffer
-	err := offerPlacement(context.Background(), root, &stdout, []Detected{d}, false)
+	_, err := offerPlacement(context.Background(), root, &stdout, []Detected{d}, br)
 	if err == nil {
 		t.Fatal("expected offerPlacement to return an error when the write fails")
 	}
@@ -594,7 +595,7 @@ func TestInitOfferWriteFailureIsVisibleAndNonZero(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fakeStdin(t, "y\na\n")
+	fakeStdin(t, "n\ny\na\n")
 
 	if err := os.Chmod(root, 0o500); err != nil {
 		t.Fatal(err)
@@ -628,13 +629,13 @@ func TestInitExitsZeroWhenGitCheckFailsButConfigWritten(t *testing.T) {
 	// Interactive, because a non-interactive run now returns before doing
 	// any git work at all (there is nothing it could write); the git check
 	// only runs on the path where the offer is about to be made.
-	fakeStdin(t, "y\na\n")
+	fakeStdin(t, "n\ny\na\n")
 
 	code, out := run(t, root, "init")
 	if code != 0 {
 		t.Fatalf("init must exit 0 when only the git check fails, got %d:\n%s", code, out)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".escapement", "config.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".escapement", "config.json")); err != nil {
 		t.Errorf("config scaffolding should still have succeeded: %v", err)
 	}
 	if !strings.Contains(out, "could not check git status") {
@@ -690,7 +691,7 @@ func TestInitOfferFullFlowForSixTargets(t *testing.T) {
 	})
 	initGitRepo(t, root)
 	commitAll(t, root, "init")
-	fakeStdin(t, "y\na\n")
+	fakeStdin(t, "n\ny\na\n")
 
 	code, out := run(t, root, "init")
 	if code != 0 {
@@ -768,7 +769,7 @@ func TestInitOfferAppliesTheAnswer(t *testing.T) {
 			writeFiles(t, root, map[string]string{"CLAUDE.md": "# P\n\nrules\n"})
 			initGitRepo(t, root)
 			commitAll(t, root, "init")
-			fakeStdin(t, tc.input)
+			fakeStdin(t, "n\n"+tc.input)
 
 			code, out := run(t, root, "init")
 			if code != 0 {
@@ -797,7 +798,7 @@ func TestInitDeclinedGateWritesNothingThroughRun(t *testing.T) {
 			writeFiles(t, root, map[string]string{"CLAUDE.md": "rules\n"})
 			initGitRepo(t, root)
 			commitAll(t, root, "init")
-			fakeStdin(t, input)
+			fakeStdin(t, "n\n"+input)
 
 			before, _ := os.ReadFile(filepath.Join(root, "CLAUDE.md"))
 			code, out := run(t, root, "init")
@@ -828,13 +829,13 @@ func TestInitWarnsThereIsNoUndoOutsideAGitRepo(t *testing.T) {
 	}
 	t.Setenv("GIT_CEILING_DIRECTORIES", ceiling)
 	writeFiles(t, root, map[string]string{"CLAUDE.md": "# P\n\nrules\n"})
-	fakeStdin(t, "y\ne\n")
+	fakeStdin(t, "n\ny\ne\n")
 
 	code, out := run(t, root, "init")
 	if code != 0 {
 		t.Fatalf("init exit %d:\n%s", code, out)
 	}
-	if !strings.Contains(out, "not a git repository") || !strings.Contains(out, "no undo") {
+	if !strings.Contains(out, "git cannot check this directory (no repository, or git refuses it)") || !strings.Contains(out, "no undo") {
 		t.Errorf("the gate must say there is no undo here, got:\n%s", out)
 	}
 	content, _ := os.ReadFile(filepath.Join(root, "CLAUDE.md"))
@@ -886,7 +887,7 @@ func TestInitSkipsDirtyFileButProcessesOthers(t *testing.T) {
 	commitAll(t, root, "init")
 	// Dirty CLAUDE.md after the commit: an uncommitted local edit.
 	writeFiles(t, root, map[string]string{"CLAUDE.md": "# P\n\nrules\nmore\n"})
-	fakeStdin(t, "y\na\n")
+	fakeStdin(t, "n\ny\na\n")
 
 	dirtyBefore, _ := os.ReadFile(filepath.Join(root, "CLAUDE.md"))
 	code, out := run(t, root, "init")
@@ -919,6 +920,7 @@ func TestInitNoOfferWhenAlreadyPlaced(t *testing.T) {
 	}{
 		{"placeholder", render.Placeholder + "\n# P\n\nrules\n"},
 		{"managed block", string(block) + "# P\n\nrules\n"},
+		{"unusable placeholder", "see " + render.Placeholder + " here\n# P\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -927,7 +929,7 @@ func TestInitNoOfferWhenAlreadyPlaced(t *testing.T) {
 			initGitRepo(t, root)
 			commitAll(t, root, "init")
 
-			fakeStdin(t, "y\ne\n")
+			fakeStdin(t, "n\ny\ne\n")
 
 			before, _ := os.ReadFile(filepath.Join(root, "CLAUDE.md"))
 			code, out := run(t, root, "init")
@@ -951,7 +953,7 @@ func TestInitOfferPlacementThenSyncFillsIt(t *testing.T) {
 	writeFiles(t, root, map[string]string{"CLAUDE.md": "# Team notes\n\nOur build uses pnpm.\n"})
 	initGitRepo(t, root)
 	commitAll(t, root, "init")
-	fakeStdin(t, "y\ne\n")
+	fakeStdin(t, "n\ny\ne\n")
 
 	if code, out := run(t, root, "init"); code != 0 {
 		t.Fatalf("init exit %d:\n%s", code, out)
@@ -960,12 +962,7 @@ func TestInitOfferPlacementThenSyncFillsIt(t *testing.T) {
 	// esc init scaffolds an empty-packs config; point it at a real pack repo
 	// before syncing, same as newGoverned does for other end-to-end tests.
 	writeFiles(t, root, map[string]string{
-		".escapement/config.yaml": `schema: 1
-packs:
-  - source: file://` + repo + `//org
-    ref: v1.0.0
-    trust: unsigned
-`,
+		".escapement/config.json": testConfig(t, config.Config{Packs: unsignedPacks("v1.0.0", "file://"+repo+"//org")}),
 	})
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 
@@ -1009,7 +1006,7 @@ func TestOfferConfirmsEachMarkerWrite(t *testing.T) {
 		"CLAUDE.md": "# P\n\nrules\n",
 		"AGENTS.md": "# P\n\nrules\n",
 	})
-	fakeStdin(t, "y\ne\n")
+	fakeStdin(t, "n\ny\ne\n")
 	code, out := run(t, root, "init")
 	if code != 0 {
 		t.Fatalf("init exit %d:\n%s", code, out)

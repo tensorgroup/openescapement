@@ -1,0 +1,3 @@
+# Reachable govulncheck findings that are accepted for now.
+# One per line: ID  YYYY-MM-DD  reason
+# The date is when the line was added. Remove the line when the fix lands.

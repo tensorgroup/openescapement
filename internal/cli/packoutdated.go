@@ -24,7 +24,7 @@ func cmdPackOutdated(ctx context.Context, root string, args []string, stdout, st
 	fs.SetOutput(stderr)
 	check := fs.Bool("check", false, "exit 1 when any vendored skill is behind upstream")
 	if err := fs.Parse(args); err != nil {
-		return fmt.Errorf("%w: %v", esc.ErrUsage, err)
+		return fmt.Errorf("%w: %w", esc.ErrUsage, err)
 	}
 	if _, err := loadAuthorPack(root, stderr); err != nil {
 		return err
@@ -34,7 +34,7 @@ func cmdPackOutdated(ctx context.Context, root string, args []string, stdout, st
 		return err
 	}
 	if srcs == nil || len(srcs.Skills) == 0 {
-		fmt.Fprintln(stdout, "no vendored skills recorded in sources.yaml")
+		fmt.Fprintln(stdout, "no vendored skills recorded in sources.json")
 		return nil
 	}
 	// One ls-remote per distinct source URL, not per skill.

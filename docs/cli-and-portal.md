@@ -11,7 +11,7 @@ OpenEscapement has one binary, `esc`, and it wears three hats. This page says wh
 ```
   pack repo (git)                       governed repo N                    admin portal
   ───────────────                       ─────────────────                  ────────────
-  pack.yaml, rules/, skills/            .escapement/config.yaml            esc serve
+  pack.json, rules/, skills/            .escapement/config.json            esc serve
   esc pack add-skill / update-skill     esc sync   ──► CLAUDE.md,          fleet · packs
   git tag v1.2.0 (signed)   ───────►    esc status     AGENTS.md,          models · usage
                                         esc diff       .mcp.json,

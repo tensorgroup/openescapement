@@ -5,33 +5,34 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/config"
 )
 
 // writeLocalPack writes a minimal unsigned local pack under root/<dir> with
 // one named skill, and returns the pack-relative source ("./<dir>").
-func writeLocalPack(t *testing.T, root, dir, packName, skillYAML string) string {
+func writeLocalPack(t *testing.T, root, dir, packName, skillEntries string) string {
 	t.Helper()
 	writeFiles(t, root, map[string]string{
-		dir + "/pack.yaml":                     "schema: 1\nname: " + packName + "\nversion: 1.0.0\n" + skillYAML,
+		dir + "/pack.json":                     `{"schema":2,"name":` + jstr(packName) + `,"version":"1.0.0","skills":[` + skillEntries + `]}`,
 		dir + "/skills/brainstorming/SKILL.md": "---\nname: brainstorming\n---\n\nUpstream method.\n",
 	})
 	return "./" + dir
 }
 
 func localConfig(sources ...string) string {
-	var b strings.Builder
-	b.WriteString("schema: 1\npacks:\n")
-	for _, s := range sources {
-		b.WriteString("  - source: " + s + "\n    ref: \"\"\n    trust: unsigned\n")
+	b, err := (&config.Config{Schema: config.Schema, Packs: unsignedPacks("", sources...)}).Encode()
+	if err != nil {
+		panic(err) // a plain struct of strings cannot fail to encode
 	}
-	return b.String()
+	return string(b)
 }
 
 func TestNamedSkillSyncsToUnprefixedPath(t *testing.T) {
 	root := t.TempDir()
 	src := writeLocalPack(t, root, "policy", "acme",
-		"skills:\n  - path: skills/brainstorming\n    name: brainstorming\n")
-	writeFiles(t, root, map[string]string{".escapement/config.yaml": localConfig(src)})
+		`{"path":"skills/brainstorming","name":"brainstorming"}`)
+	writeFiles(t, root, map[string]string{".escapement/config.json": localConfig(src)})
 	runEsc(t, root, "sync")
 	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "brainstorming", "SKILL.md")); err != nil {
 		t.Fatalf("named skill did not land at upstream name: %v", err)
@@ -44,10 +45,10 @@ func TestNamedSkillSyncsToUnprefixedPath(t *testing.T) {
 func TestCrossPackSkillPathCollisionFailsPlan(t *testing.T) {
 	root := t.TempDir()
 	a := writeLocalPack(t, root, "pa", "alpha",
-		"skills:\n  - path: skills/brainstorming\n    name: brainstorming\n")
+		`{"path":"skills/brainstorming","name":"brainstorming"}`)
 	b := writeLocalPack(t, root, "pb", "beta",
-		"skills:\n  - path: skills/brainstorming\n    name: brainstorming\n")
-	writeFiles(t, root, map[string]string{".escapement/config.yaml": localConfig(a, b)})
+		`{"path":"skills/brainstorming","name":"brainstorming"}`)
+	writeFiles(t, root, map[string]string{".escapement/config.json": localConfig(a, b)})
 	out, code := runEscOut(t, root, "sync")
 	if code != 2 {
 		t.Fatalf("collision must be a config error (exit 2), got %d:\n%s", code, out)
@@ -61,17 +62,48 @@ func TestCrossPackSkillPathCollisionFailsPlan(t *testing.T) {
 func TestNamedSkillRetiresCleanly(t *testing.T) {
 	root := t.TempDir()
 	src := writeLocalPack(t, root, "policy", "acme",
-		"skills:\n  - path: skills/brainstorming\n    name: brainstorming\n")
-	writeFiles(t, root, map[string]string{".escapement/config.yaml": localConfig(src)})
+		`{"path":"skills/brainstorming","name":"brainstorming"}`)
+	writeFiles(t, root, map[string]string{".escapement/config.json": localConfig(src)})
 	runEsc(t, root, "sync")
 	// Drop the skill from the pack and sync again: the unprefixed directory
 	// must retire exactly like an esc- prefixed one — via the manifest-file
 	// removal pass, not a refusal.
 	writeFiles(t, root, map[string]string{
-		"policy/pack.yaml": "schema: 1\nname: acme\nversion: 1.0.1\n",
+		"policy/pack.json": `{"schema":2,"name":"acme","version":"1.0.1"}`,
 	})
 	runEsc(t, root, "sync")
 	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "brainstorming")); !os.IsNotExist(err) {
 		t.Fatalf("retired named skill dir still present (err=%v)", err)
 	}
+}
+
+// testConfig renders a schema 2 config.json for a fixture.
+func testConfig(t testing.TB, c config.Config) string {
+	t.Helper()
+	if c.Schema == 0 {
+		c.Schema = config.Schema
+	}
+	b, err := c.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// withMembers appends extra JSON object members (for example
+// `"targets": ["claude"]`) to a rendered config.
+func withMembers(base, extra string) string {
+	if extra == "" {
+		return base
+	}
+	return strings.TrimSuffix(base, "\n}\n") + ",\n  " + extra + "\n}\n"
+}
+
+// unsignedPacks builds pack pins for local fixtures, trust unsigned.
+func unsignedPacks(ref string, sources ...string) []config.PackRef {
+	var out []config.PackRef
+	for _, s := range sources {
+		out = append(out, config.PackRef{Source: s, Ref: ref, Trust: "unsigned"})
+	}
+	return out
 }

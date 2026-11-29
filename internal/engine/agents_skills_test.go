@@ -15,8 +15,8 @@ import (
 func writeSkillPack(t *testing.T, name string, skillFiles map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	man := "schema: 1\nname: " + name + "\nversion: 1.0.0\nskills:\n  - skills/demo\n"
-	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte(man), 0o644); err != nil {
+	man := `{"schema":2,"name":"` + name + `","version":"1.0.0","skills":["skills/demo"]}`
+	if err := os.WriteFile(filepath.Join(dir, "pack.json"), []byte(man), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for rel, content := range skillFiles {
@@ -33,7 +33,7 @@ func writeSkillPack(t *testing.T, name string, skillFiles map[string]string) str
 
 func skillCfg(pd string, targetsList ...string) *config.Config {
 	return &config.Config{
-		Schema:  1, // config.Load rejects schema 0
+		Schema:  config.Schema, // config.Load rejects schema 0
 		Packs:   []config.PackRef{{Source: pd, Ref: "", Trust: "unsigned"}},
 		Targets: targetsList,
 	}
@@ -46,8 +46,8 @@ func skillCfg(pd string, targetsList ...string) *config.Config {
 func writeNamedSkillPack(t *testing.T, packName, skillName string, skillFiles map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	man := "schema: 1\nname: " + packName + "\nversion: 1.0.0\nskills:\n  - path: skills/demo\n    name: " + skillName + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte(man), 0o644); err != nil {
+	man := `{"schema":2,"name":"` + packName + `","version":"1.0.0","skills":[{"path":"skills/demo","name":"` + skillName + `"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "pack.json"), []byte(man), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for rel, content := range skillFiles {

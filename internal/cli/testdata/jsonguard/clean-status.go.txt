@@ -1,0 +1,16 @@
+package fixture
+
+func cmdStatus(args []string, stdout, stderr io.Writer) int {
+	o := newCmdOut(stdout, stderr)
+	fs := flag.NewFlagSet("x", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "")
+	err := fs.Parse(args)
+	o.setJSON(err == nil, *asJSON, args)
+	if err != nil {
+		return o.usage(2, "")
+	}
+	if *asJSON {
+		return exitFindings
+	}
+	return 0
+}

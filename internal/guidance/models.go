@@ -1,16 +1,15 @@
 // Package guidance owns the curated, sourced model-guidance tree: a strict
-// models.yaml registry plus per-vendor markdown notes and example rule-pack
+// models.json registry plus per-vendor markdown notes and example rule-pack
 // fragments. The embedded copy is the seed; esc serve seeds it to
 // <data-dir>/guidance/ and the portal reads that on every request.
 package guidance
 
 import (
-	"bytes"
 	"embed"
 	"fmt"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"github.com/tensorgroup/openescapement/internal/strictjson"
 )
 
 //go:embed models
@@ -33,37 +32,36 @@ var (
 
 // Model is one model's registry entry. ID matches usage-telemetry model ids.
 type Model struct {
-	ID       string   `yaml:"id"`
-	Name     string   `yaml:"name"`
-	Tier     string   `yaml:"tier"`
-	Roles    []string `yaml:"roles"`
-	Status   string   `yaml:"status"`
-	Docs     []string `yaml:"docs"`
-	Verified string   `yaml:"verified"`
-	Starter  string   `yaml:"starter,omitempty"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Tier     string   `json:"tier"`
+	Roles    []string `json:"roles"`
+	Status   string   `json:"status"`
+	Docs     []string `json:"docs"`
+	Verified string   `json:"verified"`
+	Starter  string   `json:"starter,omitempty"`
 }
 
 // Vendor groups a vendor's models. Name is normalized from the canonical map.
 type Vendor struct {
-	Key    string  `yaml:"key"`
-	Name   string  `yaml:"name"`
-	Models []Model `yaml:"models"`
+	Key    string  `json:"key"`
+	Name   string  `json:"name"`
+	Models []Model `json:"models"`
 }
 
-// Registry is the parsed models.yaml.
+// Registry is the parsed models.json.
 type Registry struct {
-	Vendors []Vendor `yaml:"vendors"`
+	Vendors []Vendor `json:"vendors"`
 }
 
-// ParseRegistry strictly parses and validates models.yaml, returning vendors
-// in VendorOrder. Unknown fields, unknown/duplicate vendor keys, invalid
-// enums, and unparseable verified dates are errors.
+// ParseRegistry strictly parses and validates models.json, returning vendors
+// in VendorOrder. Unknown fields, case-variant or duplicate keys, trailing
+// data, unknown/duplicate vendor keys, invalid enums, and unparseable
+// verified dates are errors. Errors stay plain: the portal path is fail-soft.
 func ParseRegistry(data []byte) (*Registry, error) {
 	var reg Registry
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&reg); err != nil {
-		return nil, fmt.Errorf("guidance: parsing models.yaml: %w", err)
+	if err := strictjson.Decode(data, &reg, strictjson.Options{}); err != nil {
+		return nil, fmt.Errorf("guidance: parsing models.json: %w", err)
 	}
 	seen := map[string]bool{}
 	byKey := map[string]Vendor{}

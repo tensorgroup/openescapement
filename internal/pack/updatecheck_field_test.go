@@ -30,11 +30,14 @@ func TestParseEvery(t *testing.T) {
 	}
 }
 
-// loadManifestPack writes a one-file pack with the given pack.yaml and loads it.
+// wrap joins manifest members into a JSON object.
+func wrap(members ...string) string { return "{" + strings.Join(members, ",") + "}\n" }
+
+// loadManifestPack writes a one-file pack with the given pack.json and loads it.
 func loadManifestPack(t *testing.T, manifest string) (*Pack, error) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte(manifest), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "pack.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "a.md"), []byte("## A\nx\n"), 0o644); err != nil {
@@ -44,9 +47,9 @@ func loadManifestPack(t *testing.T, manifest string) (*Pack, error) {
 }
 
 func TestManifestUpdateCheck(t *testing.T) {
-	base := "schema: 1\nname: p\nversion: 1.0.0\nrules: [a.md]\n"
+	base := `"schema":2,"name":"p","version":"1.0.0","rules":["a.md"]`
 	// Valid: every + https endpoint.
-	p, err := loadManifestPack(t, base+"update_check:\n  every: 7d\n  endpoint: https://cp.example/check\n")
+	p, err := loadManifestPack(t, wrap(base, `"update_check":{"every":"7d","endpoint":"https://cp.example/check"}`))
 	if err != nil {
 		t.Fatalf("valid update_check rejected: %v", err)
 	}
@@ -54,24 +57,24 @@ func TestManifestUpdateCheck(t *testing.T) {
 		t.Fatalf("update_check not parsed: %+v", p.Manifest.UpdateCheck)
 	}
 	// Absent → nil, no error.
-	p, err = loadManifestPack(t, base)
+	p, err = loadManifestPack(t, wrap(base))
 	if err != nil || p.Manifest.UpdateCheck != nil {
 		t.Fatalf("absent update_check: %+v err %v", p, err)
 	}
 	// Bad every → manifest error.
-	if _, err := loadManifestPack(t, base+"update_check:\n  every: 7w\n"); err == nil {
+	if _, err := loadManifestPack(t, wrap(base, `"update_check":{"every":"7w"}`)); err == nil {
 		t.Error("bad every: want error")
 	}
 	// Non-https endpoint → manifest error.
-	if _, err := loadManifestPack(t, base+"update_check:\n  every: 7d\n  endpoint: http://cp.example\n"); err == nil {
+	if _, err := loadManifestPack(t, wrap(base, `"update_check":{"every":"7d","endpoint":"http://cp.example"}`)); err == nil {
 		t.Error("http endpoint: want error")
 	}
 }
 
 func TestManifestReportingEndpoint(t *testing.T) {
-	base := "schema: 1\nname: p\nversion: 1.0.0\nrules: [a.md]\n"
+	base := `"schema":2,"name":"p","version":"1.0.0","rules":["a.md"]`
 	// Valid: https endpoint accepted.
-	p, err := loadManifestPack(t, base+"reporting:\n  endpoint: https://telemetry.example/ingest\n")
+	p, err := loadManifestPack(t, wrap(base, `"reporting":{"amendments":"metrics","endpoint":"https://telemetry.example/ingest"}`))
 	if err != nil {
 		t.Fatalf("valid reporting.endpoint rejected: %v", err)
 	}
@@ -79,7 +82,7 @@ func TestManifestReportingEndpoint(t *testing.T) {
 		t.Fatalf("reporting.endpoint not parsed: %+v", p.Manifest.Reporting)
 	}
 	// Empty endpoint accepted: absent means nothing is sent.
-	p, err = loadManifestPack(t, base+"reporting:\n  amendments: metrics\n")
+	p, err = loadManifestPack(t, wrap(base, `"reporting":{"amendments":"metrics"}`))
 	if err != nil {
 		t.Fatalf("empty reporting.endpoint rejected: %v", err)
 	}
@@ -87,7 +90,7 @@ func TestManifestReportingEndpoint(t *testing.T) {
 		t.Fatalf("empty reporting.endpoint: %+v", p.Manifest.Reporting)
 	}
 	// Non-https endpoint → manifest error, same message style as update_check.
-	_, err = loadManifestPack(t, base+"reporting:\n  endpoint: http://telemetry.example\n")
+	_, err = loadManifestPack(t, wrap(base, `"reporting":{"amendments":"metrics","endpoint":"http://telemetry.example"}`))
 	if err == nil {
 		t.Fatal("http endpoint: want error")
 	}

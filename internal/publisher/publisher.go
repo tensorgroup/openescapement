@@ -194,7 +194,7 @@ func distinctEndpoints(packs []*pack.Pack) []string {
 }
 
 // repoRelConfigPath returns the repo-relative slash-form path to the
-// governed repo's config.yaml (e.g. ".escapement/config.yaml"), derived
+// governed repo's config.json (e.g. ".escapement/config.json"), derived
 // from config.Path rather than hardcoding the file name so the two can
 // never drift apart.
 func repoRelConfigPath(root string) string {
@@ -234,7 +234,7 @@ func postEnvelope(ctx context.Context, endpoint, token string, e Envelope) error
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		err := fmt.Errorf("publish to %s: unexpected status %d", endpoint, resp.StatusCode)
 		if permanentStatus(resp.StatusCode) {
-			return fmt.Errorf("%w: %v", errPermanent, err)
+			return fmt.Errorf("%w: %w", errPermanent, err)
 		}
 		return err
 	}

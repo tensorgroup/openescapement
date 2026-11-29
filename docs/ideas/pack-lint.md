@@ -10,11 +10,11 @@
 
 ## Mechanically checkable
 
-- ALL-CAPS emphasis: a run of four or more capitals that is not in an allowlist of acronyms and identifiers (the pack could carry the allowlist in `pack.yaml`).
+- ALL-CAPS emphasis: a run of four or more capitals that is not in an allowlist of acronyms and identifiers (the pack could carry the allowlist in `pack.json`).
 - Repeated emphasis: bold or italic density above a threshold per file, bold spanning a whole sentence.
 - Line and byte budgets: per rule file, and for the rendered managed block per target, against the renderer's size limits.
 - One instruction per sentence, by heuristic: a bullet containing a semicolon, or a bullet with two or more imperative verbs joined by `and` or `, then`.
-- Term consistency: a per-pack glossary in `pack.yaml` (canonical term plus forbidden variants) checked across every rule file, skill, and catalog note.
+- Term consistency: a per-pack glossary in `pack.json` (canonical term plus forbidden variants) checked across every rule file, skill, and catalog note.
 - Dead links: every URL in a rule file resolves, or is a `.example` domain.
 
 ## Not mechanically checkable

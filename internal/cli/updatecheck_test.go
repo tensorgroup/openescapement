@@ -20,8 +20,8 @@ import (
 func overrideMaybe(t *testing.T, interactive bool, input string) {
 	t.Helper()
 	old := maybeUpdates
-	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer) *updatecheck.Decision {
-		return updatecheck.MaybeIO(ctx, root, interactive, strings.NewReader(input), stderr)
+	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer, vet updatecheck.Vet) *updatecheck.Decision {
+		return updatecheck.MaybeIO(ctx, root, interactive, strings.NewReader(input), stderr, vet)
 	}
 	t.Cleanup(func() { maybeUpdates = old })
 }
@@ -30,7 +30,7 @@ func overrideMaybe(t *testing.T, interactive bool, input string) {
 func publishV2(t *testing.T, repo string) {
 	t.Helper()
 	writeFiles(t, repo, map[string]string{
-		"org/pack.yaml":  "schema: 1\nname: acme-org\nversion: 2.0.0\ndescription: d\nrules: [rules/a.md]\nupdate_check:\n  every: 7d\n",
+		"org/pack.json":  `{"schema":2,"name":"acme-org","version":"2.0.0","description":"d","rules":["rules/a.md"],"update_check":{"every":"7d"}}`,
 		"org/rules/a.md": "## A\nv2.0.0\n",
 	})
 	gitIn(t, repo, "add", "-A")
@@ -43,8 +43,8 @@ func packRepoWithCheck(t *testing.T, version, every string) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"org/pack.yaml": "schema: 1\nname: acme-org\nversion: " + version +
-			"\ndescription: d\nrules: [rules/a.md]\nupdate_check:\n  every: " + every + "\n",
+		"org/pack.json": `{"schema":2,"name":"acme-org","version":` + jstr(version) +
+			`,"description":"d","rules":["rules/a.md"],"update_check":{"every":` + jstr(every) + `}}`,
 		"org/rules/a.md": "## A\nv" + version + "\n",
 	})
 	gitIn(t, dir, "init", "-q", "-b", "main")
@@ -167,7 +167,7 @@ func TestInteractiveDeclineLeavesConfig(t *testing.T) {
 	run(t, root, "sync")
 	publishV2(t, repo)
 	backdateLog(t, root)
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	before, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestNonTTYNoticeOnly(t *testing.T) {
 	run(t, root, "sync")
 	publishV2(t, repo)
 	backdateLog(t, root)
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	before, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -235,24 +235,26 @@ func TestAcceptSyncFailureRestoresConfig(t *testing.T) {
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync: %d\n%s", code, out)
 	}
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	before, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The check already found updates; the remote dies before the accept-sync.
 	src := "file://" + repo + "//org"
+	// The remote dies during the check: the command plans before the
+	// check (Decision 11), so the remote must still be there for that plan.
+	gone := repo + ".gone"
 	old := maybeUpdates
-	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer) *updatecheck.Decision {
+	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer, _ updatecheck.Vet) *updatecheck.Decision {
+		if err := os.Rename(repo, gone); err != nil {
+			t.Fatal(err)
+		}
 		return &updatecheck.Decision{Accepted: true, Packs: []updatecheck.PackStatus{
 			{Source: src, Kind: "tag", Pinned: "v1.0.0", Latest: "v2.0.0", Updates: true},
 		}}
 	}
 	t.Cleanup(func() { maybeUpdates = old })
-	gone := repo + ".gone"
-	if err := os.Rename(repo, gone); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { os.Rename(gone, repo) })
 	_, out := run(t, root, "status")
 	if !strings.Contains(out, "config restored") {
@@ -277,23 +279,25 @@ func TestAcceptSyncFailureNoChangeSkipsRestoreMessage(t *testing.T) {
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync: %d\n%s", code, out)
 	}
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	before, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	src := "file://" + repo + "//org"
+	// The remote dies during the check: the command plans before the
+	// check (Decision 11), so the remote must still be there for that plan.
+	gone := repo + ".gone"
 	old := maybeUpdates
-	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer) *updatecheck.Decision {
+	maybeUpdates = func(ctx context.Context, root string, stderr io.Writer, _ updatecheck.Vet) *updatecheck.Decision {
+		if err := os.Rename(repo, gone); err != nil {
+			t.Fatal(err)
+		}
 		return &updatecheck.Decision{Accepted: true, Packs: []updatecheck.PackStatus{
 			{Source: src, Kind: "branch", Pinned: "main", Latest: "abc123def456", Updates: true},
 		}}
 	}
 	t.Cleanup(func() { maybeUpdates = old })
-	gone := repo + ".gone"
-	if err := os.Rename(repo, gone); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { os.Rename(gone, repo) })
 	_, out := run(t, root, "status")
 	if strings.Contains(out, "config restored") {
@@ -307,7 +311,7 @@ func TestAcceptSyncFailureNoChangeSkipsRestoreMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(before) != string(after) {
-		t.Errorf("config.yaml must be untouched when bumpPins made no change:\nbefore: %q\nafter:  %q", before, after)
+		t.Errorf("config.json must be untouched when bumpPins made no change:\nbefore: %q\nafter:  %q", before, after)
 	}
 }
 
@@ -319,10 +323,11 @@ func TestBumpPinsRePinsTagOnlyAndSkipsBranches(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, ".escapement"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfgYAML := "schema: 1\npacks:\n" +
-		"  - source: github.com/acme/policy-packs//org\n    ref: v1.0.0\n" +
-		"  - source: github.com/acme/other//org\n    ref: main\n"
-	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.yaml"), []byte(cfgYAML), 0o644); err != nil {
+	cfgYAML := testConfig(t, config.Config{Packs: []config.PackRef{
+		{Source: "github.com/acme/policy-packs//org", Ref: "v1.0.0"},
+		{Source: "github.com/acme/other//org", Ref: "main"},
+	}})
+	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.json"), []byte(cfgYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -350,14 +355,14 @@ func TestBumpPinsRePinsTagOnlyAndSkipsBranches(t *testing.T) {
 }
 
 // TestBumpPinsNoStaleTagsLeavesConfigUntouched confirms the no-op path never
-// rewrites config.yaml when nothing needs re-pinning.
+// rewrites config.json when nothing needs re-pinning.
 func TestBumpPinsNoStaleTagsLeavesConfigUntouched(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".escapement"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfgYAML := "schema: 1\npacks:\n  - source: github.com/acme/policy-packs//org\n    ref: v1.0.0\n"
-	cfgPath := filepath.Join(root, ".escapement", "config.yaml")
+	cfgYAML := testConfig(t, config.Config{Packs: []config.PackRef{{Source: "github.com/acme/policy-packs//org", Ref: "v1.0.0"}}})
+	cfgPath := filepath.Join(root, ".escapement", "config.json")
 	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -380,8 +385,33 @@ func TestBumpPinsNoStaleTagsLeavesConfigUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(before) != string(after) {
-		t.Errorf("config.yaml rewritten with no stale tags:\nbefore: %q\nafter:  %q", before, after)
+		t.Errorf("config.json rewritten with no stale tags:\nbefore: %q\nafter:  %q", before, after)
 	}
 }
 
 var _ = exec.Command // keep os/exec import if unused elsewhere
+
+func TestRestoreConfigRefusesSymlink(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".escapement"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "elsewhere.json")
+	if err := os.WriteFile(target, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, config.Path(root)); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreConfig(root, []byte("{}")); err == nil {
+		t.Fatal("want a refusal for a symlinked config.json")
+	}
+	if b, _ := os.ReadFile(target); string(b) != "keep" {
+		t.Fatalf("wrote through the symlink: %q", b)
+	}
+	// and a plain file is restored in place
+	os.Remove(config.Path(root))
+	if err := restoreConfig(root, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+}

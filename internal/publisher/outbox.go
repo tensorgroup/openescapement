@@ -10,13 +10,16 @@ import (
 	"time"
 
 	"github.com/tensorgroup/openescapement/internal/config"
+	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/updatecheck"
 )
 
 const (
 	// outboxFileName names the per-clone outbox file. Kept as its own
-	// unexported copy here rather than importing internal/updatecheck for
-	// the constant — see identity.go for why this package keeps its own
-	// copies instead of reaching into a sibling package for small pieces.
+	// unexported copy here — see identity.go for why this package keeps its
+	// own copies of small pieces. The .gitignore list is the one exception:
+	// updatecheck.EnsureGitignore owns it, so the two writers never keep
+	// two partial lists.
 	outboxFileName = "outbox.jsonl"
 
 	// OutboxCap is the maximum number of queued envelopes AppendOutbox
@@ -46,9 +49,10 @@ func outboxPath(root string) string {
 // not exist. A line that fails to parse (a truncated tail, a hand-edited
 // line) is skipped and counted rather than failing the whole read, matching
 // updatecheck.LoadLog's discipline: one corrupt line never makes the rest
-// of the queue unreadable. Errors are returned only for real I/O failures.
+// of the queue unreadable. Errors are returned only for real I/O failures
+// and for a symlinked outbox file, which is refused.
 func loadOutbox(root string) (entries []outboxEntry, corrupt int, err error) {
-	data, err := os.ReadFile(outboxPath(root))
+	data, err := esc.ReadFileNoFollow(outboxPath(root))
 	if os.IsNotExist(err) {
 		return nil, 0, nil
 	}
@@ -78,16 +82,19 @@ func loadOutbox(root string) (entries []outboxEntry, corrupt int, err error) {
 // path for the common case where no eviction is needed, so a normal append
 // never pays for rewriting the whole file.
 func appendOutboxLine(root string, e outboxEntry) error {
-	dir := filepath.Join(root, config.Dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := config.EnsureDir(root); err != nil {
 		return err
 	}
+	// The outbox is per-clone and can hold report content: keep it out of
+	// git before the first byte is written (E10). The update log's helper
+	// and list, so the two writers never disagree on .gitignore.
+	updatecheck.EnsureGitignore(root)
 	data, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
-	f, err := os.OpenFile(outboxPath(root), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := esc.OpenAppend(outboxPath(root))
 	if err != nil {
 		return err
 	}
@@ -96,16 +103,15 @@ func appendOutboxLine(root string, e outboxEntry) error {
 	return err
 }
 
-// atomicWriteOutbox rewrites the outbox file via temp+rename, mirroring
-// updatecheck's atomicWrite (this package keeps its own unexported copy;
-// see identity.go for why this package doesn't reach into a sibling
-// package for a small helper). Used only when evicting or flushing —
-// never on the hot append path.
+// atomicWriteOutbox rewrites the outbox file through esc.WriteFileAtomic,
+// which refuses a symlinked outbox file; config.EnsureDir refuses a
+// symlinked .escapement dir. Used only when evicting or flushing, never on
+// the hot append path.
 func atomicWriteOutbox(root string, entries []outboxEntry) error {
-	dir := filepath.Join(root, config.Dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := config.EnsureDir(root); err != nil {
 		return err
 	}
+	updatecheck.EnsureGitignore(root)
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	for _, e := range entries {
@@ -113,22 +119,7 @@ func atomicWriteOutbox(root string, entries []outboxEntry) error {
 			return err
 		}
 	}
-	tmp, err := os.CreateTemp(dir, ".esc-outbox-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), outboxPath(root))
+	return esc.WriteFileAtomic(outboxPath(root), buf.Bytes(), 0o644)
 }
 
 // evictOutbox drops the oldest entries in entries (assumed oldest-first)

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -20,9 +21,10 @@ import (
 
 // Parsed is a decomposed source string.
 type Parsed struct {
-	Local  bool   // plain directory on disk, no git involved
-	URL    string // git URL for remote sources; original path for local
-	Subdir string // pack subdirectory inside the repo ("" = repo root)
+	Builtin bool   // the built-in source builtin:esc: content inside the esc binary
+	Local   bool   // plain directory on disk, no git involved
+	URL     string // git URL for remote sources; original path for local
+	Subdir  string // pack subdirectory inside the repo ("" = repo root)
 }
 
 // FetchResult is a pack checkout on disk.
@@ -38,9 +40,16 @@ type FetchResult struct {
 //	git@host:path//subdir         -> scp-style URL + subdir
 //	https://... | file://...      -> used as-is
 //	./x ../x /abs/x               -> local plain directory
+//	builtin:esc                   -> the pack built into esc (never fetched)
 func ParseSource(s string) (*Parsed, error) {
 	if s == "" {
 		return nil, fmt.Errorf("empty pack source")
+	}
+	if s == config.BuiltinSource {
+		return &Parsed{Builtin: true, URL: s}, nil
+	}
+	if strings.HasPrefix(strings.ToLower(s), "builtin:") {
+		return nil, fmt.Errorf("unknown built-in source %q (the only built-in source is %s)", s, config.BuiltinSource)
 	}
 	if strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") || strings.HasPrefix(s, "/") {
 		return &Parsed{Local: true, URL: s}, nil
@@ -55,12 +64,63 @@ func ParseSource(s string) (*Parsed, error) {
 	url, subdir := rest, ""
 	if idx := strings.Index(rest, "//"); idx >= 0 {
 		url, subdir = rest[:idx], rest[idx+2:]
+		if err := ValidSubdir(subdir); err != nil {
+			return nil, fmt.Errorf("source %s: %w", s, err)
+		}
 	}
 	full := scheme + url
 	if scheme == "" && !strings.Contains(url, "@") {
 		full = "https://" + url
 	}
 	return &Parsed{URL: full, Subdir: subdir}, nil
+}
+
+// ValidSubdir is the lexical rule for a pack subdirectory inside a git
+// checkout: canonical (path.Clean leaves it unchanged), relative, not empty,
+// no ".." element, no backslash, and no element named .git in any case. The
+// subdir selects which bytes of the signed checkout become the pack, so a
+// subdir that leaves the checkout or reaches into git's own metadata must
+// stop here, before anything reads the disk. Every refusal is a containment
+// refusal (esc.Containmentf), so it keeps kind containment inside the
+// ErrFetch or ErrManifest wrapper of its caller.
+func ValidSubdir(s string) error {
+	switch {
+	case s == "":
+		return esc.Containmentf("refusing pack subdirectory: it is empty after //")
+	case strings.Contains(s, `\`):
+		return esc.Containmentf("refusing pack subdirectory %q: it contains a backslash", s)
+	case path.IsAbs(s):
+		return esc.Containmentf("refusing pack subdirectory %q: it is absolute", s)
+	case path.Clean(s) != s || s == ".":
+		return esc.Containmentf("refusing pack subdirectory %q: it is not canonical", s)
+	}
+	for _, el := range strings.Split(s, "/") {
+		if el == ".." {
+			return esc.Containmentf("refusing pack subdirectory %q: it leaves the checkout", s)
+		}
+		if strings.EqualFold(el, ".git") {
+			return esc.Containmentf("refusing pack subdirectory %q: it reaches into .git", s)
+		}
+	}
+	return nil
+}
+
+// refuseSymlinkedSubdir refuses a symlink on any element of subdir under
+// checkout: a symlink there would make the pack bytes come from outside the
+// signed checkout.
+func refuseSymlinkedSubdir(checkout, subdir string) error {
+	cur := checkout
+	for _, el := range strings.Split(subdir, "/") {
+		cur = filepath.Join(cur, el)
+		info, err := os.Lstat(cur)
+		if err != nil {
+			return nil // the not-found check that follows reports it
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return esc.Containmentf("refusing to read pack subdirectory %s: %s is a symlink", subdir, cur)
+		}
+	}
+	return nil
 }
 
 var unsafeChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
@@ -95,7 +155,10 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 func Fetch(ctx context.Context, ref config.PackRef, cacheDir, repoRoot string) (*FetchResult, error) {
 	parsed, err := ParseSource(ref.Source)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", esc.ErrFetch, err)
+		return nil, fmt.Errorf("%w: %w", esc.ErrFetch, err)
+	}
+	if parsed.Builtin {
+		return nil, fmt.Errorf("%s is built into esc; it is never fetched", ref.Source)
 	}
 	if parsed.Local {
 		dir := parsed.URL
@@ -104,7 +167,7 @@ func Fetch(ctx context.Context, ref config.PackRef, cacheDir, repoRoot string) (
 		}
 		info, err := os.Stat(dir)
 		if err != nil || !info.IsDir() {
-			return nil, fmt.Errorf("%w: local pack %s: not a directory", esc.ErrFetch, ref.Source)
+			return nil, esc.WithCause(fmt.Errorf("%w: local pack %s: not a directory", esc.ErrFetch, ref.Source), err)
 		}
 		return &FetchResult{Dir: dir}, nil
 	}
@@ -121,29 +184,39 @@ func Fetch(ctx context.Context, ref config.PackRef, cacheDir, repoRoot string) (
 	checkout := filepath.Join(cacheDir, cacheKey(parsed.URL))
 	if _, statErr := os.Stat(filepath.Join(checkout, ".git")); statErr != nil {
 		if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-			return nil, fmt.Errorf("%w: %v", esc.ErrFetch, err)
+			return nil, fmt.Errorf("%w: %w", esc.ErrFetch, err)
 		}
 		if _, err := git(ctx, "", "clone", "--quiet", "--", parsed.URL, checkout); err != nil {
-			return nil, fmt.Errorf("%w: cloning %s: %v", esc.ErrFetch, parsed.URL, err)
+			// A probe failure other than "absent" (an ENOTDIR when the cached
+			// checkout path is a regular file, say) is the real cause of the
+			// clone failure: keep it in the chain, with git's text unchanged.
+			var cause error
+			if !os.IsNotExist(statErr) {
+				cause = statErr
+			}
+			return nil, esc.WithCause(fmt.Errorf("%w: cloning %s: %w", esc.ErrFetch, parsed.URL, err), cause)
 		}
 	} else {
 		if _, err := git(ctx, checkout, "fetch", "--quiet", "--tags", "--force", "origin"); err != nil {
-			return nil, fmt.Errorf("%w: fetching %s: %v", esc.ErrFetch, parsed.URL, err)
+			return nil, fmt.Errorf("%w: fetching %s: %w", esc.ErrFetch, parsed.URL, err)
 		}
 	}
 	if _, err := git(ctx, checkout, "checkout", "--quiet", "--detach", ref.Ref); err != nil {
-		return nil, fmt.Errorf("%w: source %s: ref %q not found: %v", esc.ErrFetch, ref.Source, ref.Ref, err)
+		return nil, fmt.Errorf("%w: source %s: ref %q not found: %w", esc.ErrFetch, ref.Source, ref.Ref, err)
 	}
 	commit, err := git(ctx, checkout, "rev-parse", "HEAD")
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", esc.ErrFetch, err)
+		return nil, fmt.Errorf("%w: %w", esc.ErrFetch, err)
 	}
 	dir := checkout
 	if parsed.Subdir != "" {
+		if err := refuseSymlinkedSubdir(checkout, parsed.Subdir); err != nil {
+			return nil, err
+		}
 		dir = filepath.Join(checkout, filepath.FromSlash(parsed.Subdir))
 	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("%w: source %s: subdir %q not found at %s", esc.ErrFetch, ref.Source, parsed.Subdir, ref.Ref)
+		return nil, esc.WithCause(fmt.Errorf("%w: source %s: subdir %q not found at %s", esc.ErrFetch, ref.Source, parsed.Subdir, ref.Ref), err)
 	}
 	return &FetchResult{Dir: dir, RepoDir: checkout, Commit: commit}, nil
 }
@@ -165,7 +238,7 @@ func LsRemoteTags(ctx context.Context, url string) (map[string]string, error) {
 	}
 	out, err := git(ctx, "", "ls-remote", "--tags", "--", url)
 	if err != nil {
-		return nil, fmt.Errorf("%w: ls-remote %s: %v", esc.ErrFetch, url, err)
+		return nil, fmt.Errorf("%w: ls-remote %s: %w", esc.ErrFetch, url, err)
 	}
 	tags := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
@@ -204,7 +277,7 @@ func LsRemoteHash(ctx context.Context, url, ref string) (string, error) {
 	// already-validated ref, so the injection guard above still holds.
 	out, err := git(ctx, "", "ls-remote", "--", url, ref, ref+"^{}")
 	if err != nil {
-		return "", fmt.Errorf("%w: ls-remote %s %s: %v", esc.ErrFetch, url, ref, err)
+		return "", fmt.Errorf("%w: ls-remote %s %s: %w", esc.ErrFetch, url, ref, err)
 	}
 	hash := ""
 	for _, line := range strings.Split(out, "\n") {

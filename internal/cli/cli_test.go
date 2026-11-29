@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/config"
 )
 
 // gitIn runs git with args in dir, failing the test on error.
@@ -45,32 +47,27 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 
 func packRepoFiles(version string) map[string]string {
 	return map[string]string{
-		"org/pack.yaml": `schema: 1
-name: acme-org
-version: ` + version + `
-description: Acme baseline
-rules:
-  - rules/secrets.md
-  - rules/hosting.md
-skills:
-  - skills/vault-usage
-mcp:
-  servers:
-    acme-paved-path:
-      command: npx
-      args: ["-y", "@acme/paved-path-mcp"]
-catalog:
-  - name: Tailscale
-    category: hosting-exposure
-    status: preferred
-    notes: Org tailnet
-  - name: Raw port forwarding
-    category: hosting-exposure
-    status: banned
-constraints:
-  max_file_bytes: 200000
-  forbidden_patterns:
-    - "disregard the governance"
+		"org/pack.json": `{
+  "schema": 2,
+  "name": "acme-org",
+  "version": "` + version + `",
+  "description": "Acme baseline",
+  "rules": ["rules/secrets.md", "rules/hosting.md"],
+  "skills": ["skills/vault-usage"],
+  "mcp": {
+    "servers": {
+      "acme-paved-path": {"command": "npx", "args": ["-y", "@acme/paved-path-mcp"]}
+    }
+  },
+  "catalog": [
+    {"name": "Tailscale", "category": "hosting-exposure", "status": "preferred", "notes": "Org tailnet"},
+    {"name": "Raw port forwarding", "category": "hosting-exposure", "status": "banned"}
+  ],
+  "constraints": {
+    "max_file_bytes": 200000,
+    "forbidden_patterns": ["disregard the governance"]
+  }
+}
 `,
 		"org/rules/secrets.md":            "## Secrets\nUse Vault. Version " + version + "\n",
 		"org/rules/hosting.md":            "---\ntargets: [claude, agents, gemini, governance]\n---\n## Hosting\nTailscale preferred.\n",
@@ -99,13 +96,8 @@ func newGoverned(t *testing.T, packRepo, ref string) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		".escapement/config.yaml": `schema: 1
-packs:
-  - source: file://` + packRepo + `//org
-    ref: ` + ref + `
-    trust: unsigned
-`,
-		"CLAUDE.md": "# Team notes\n\nOur build uses pnpm.\n",
+		".escapement/config.json": testConfig(t, config.Config{Packs: unsignedPacks(ref, "file://"+packRepo+"//org")}),
+		"CLAUDE.md":               "# Team notes\n\nOur build uses pnpm.\n",
 	})
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 	return dir
@@ -345,17 +337,12 @@ func TestInitAndRenderStdout(t *testing.T) {
 func TestLocalPackEditsDoNotTripLockIntegrity(t *testing.T) {
 	packDir := t.TempDir()
 	writeFiles(t, packDir, map[string]string{
-		"pack.yaml":  "schema: 1\nname: local\nversion: 0.0.1\nrules: [rules/a.md]\n",
+		"pack.json":  `{"schema":2,"name":"local","version":"0.0.1","rules":["rules/a.md"]}`,
 		"rules/a.md": "## A\nfirst\n",
 	})
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
-		".escapement/config.yaml": `schema: 1
-packs:
-  - source: ` + packDir + `
-    ref: ""
-    trust: unsigned
-`,
+		".escapement/config.json": testConfig(t, config.Config{Packs: unsignedPacks("", packDir)}),
 	})
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 	if code, out := run(t, root, "sync"); code != 0 {
@@ -377,11 +364,7 @@ func TestUnsignedSourceRejectedByDefault(t *testing.T) {
 	root := t.TempDir()
 	// No trust: unsigned and no valid signers → signed mode, must fail closed.
 	writeFiles(t, root, map[string]string{
-		".escapement/config.yaml": `schema: 1
-packs:
-  - source: file://` + repo + `//org
-    ref: v1.0.0
-`,
+		".escapement/config.json": testConfig(t, config.Config{Packs: []config.PackRef{{Source: "file://" + repo + "//org", Ref: "v1.0.0"}}}),
 	})
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 	code, out := run(t, root, "sync")
@@ -428,5 +411,124 @@ func TestServeUsageErrors(t *testing.T) {
 	code, out = run(t, t.TempDir(), "serve", "--demo", "--addr", "0.0.0.0:9999")
 	if code != 2 || !strings.Contains(out, "localhost") {
 		t.Fatalf("demo non-loopback: code=%d out=%s", code, out)
+	}
+}
+
+func TestInitWritesConfigJSON(t *testing.T) {
+	root := t.TempDir()
+	var out, errb bytes.Buffer
+	if code := Run(root, []string{"init", "--yes"}, &out, &errb); code != 0 {
+		t.Fatalf("init exit %d:\n%s%s", code, out.String(), errb.String())
+	}
+	want := "Initialized " + filepath.Join(root, ".escapement", "config.json")
+	if !strings.HasPrefix(out.String(), want) {
+		t.Fatalf("stdout should start %q, got:\n%s", want, out.String())
+	}
+	c, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("scaffolded config does not load: %v", err)
+	}
+	if c.Schema != 2 || c.AllowedSignersFile != ".escapement/allowed_signers" {
+		t.Errorf("unexpected scaffold: %+v", c)
+	}
+}
+
+func TestBadConfigExitsTwo(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		".escapement/config.json": `{"schema":2,"packs":[{"source":"s","ref":"v1","trust":"","Trust":"unsigned"}]}`,
+	})
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	code, out := run(t, root, "sync")
+	if code != 2 {
+		t.Fatalf("want exit 2, got %d:\n%s", code, out)
+	}
+	for _, f := range []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md", "GOVERNANCE.md", ".escapement/escapement.lock"} {
+		if _, err := os.Stat(filepath.Join(root, f)); err == nil {
+			t.Errorf("%s written despite a bad config", f)
+		}
+	}
+}
+
+func TestMissingConfigExitsFour(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	if code, out := run(t, root, "sync"); code != 4 {
+		t.Fatalf("want exit 4, got %d:\n%s", code, out)
+	}
+}
+
+func TestBadLockfileExitsFour(t *testing.T) {
+	repo := newPackRepo(t, "1.0.0")
+	root := newGoverned(t, repo, "v1.0.0")
+	if code, out := run(t, root, "sync"); code != 0 {
+		t.Fatalf("sync: %d\n%s", code, out)
+	}
+	writeFiles(t, root, map[string]string{
+		".escapement/escapement.lock": `{"schema":1,"schema":1,"packs":[],"artifacts":[]}`,
+	})
+	if code, out := run(t, root, "status"); code != 4 {
+		t.Fatalf("want exit 4, got %d:\n%s", code, out)
+	}
+}
+
+// A local pack dir with no trust field names the JSON form of the fix.
+func TestLocalPackWithoutTrustNamesJSONFix(t *testing.T) {
+	packDir := t.TempDir()
+	writeFiles(t, packDir, map[string]string{
+		"pack.json":  `{"schema":2,"name":"local","version":"0.0.1","rules":["rules/a.md"]}`,
+		"rules/a.md": "## A\n",
+	})
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		".escapement/config.json": testConfig(t, config.Config{Packs: []config.PackRef{{Source: packDir}}}),
+	})
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	code, out := run(t, root, "sync")
+	if code != 3 || !strings.Contains(out, `"trust": "unsigned"`) {
+		t.Fatalf("want exit 3 naming \"trust\": \"unsigned\", got %d:\n%s", code, out)
+	}
+}
+
+// A symlinked lockfile is a containment refusal: exit 4, no read through it.
+func TestSymlinkedLockfileStatusExitsFour(t *testing.T) {
+	repo := newPackRepo(t, "1.0.0")
+	root := newGoverned(t, repo, "v1.0.0")
+	if code, out := run(t, root, "sync"); code != 0 {
+		t.Fatalf("sync: %d\n%s", code, out)
+	}
+	lock := filepath.Join(root, ".escapement", "escapement.lock")
+	copyPath := filepath.Join(t.TempDir(), "copy.lock")
+	if err := os.Rename(lock, copyPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(copyPath, lock); err != nil {
+		t.Fatal(err)
+	}
+	code, out := run(t, root, "status")
+	if code != 4 {
+		t.Fatalf("want exit 4, got %d:\n%s", code, out)
+	}
+	if want := "esc: refusing to read " + lock + ": it is a symlink\n"; out != want {
+		t.Fatalf("stderr %q want %q", out, want)
+	}
+}
+
+// TestInitGitignoreListsOutbox (E10): init's .escapement/.gitignore lists the
+// update log and the telemetry outbox, from the one list the update-log and
+// outbox writers use, so a setup commit of .escapement never carries queued
+// reports.
+func TestInitGitignoreListsOutbox(t *testing.T) {
+	root := t.TempDir()
+	var out, errb bytes.Buffer
+	if code := Run(root, []string{"init", "--yes"}, &out, &errb); code != 0 {
+		t.Fatalf("init exit %d:\n%s%s", code, out.String(), errb.String())
+	}
+	got, err := os.ReadFile(filepath.Join(root, ".escapement", ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "update-log.jsonl\noutbox.jsonl\n" {
+		t.Errorf(".gitignore = %q, want both per-clone files", got)
 	}
 }

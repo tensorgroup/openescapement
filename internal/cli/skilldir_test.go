@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/tensorgroup/openescapement/internal/engine"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 // TestSkillDirPreservesAddedFiles is the regression test for the data-loss
@@ -61,7 +62,7 @@ func TestSkillDirRemovesPackDroppedFiles(t *testing.T) {
 	for rel, content := range skillFiles() {
 		files["org/"+rel] = content
 	}
-	files["org/pack.yaml"] = withExtraSkill(t, packRepo, "skills/esc-security")
+	files["org/pack.json"] = withExtraSkill(t, packRepo, "skills/esc-security")
 	writeFiles(t, packRepo, files)
 	gitIn(t, packRepo, "add", ".")
 	gitIn(t, packRepo, "commit", "-m", "add skills")
@@ -78,15 +79,8 @@ func TestSkillDirRemovesPackDroppedFiles(t *testing.T) {
 	if err := os.Remove(filepath.Join(packRepo, "org", "skills", "esc-security", "EXTRA.md")); err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := os.ReadFile(filepath.Join(packRepo, "org", "pack.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	bumped := strings.Replace(string(manifest), "version: 1.0.0\n", "version: 1.0.1\n", 1)
-	if bumped == string(manifest) {
-		t.Fatal("precondition: expected pack.yaml to declare version: 1.0.0")
-	}
-	writeFiles(t, packRepo, map[string]string{"org/pack.yaml": bumped})
+	bumped := withManifestEdit(t, packRepo, func(m *pack.Manifest) { m.Version = "1.0.1" })
+	writeFiles(t, packRepo, map[string]string{"org/pack.json": bumped})
 	gitIn(t, packRepo, "add", "-A")
 	gitIn(t, packRepo, "commit", "-m", "drop EXTRA.md")
 	gitIn(t, packRepo, "tag", "-a", "v1.0.1", "-m", "v1.0.1")
@@ -296,7 +290,7 @@ func TestSkillDirNestedSymlinkFailsClosed(t *testing.T) {
 		"org/skills/esc-security/SKILL.md":    "---\nname: esc-security\ndescription: demo\n---\n\nRules.\n",
 		"org/skills/esc-security/sub/note.md": "Nested pack content.\n",
 	}
-	files["org/pack.yaml"] = withExtraSkill(t, packRepo, "skills/esc-security")
+	files["org/pack.json"] = withExtraSkill(t, packRepo, "skills/esc-security")
 	writeFiles(t, packRepo, files)
 	gitIn(t, packRepo, "add", ".")
 	gitIn(t, packRepo, "commit", "-m", "add nested skill file")
@@ -501,7 +495,7 @@ func TestSkillDirRemovalThroughNestedSymlinkFailsClosed(t *testing.T) {
 		"org/skills/esc-security/SKILL.md":    "---\nname: esc-security\ndescription: demo\n---\n\nRules.\n",
 		"org/skills/esc-security/sub/note.md": "Nested pack content.\n",
 	}
-	files["org/pack.yaml"] = withExtraSkill(t, packRepo, "skills/esc-security")
+	files["org/pack.json"] = withExtraSkill(t, packRepo, "skills/esc-security")
 	writeFiles(t, packRepo, files)
 	gitIn(t, packRepo, "add", ".")
 	gitIn(t, packRepo, "commit", "-m", "add nested skill file")
@@ -519,15 +513,8 @@ func TestSkillDirRemovalThroughNestedSymlinkFailsClosed(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(packRepo, "org", "skills", "esc-security", "sub")); err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := os.ReadFile(filepath.Join(packRepo, "org", "pack.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	bumped := strings.Replace(string(manifest), "version: 1.0.0\n", "version: 1.0.1\n", 1)
-	if bumped == string(manifest) {
-		t.Fatal("precondition: expected pack.yaml to declare version: 1.0.0")
-	}
-	writeFiles(t, packRepo, map[string]string{"org/pack.yaml": bumped})
+	bumped := withManifestEdit(t, packRepo, func(m *pack.Manifest) { m.Version = "1.0.1" })
+	writeFiles(t, packRepo, map[string]string{"org/pack.json": bumped})
 	gitIn(t, packRepo, "add", "-A")
 	gitIn(t, packRepo, "commit", "-m", "drop sub/note.md")
 	gitIn(t, packRepo, "tag", "-a", "v1.0.1", "-m", "v1.0.1")
@@ -577,7 +564,7 @@ func retiredSkillDirRepo(t *testing.T) string {
 	for rel, content := range skillFiles() {
 		files["org/"+rel] = content
 	}
-	files["org/pack.yaml"] = withExtraSkill(t, packRepo, "skills/esc-security")
+	files["org/pack.json"] = withExtraSkill(t, packRepo, "skills/esc-security")
 	writeFiles(t, packRepo, files)
 	gitIn(t, packRepo, "add", ".")
 	gitIn(t, packRepo, "commit", "-m", "add skills")
@@ -585,19 +572,20 @@ func retiredSkillDirRepo(t *testing.T) string {
 	repo := newGoverned(t, packRepo, "v1.0.0")
 	runEsc(t, repo, "sync")
 
-	manifest, err := os.ReadFile(filepath.Join(packRepo, "org", "pack.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	retired := strings.Replace(string(manifest), "  - skills/esc-security\n", "", 1)
-	if retired == string(manifest) {
-		t.Fatal("precondition: pack.yaml does not declare skills/esc-security")
-	}
-	bumped := strings.Replace(retired, "version: 1.0.0\n", "version: 1.0.1\n", 1)
-	if bumped == retired {
-		t.Fatal("precondition: expected pack.yaml to declare version: 1.0.0")
-	}
-	writeFiles(t, packRepo, map[string]string{"org/pack.yaml": bumped})
+	bumped := withManifestEdit(t, packRepo, func(m *pack.Manifest) {
+		kept := m.Skills[:0]
+		for _, e := range m.Skills {
+			if e.Path != "skills/esc-security" {
+				kept = append(kept, e)
+			}
+		}
+		if len(kept) == len(m.Skills) {
+			t.Fatal("precondition: pack.json does not declare skills/esc-security")
+		}
+		m.Skills = kept
+		m.Version = "1.0.1"
+	})
+	writeFiles(t, packRepo, map[string]string{"org/pack.json": bumped})
 	gitIn(t, packRepo, "add", "-A")
 	gitIn(t, packRepo, "commit", "-m", "retire esc-security")
 	gitIn(t, packRepo, "tag", "-a", "v1.0.1", "-m", "v1.0.1")

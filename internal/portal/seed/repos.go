@@ -5,6 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/tensorgroup/openescapement/internal/config"
+	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 // Repos materializes, if absent, two on-disk git repos for `esc serve
@@ -14,7 +18,7 @@ import (
 //     internal/portal/publish's Manager expects (git repo root == pack
 //     root), tagged v1.1.0 (2 rules) then v1.2.0 (3 rules), so the packs
 //     page has real version history to show.
-//   - dataDir/demo-repo — a governed repo whose .escapement/config.yaml
+//   - dataDir/demo-repo — a governed repo whose .escapement/config.json
 //     points at the pack repo via file://, pinned to v1.2.0, trust:
 //     unsigned. Running `esc sync` there is the other half of the portal
 //     pitch: publish a rule change through the portal, then watch it land
@@ -76,15 +80,16 @@ Do this for every instruction file that has a managed block:
 Report findings as a list: duplicates, contradictions, and the human-authored edit you propose for each. Do not modify the managed block yourself.
 `
 
-func packYAML(version string) string {
-	return "schema: 1\n" +
-		"name: org-baseline\n" +
-		"version: " + version + "\n" +
-		"description: Demo org baseline\n" +
-		"rules:\n" +
-		"  - rules/security.md\n" +
-		"skills:\n" +
-		"  - skills/esc-reconcile\n"
+// packManifest renders the demo pack's pack.json at the given version.
+func packManifest(version string) ([]byte, error) {
+	return pack.EncodeManifest(&pack.Manifest{
+		Schema:      pack.Schema,
+		Name:        "org-baseline",
+		Version:     version,
+		Description: "Demo org baseline",
+		Rules:       []string{"rules/security.md"},
+		Skills:      []pack.SkillEntry{{Path: "skills/esc-reconcile"}},
+	})
 }
 
 // buildPackRepo writes the org-baseline pack fixture at dir and commits it
@@ -123,7 +128,11 @@ func buildPackRepo(dir string) error {
 }
 
 func writePackVersion(dir, version, fragBody string) error {
-	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte(packYAML(version)), 0o644); err != nil {
+	manifest, err := packManifest(version)
+	if err != nil {
+		return err
+	}
+	if err := esc.WriteFileAtomic(filepath.Join(dir, pack.ManifestFile), manifest, 0o644); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "rules", "security.md"), []byte(fragBody), 0o644)
@@ -171,17 +180,16 @@ func gitDemo(dir string, args ...string) (string, error) {
 
 // buildDemoRepo writes a governed repo at dir whose config points at
 // packDir over file://, pinned to v1.2.0, trust: unsigned — matching the
-// config YAML shape internal/cli's tests use for local pack sources.
+// config shape internal/cli's tests use for local pack sources.
 func buildDemoRepo(dir, packDir string) error {
 	if err := os.MkdirAll(filepath.Join(dir, ".escapement"), 0o755); err != nil {
 		return err
 	}
-	cfg := "schema: 1\n" +
-		"packs:\n" +
-		"  - source: file://" + packDir + "\n" +
-		"    ref: v1.2.0\n" +
-		"    trust: unsigned\n"
-	if err := os.WriteFile(filepath.Join(dir, ".escapement", "config.yaml"), []byte(cfg), 0o644); err != nil {
+	cfg := &config.Config{
+		Schema: config.Schema,
+		Packs:  []config.PackRef{{Source: "file://" + packDir, Ref: "v1.2.0", Trust: "unsigned"}},
+	}
+	if err := cfg.Save(dir); err != nil {
 		return err
 	}
 	// Pre-existing user content, one file per target. On sync, esc appends its

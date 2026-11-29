@@ -68,6 +68,9 @@ func check(ctx context.Context, cfg *config.Config, lock *lockfile.Lock) ([]Pack
 		if err != nil {
 			return nil, err
 		}
+		if parsed.Builtin {
+			continue // follows the esc binary; there is no remote to probe
+		}
 		if parsed.Local {
 			continue // dev-mode local dirs surface as ordinary drift
 		}

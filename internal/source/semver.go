@@ -114,3 +114,25 @@ func HighestSemverTag(tags map[string]string) (name, commit string, ok bool) {
 	}
 	return name, commit, ok
 }
+
+// IsRelease reports whether v is a plain release version: X.Y.Z with an
+// optional leading "v", no pre-release, and no build metadata. Everything else
+// (a "(devel)" build, a pseudo-version, "+dirty", "-rc.1", "") is a dev build.
+func IsRelease(v string) bool {
+	if strings.ContainsAny(v, "+-") {
+		return false
+	}
+	_, ok := parseSemver(v)
+	return ok
+}
+
+// CompareRelease returns the sign of a minus b. Both must be releases
+// (IsRelease); callers check first, and it panics otherwise.
+func CompareRelease(a, b string) int {
+	sa, okA := parseSemver(a)
+	sb, okB := parseSemver(b)
+	if !okA || !okB || !IsRelease(a) || !IsRelease(b) {
+		panic("source.CompareRelease: both arguments must be releases")
+	}
+	return compareSemver(sa, sb)
+}

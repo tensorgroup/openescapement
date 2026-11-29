@@ -5,21 +5,28 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/tensorgroup/openescapement/internal/config"
 	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 func writeRulePack(t *testing.T, name, version string, rules map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	man := "schema: 1\nname: " + name + "\nversion: " + version + "\nrules:\n"
+	relPaths := make([]string, 0, len(rules))
 	for rel := range rules {
-		man += "  - " + rel + "\n"
+		relPaths = append(relPaths, rel)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "pack.yaml"), []byte(man), 0o644); err != nil {
+	sort.Strings(relPaths)
+	man, err := pack.EncodeManifest(&pack.Manifest{Schema: pack.Schema, Name: name, Version: version, Rules: relPaths})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pack.json"), man, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for rel, content := range rules {
@@ -123,5 +130,45 @@ func TestRulesFilterExcludedNotice(t *testing.T) {
 	}
 	if len(res.Notices) == 0 || !strings.Contains(res.Notices[0], "targets rules") {
 		t.Errorf("want a filter-excludes-rules notice, got %v", res.Notices)
+	}
+}
+
+// A rule body that quotes a block marker would write a corrupt managed block.
+// Plan refuses it (prospectiveContent calls Splice) before anything is
+// written, and the error is a pack defect, which exits 4.
+func TestPlanRefusesRuleBodyQuotingBlockMarker(t *testing.T) {
+	pd := writeRulePack(t, "acme", "1.0.0", map[string]string{
+		"rules/api.md": "---\ntargets: [agents]\n---\nquote: <!-- escapement:end -->\n",
+	})
+	root := t.TempDir()
+	const before = "# Team\n\nmine\n"
+	writeFile(t, root, "AGENTS.md", before)
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	_, err := planFromConfig(context.Background(), root, ruleCfg([]string{"agents"}, pd))
+	if !errors.Is(err, esc.ErrManifest) {
+		t.Fatalf("err = %v, want ErrManifest", err)
+	}
+	got, rerr := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if rerr != nil || string(got) != before {
+		t.Fatalf("target changed: %q (%v)", got, rerr)
+	}
+}
+
+// Controller ruling (Task 6): a semantic config failure is ErrConfig (exit
+// 2), the same class as a decode failure.
+func TestUnknownTargetIsErrConfig(t *testing.T) {
+	pd := writeRulePack(t, "acme", "1.0.0", map[string]string{"rules/a.md": "body\n"})
+	if _, err := planLocal(t, ruleCfg([]string{"nosuch"}, pd)); !errors.Is(err, esc.ErrConfig) {
+		t.Fatalf("unknown target must be ErrConfig, got %v", err)
+	}
+}
+
+// PlanConfig plans an in-memory config without reading config.json.
+func TestPlanConfigUsesGivenConfig(t *testing.T) {
+	pd := writeRulePack(t, "acme", "1.0.0", map[string]string{"rules/a.md": "body\n"})
+	t.Setenv("ESC_CACHE_DIR", t.TempDir())
+	res, err := PlanConfig(context.Background(), t.TempDir(), ruleCfg(nil, pd))
+	if err != nil || len(res.PackObjs) != 1 {
+		t.Fatalf("PlanConfig = %v, %v", res, err)
 	}
 }

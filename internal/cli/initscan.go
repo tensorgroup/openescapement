@@ -20,7 +20,11 @@ type Detected struct {
 	Path           string // repo-relative, slash-separated
 	Bytes, Lines   int
 	HasBlock       bool // already carries a managed block
-	HasPlaceholder bool // already carries the placement marker
+	HasPlaceholder bool // carries a placeholder line Splice would use
+	// UnusablePlaceholder: the placeholder text is present, but no line
+	// Splice would use (mid-line, indented, or inside frontmatter). Sync
+	// refuses such a file with exit 2 until the user moves the placeholder.
+	UnusablePlaceholder bool
 }
 
 // skillsDirCandidate reports the absolute path of segments joined under root
@@ -63,8 +67,9 @@ func detectExisting(root string) ([]Detected, error) {
 			Path:           name,
 			Bytes:          len(content),
 			Lines:          bytes.Count(content, []byte("\n")),
-			HasPlaceholder: bytes.Contains(content, []byte(render.Placeholder)),
+			HasPlaceholder: render.HasPlaceholderLine(content),
 		}
+		d.UnusablePlaceholder = !d.HasPlaceholder && bytes.Contains(content, []byte(render.Placeholder))
 		if len(content) > 0 && !bytes.HasSuffix(content, []byte("\n")) {
 			d.Lines++
 		}
@@ -191,6 +196,8 @@ func detectedSyncClause(d Detected) string {
 			return "update the managed block already in " + d.Path
 		case d.HasPlaceholder:
 			return "insert a managed block at the placeholder already in " + d.Path
+		case d.UnusablePlaceholder:
+			return "stop at " + d.Path + " until you move the placeholder to its own line, in column 0 and outside YAML frontmatter"
 		default:
 			return "insert a managed block at the top of " + d.Path
 		}
@@ -226,7 +233,7 @@ func explainDetection(w io.Writer, detected []Detected) {
 			governanceDetected = true
 			continue
 		}
-		if isFileTarget(d.Target) && !d.HasBlock && !d.HasPlaceholder {
+		if isFileTarget(d.Target) && !d.HasBlock && !d.HasPlaceholder && !d.UnusablePlaceholder {
 			needsPlacementHint = true
 		}
 	}

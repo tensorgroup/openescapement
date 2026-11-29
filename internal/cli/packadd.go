@@ -16,13 +16,13 @@ import (
 
 // cmdPackAddSkill vendors skills from an external repo into the pack repo:
 // fetch, discover by SKILL.md, copy under skills/<name>/, append object
-// entries to pack.yaml, record provenance in sources.yaml. It prints what
+// entries to pack.json, record provenance in sources.json. It prints what
 // was vendored at which commit so the author reviews the diff before
 // committing (spec §4). All refusals happen before anything is written, and
 // the command is all-or-nothing after that: a failure partway through a
-// multi-skill batch (a later vendorCopy, the pack.yaml append, or the
-// sources.yaml save) removes every skills/<name>/ directory this invocation
-// created and restores pack.yaml to what it was before this call, rather
+// multi-skill batch (a later vendorCopy, the pack.json append, or the
+// sources.json save) removes every skills/<name>/ directory this invocation
+// created and restores pack.json to what it was before this call, rather
 // than stranding a vendored-but-unrecorded directory the next identical
 // invocation would then refuse to retry (vendorCopy's own destination-exists
 // guard). Per-skill success lines are buffered and only reach stdout once
@@ -34,14 +34,26 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 	ref := fs.String("ref", "", "ref to vendor (default: highest semver tag, else default branch head)")
 	only := fs.String("only", "", "comma-separated skill names to vendor from a multi-skill repo")
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
-		return fmt.Errorf("%w: %v", esc.ErrUsage, err)
+		return fmt.Errorf("%w: %w", esc.ErrUsage, err)
 	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("%w: esc pack add-skill takes exactly one URL[#subdir]", esc.ErrUsage)
 	}
+	if u, _ := splitSkillURL(fs.Arg(0)); strings.HasPrefix(strings.ToLower(u), "builtin:") {
+		return fmt.Errorf("%w: %s is built into esc; vendor a skill from a git source", esc.ErrUsage, u)
+	}
 	p, err := loadAuthorPack(root, stderr)
 	if err != nil {
 		return err
+	}
+	// Read the provenance file before any network fetch: a malformed
+	// sources.json must stop the command before it touches a remote.
+	srcs, err := pack.LoadSources(root)
+	if err != nil {
+		return err
+	}
+	if srcs == nil {
+		srcs = &pack.Sources{Schema: 1}
 	}
 	url, subdir := splitSkillURL(fs.Arg(0))
 	recorded, fetchRef, err := resolveSkillRef(ctx, url, *ref, stderr)
@@ -67,15 +79,8 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 		}
 	}
 	// Refuse taken names BEFORE writing anything: resolved on-disk names of
-	// existing entries, existing skills/<name> dirs, and sources.yaml entries
+	// existing entries, existing skills/<name> dirs, and sources.json entries
 	// all count (spec §3: add-skill refuses a name already present).
-	srcs, err := pack.LoadSources(root)
-	if err != nil {
-		return err
-	}
-	if srcs == nil {
-		srcs = &pack.Sources{Schema: 1}
-	}
 	taken := map[string]bool{}
 	for _, e := range p.Manifest.Skills {
 		taken[e.DirName(p.Manifest.Name)] = true
@@ -85,7 +90,7 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 		// #subdir basename) — never validated up to this point. Without this
 		// check, a name pack.ValidName would reject (".github", "my skill",
 		// "_foo") still gets written to skills/<name>/ and appended to
-		// pack.yaml; only pack.Load's own validation would catch it
+		// pack.json; only pack.Load's own validation would catch it
 		// afterwards, by which point the write already happened and
 		// succeeded = true. containedSkillDir does that name check, the
 		// lexical containment check, AND refuses any symlinked path
@@ -107,8 +112,8 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 			return fmt.Errorf("skills/%s already exists in the pack repo", d.Name)
 		}
 	}
-	packYAMLPath := filepath.Join(root, "pack.yaml")
-	origPackYAML, err := os.ReadFile(packYAMLPath)
+	packManifestPath := filepath.Join(root, pack.ManifestFile)
+	origPackManifest, err := os.ReadFile(packManifestPath)
 	if err != nil {
 		return err
 	}
@@ -116,10 +121,10 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 	var entries []pack.SkillEntry
 	var created []string // skills/<name> dirs this invocation created, for rollback
 	var summaries []string
-	packYAMLWritten := false
+	packManifestWritten := false
 	succeeded := false
 	// Mirrors vendorCopy's own succeeded-flag pattern: on any early return
-	// below, undo every directory this invocation created and, if pack.yaml
+	// below, undo every directory this invocation created and, if pack.json
 	// was already appended to, restore it — so a caller can retry the exact
 	// same command without first hand-removing a directory or entry it never
 	// chose to leave behind.
@@ -130,10 +135,8 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 		for _, d := range created {
 			os.RemoveAll(d)
 		}
-		if packYAMLWritten {
-			if rerr := restoreFile(packYAMLPath, origPackYAML); rerr != nil {
-				fmt.Fprintf(stderr, "esc: restoring %s after a failed vendor also failed: %v\n", packYAMLPath, rerr)
-			}
+		if packManifestWritten {
+			restorePackManifest(packManifestPath, origPackManifest, stderr)
 		}
 	}()
 	for _, d := range skills {
@@ -153,10 +156,10 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 		})
 		summaries = append(summaries, fmt.Sprintf("vendored %s (%d files) from %s@%s at %s\n", d.Name, len(files), url, recorded, fr.Commit))
 	}
-	if err := appendSkillEntries(packYAMLPath, entries); err != nil {
+	if err := appendSkillEntries(packManifestPath, entries); err != nil {
 		return err
 	}
-	packYAMLWritten = true
+	packManifestWritten = true
 	if err := srcs.Save(root); err != nil {
 		return err
 	}
@@ -166,6 +169,16 @@ func cmdPackAddSkill(ctx context.Context, root string, args []string, stdout, st
 	}
 	fmt.Fprintln(stdout, "review the diff, then commit the pack repo.")
 	return nil
+}
+
+// restorePackManifest puts back the pack.json bytes from before a failed
+// vendor. It writes through esc.WriteFileAtomic, so a symlink at the path is
+// refused, never replaced or written through. A failure is only reported:
+// the caller already returns the error that caused the rollback.
+func restorePackManifest(path string, orig []byte, stderr io.Writer) {
+	if err := esc.WriteFileAtomic(path, orig, 0o644); err != nil {
+		fmt.Fprintf(stderr, "esc: restoring %s after a failed vendor also failed: %v\n", path, err)
+	}
 }
 
 // filterSkills narrows to the named skills; an unknown name is an error, not

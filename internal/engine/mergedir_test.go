@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 // TestMergeDirRejectsSelfTargetingLockEntries covers the mergeDir removal
@@ -36,7 +38,7 @@ func TestMergeDirRejectsSelfTargetingLockEntries(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			_, err := mergeDir(root, artPath, src, dst, []string{prev})
+			_, err := mergeDir(root, artPath, src, nil, dst, nil, []string{prev})
 			if err == nil {
 				t.Fatal("expected mergeDir to refuse a lockfile entry that resolves to the skill directory itself")
 			}
@@ -72,7 +74,19 @@ func TestMergeDirCopiesShapesVerbatim(t *testing.T) {
 	const artPath = ".claude/skills/esc-acme-org-s"
 	dst := filepath.Join(root, filepath.FromSlash(artPath))
 
-	written, err := mergeDir(root, artPath, src, dst, nil)
+	// A .git entry in the source is not in the planned list, so it is
+	// never copied.
+	if err := os.MkdirAll(filepath.Join(src, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, ".git", "config"), []byte("[core]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	planned, err := pack.DirFiles(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := mergeDir(root, artPath, src, nil, dst, planned, nil)
 	if err != nil {
 		t.Fatalf("mergeDir: %v", err)
 	}
@@ -90,7 +104,10 @@ func TestMergeDirCopiesShapesVerbatim(t *testing.T) {
 	}
 
 	// The subsequent sync: same pack state, prevFiles from the first pass.
-	again, err := mergeDir(root, artPath, src, dst, written)
+	if _, err := os.Lstat(filepath.Join(dst, ".git")); !os.IsNotExist(err) {
+		t.Errorf("mergeDir copied a .git entry outside the planned list (lstat err %v)", err)
+	}
+	again, err := mergeDir(root, artPath, src, nil, dst, planned, written)
 	if err != nil {
 		t.Fatalf("second mergeDir (sync): %v", err)
 	}

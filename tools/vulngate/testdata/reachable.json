@@ -1,0 +1,5 @@
+{"config":{"protocol_version":"v1.0.0","scanner_name":"govulncheck"}}
+{"progress":{"message":"Checking the code against the vulnerabilities..."}}
+{"osv":{"id":"GO-2099-0001","summary":"Example reachable vulnerability"}}
+{"finding":{"osv":"GO-2099-0001","fixed_version":"v1.2.3","trace":[{"module":"example.com/dep","version":"v1.0.0","package":"example.com/dep","function":"Run"},{"module":"example.com/app","function":"main"}]}}
+{"finding":{"osv":"GO-2099-0001","trace":[{"module":"example.com/dep","version":"v1.0.0","package":"example.com/dep","function":"Run"}]}}

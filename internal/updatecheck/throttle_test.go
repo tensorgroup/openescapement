@@ -32,7 +32,7 @@ func TestReadPromptDecision(t *testing.T) {
 func TestMaybeInertWithoutLog(t *testing.T) {
 	root := t.TempDir()
 	// No log at all → inert, returns nil, writes nothing.
-	if d := Maybe(context.Background(), root, nil, &strings.Builder{}); d != nil {
+	if d := Maybe(context.Background(), root, nil, &strings.Builder{}, nil); d != nil {
 		t.Fatalf("no log should be inert, got %+v", d)
 	}
 	if es, _ := LoadLog(root); es != nil {
@@ -45,7 +45,7 @@ func TestMaybeNotOverdue(t *testing.T) {
 	// A fresh successful check within cadence → not overdue.
 	appendLog(root, Entry{Time: time.Now().UTC(), Outcome: OutcomeOKCurrent, Cadence: "7d", Prompt: "none"})
 	before, _ := LoadLog(root)
-	if d := Maybe(context.Background(), root, nil, &strings.Builder{}); d != nil {
+	if d := Maybe(context.Background(), root, nil, &strings.Builder{}, nil); d != nil {
 		t.Fatalf("within cadence should be no-op, got %+v", d)
 	}
 	after, _ := LoadLog(root)
@@ -56,15 +56,15 @@ func TestMaybeNotOverdue(t *testing.T) {
 
 func TestMaybeConfigLoadErrorLogged(t *testing.T) {
 	root := t.TempDir()
-	// Overdue active log, but a corrupt config.yaml: the failure must be
+	// Overdue active log, but a corrupt config.json: the failure must be
 	// visible as an error entry, not a silent return.
 	old := time.Now().UTC().Add(-8 * 24 * time.Hour)
 	appendLog(root, Entry{Time: old, Outcome: OutcomeOKCurrent, Cadence: "7d", Prompt: "none"})
-	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.yaml"), []byte("{{{not yaml"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.json"), []byte("{{{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var errbuf strings.Builder
-	if d := Maybe(context.Background(), root, nil, &errbuf); d != nil {
+	if d := Maybe(context.Background(), root, nil, &errbuf, nil); d != nil {
 		t.Fatalf("config failure should return nil, got %+v", d)
 	}
 	es, _ := LoadLog(root)

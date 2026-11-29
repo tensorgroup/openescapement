@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 func TestSeededPackShipsReconcileSkill(t *testing.T) {
@@ -47,7 +49,7 @@ func TestSeededPackShipsReconcileSkill(t *testing.T) {
 		t.Errorf("no em-dashes in shipped prose:\n%s", body)
 	}
 
-	manifest, err := os.ReadFile(filepath.Join(packDir, "pack.yaml"))
+	manifest, err := os.ReadFile(filepath.Join(packDir, pack.ManifestFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,13 +68,35 @@ func TestReposIdempotent(t *testing.T) {
 	if err != nil || p1 != p2 || r1 != r2 {
 		t.Fatalf("not idempotent: %v", err)
 	}
-	cfg, err := os.ReadFile(filepath.Join(r1, ".escapement", "config.yaml"))
-	if err != nil || !strings.Contains(string(cfg), "trust: unsigned") {
+	cfg, err := os.ReadFile(filepath.Join(r1, ".escapement", "config.json"))
+	if err != nil || !strings.Contains(string(cfg), `"trust": "unsigned"`) {
 		t.Fatalf("config: %s err=%v", cfg, err)
 	}
 	for _, name := range []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md"} {
 		if _, err := os.Stat(filepath.Join(r1, name)); err != nil {
 			t.Fatalf("missing seeded %s: %v", name, err)
 		}
+	}
+}
+
+// writePackVersion saves pack.json through esc.WriteFileAtomic, so a
+// symlink at pack.json is refused and its target is never written.
+func TestWritePackVersionRefusesSymlinkedManifest(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "rules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "elsewhere.json")
+	if err := os.WriteFile(target, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "pack.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePackVersion(dir, "1.0.0", "# body\n"); err == nil {
+		t.Fatal("want a refusal for a symlinked pack.json")
+	}
+	if b, _ := os.ReadFile(target); string(b) != "keep" {
+		t.Fatalf("wrote through the symlink: %q", b)
 	}
 }

@@ -4,14 +4,14 @@
     {
       "source": "../packs/acme-org",
       "ref": "",
-      "hash": "sha256:6fc173ac21e51428fb57bcfac66b7e19f195e569365219af4233c3ad5825b8a6"
+      "hash": "sha256:9da88f5c15e2663179906546015a26e684d706c383a9664519b92ceaaccf8a5a"
     }
   ],
   "artifacts": [
     {
       "path": ".claude/rules/esc-acme-org-api-handlers.md",
       "kind": "file",
-      "hash": "sha256:e78b41bac1958fa27ce5ab722cffe89a1c51f43c8929bfc50cc5bd4b80a7bafa"
+      "hash": "sha256:fe11fa40d0e75a29708f33d01b42cd5b5738132d04d35e05de57042810bdf716"
     },
     {
       "path": ".claude/skills/esc-acme-org-acme-vault",

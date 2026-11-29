@@ -64,11 +64,22 @@ type exampleView struct {
 
 // writablePacks lists the configured pack clones the adopt flow can publish
 // into. Nil manager (no repos configured) yields an empty slice, not an error.
+// A clone with a Problem (an old YAML manifest) is never offered.
 func (s *Server) writablePacks(ctx context.Context) ([]publish.PackInfo, error) {
 	if s.Packs == nil {
 		return nil, nil
 	}
-	return s.Packs.List(ctx)
+	infos, err := s.Packs.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := infos[:0]
+	for _, in := range infos {
+		if in.Problem == "" {
+			out = append(out, in)
+		}
+	}
+	return out, nil
 }
 
 // modelView pairs a registry Model with its rendered starter fragment (when

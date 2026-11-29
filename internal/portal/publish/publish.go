@@ -16,14 +16,12 @@ import (
 	"strings"
 	"sync"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 // Manager works on working git clones under Dir: Dir/<name>/ is a git repo
-// whose root is an esc pack (pack.yaml at top level).
+// whose root is an esc pack (pack.json at top level).
 type Manager struct {
 	Dir string
 
@@ -40,6 +38,10 @@ type PackInfo struct {
 	Name, Version, Description, Dir string
 	Fragments                       []string // sorted relative paths from manifest Rules+Skills
 	Tags                            []Tag    // newest first
+	// Problem is set, with only Name (the clone's directory name) and Dir,
+	// for a clone the portal cannot load because it still holds the old
+	// YAML manifest. Nothing may publish into such a clone.
+	Problem string
 }
 
 // Tag is one git tag on a pack clone.
@@ -89,8 +91,10 @@ func (m *Manager) lockFor(name string) *sync.Mutex {
 }
 
 // List returns every pack clone under Dir, sorted by name. Subdirectories
-// that are not both an esc pack (pack.yaml present) and a git repo (.git
-// present) are skipped.
+// that are not both an esc pack (pack.json or the old pack.yaml present) and
+// a git repo (.git present) are skipped. A clone that still holds the old
+// YAML manifest gets its own entry with Problem set, so one stale clone
+// never takes down the whole list. Any other load error still fails it.
 func (m *Manager) List(ctx context.Context) ([]PackInfo, error) {
 	entries, err := os.ReadDir(m.Dir)
 	if err != nil {
@@ -102,7 +106,9 @@ func (m *Manager) List(ctx context.Context) ([]PackInfo, error) {
 			continue
 		}
 		dir := filepath.Join(m.Dir, e.Name())
-		if _, err := os.Stat(filepath.Join(dir, "pack.yaml")); err != nil {
+		_, jerr := os.Stat(filepath.Join(dir, pack.ManifestFile))
+		_, yerr := os.Stat(filepath.Join(dir, pack.OldManifestFile))
+		if jerr != nil && yerr != nil {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
@@ -114,12 +120,25 @@ func (m *Manager) List(ctx context.Context) ([]PackInfo, error) {
 	infos := make([]PackInfo, 0, len(names))
 	for _, name := range names {
 		info, err := m.Get(ctx, name)
+		if errors.Is(err, esc.ErrOldFormat) {
+			dir := filepath.Join(m.Dir, name)
+			infos = append(infos, PackInfo{Name: name, Dir: dir, Problem: oldManifestProblem(name, dir)})
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
 		infos = append(infos, *info)
 	}
 	return infos, nil
+}
+
+// oldManifestProblem is the portal text for a clone that still holds the
+// old pack.yaml. It names the clone and the fix, never the server path.
+func oldManifestProblem(name, dir string) string {
+	_, jerr := os.Lstat(filepath.Join(dir, pack.ManifestFile))
+	return fmt.Sprintf("%s holds %s, the old YAML format; esc reads %s now. %s",
+		name, pack.OldManifestFile, pack.ManifestFile, esc.OldFileFix(jerr == nil, pack.OldManifestFile, pack.ManifestFile))
 }
 
 // Get loads and returns the pack clone named name.
@@ -231,7 +250,7 @@ func safeFragPath(cloneDir, frag string) (string, error) {
 	}
 	rel, err := filepath.Rel(cloneResolved, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("fragment path %q resolves outside the pack clone", frag)
+		return "", esc.Containmentf("fragment path %q resolves outside the pack clone", frag)
 	}
 	return full, nil
 }
@@ -332,41 +351,16 @@ func restoreAndErr(ctx context.Context, dir, ref string, cause error) error {
 	return cause
 }
 
-// rewriteVersion rewrites the top-level "version" key in the pack.yaml at
-// path to newVersion, preserving comments and key order by round-tripping
-// through yaml.Node instead of the typed Manifest struct.
+// rewriteVersion sets the manifest's version at path to newVersion. Every
+// other field is kept, notes and catalog owners included.
 func rewriteVersion(path, newVersion string) error {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return err
-	}
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return fmt.Errorf("pack.yaml: expected a top-level mapping")
-	}
-	mapping := doc.Content[0]
-	found := false
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == "version" {
-			mapping.Content[i+1].Value = newVersion
-			found = true
-			break
-		}
-	}
-	if !found {
-		return fmt.Errorf("pack.yaml: version key not found")
-	}
-	out, err := yaml.Marshal(&doc)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, out, 0o644)
+	return pack.UpdateManifestFile(path, func(m *pack.Manifest) error {
+		m.Version = newVersion
+		return nil
+	})
 }
 
-// Publish writes content to frag, bumps pack.yaml's version to newVersion,
+// Publish writes content to frag, bumps pack.json's version to newVersion,
 // validates the result, and commits + tags it as v<newVersion>. Nothing is
 // half-published: any failure restores the clone to its pre-Publish state
 // before returning, including unwinding a commit whose tag step failed.
@@ -394,6 +388,9 @@ func (m *Manager) Publish(ctx context.Context, name, frag string, content []byte
 	dir := filepath.Join(m.Dir, name)
 
 	// Step 1: guards.
+	if err := pack.CheckOldAuthorFiles(dir); err != nil {
+		return err // an old pack.yaml or sources.yaml stops the publish before any write
+	}
 	if !versionRE.MatchString(newVersion) {
 		return fmt.Errorf("%w: invalid version %q: must match %s", ErrBadVersion, newVersion, versionRE.String())
 	}
@@ -414,7 +411,7 @@ func (m *Manager) Publish(ctx context.Context, name, frag string, content []byte
 	if err := os.WriteFile(fragPath, content, 0o644); err != nil {
 		return restoreAndErr(ctx, dir, "HEAD", err)
 	}
-	if err := rewriteVersion(filepath.Join(dir, "pack.yaml"), newVersion); err != nil {
+	if err := rewriteVersion(filepath.Join(dir, pack.ManifestFile), newVersion); err != nil {
 		return restoreAndErr(ctx, dir, "HEAD", err)
 	}
 
@@ -473,50 +470,17 @@ func commitAndTag(ctx context.Context, dir, name, newVersion string) error {
 	return nil
 }
 
-// addRuleToManifest appends rel to the top-level "rules" sequence of the
-// pack.yaml at path, creating the key if absent. It round-trips through
-// yaml.Node so comments and key order survive, mirroring rewriteVersion.
+// addRuleToManifest appends rel to the manifest's rules list at path. Every
+// other field is kept.
 func addRuleToManifest(path, rel string) error {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return err
-	}
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return fmt.Errorf("pack.yaml: expected a top-level mapping")
-	}
-	mapping := doc.Content[0]
-	var rules *yaml.Node
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == "rules" {
-			rules = mapping.Content[i+1]
-			break
-		}
-	}
-	if rules == nil {
-		mapping.Content = append(mapping.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "rules"},
-			&yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"})
-		rules = mapping.Content[len(mapping.Content)-1]
-	}
-	if rules.Kind != yaml.SequenceNode {
-		rules.Kind = yaml.SequenceNode
-		rules.Tag = "!!seq"
-		rules.Value = ""
-	}
-	rules.Content = append(rules.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: rel})
-	out, err := yaml.Marshal(&doc)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, out, 0o644)
+	return pack.UpdateManifestFile(path, func(m *pack.Manifest) error {
+		m.Rules = append(m.Rules, rel)
+		return nil
+	})
 }
 
 // AddFragment adopts a brand-new fragment into the named pack: it writes
-// content to frag, adds frag to pack.yaml's rules list, bumps the version to
+// content to frag, adds frag to pack.json's rules list, bumps the version to
 // newVersion, validates, and commits + tags v<newVersion>. It refuses to
 // overwrite: if frag already exists on disk it returns ErrFragmentExists and
 // touches nothing. Like Publish, any failure after the working tree is
@@ -529,6 +493,9 @@ func (m *Manager) AddFragment(ctx context.Context, name, frag string, content []
 
 	dir := filepath.Join(m.Dir, name)
 
+	if err := pack.CheckOldAuthorFiles(dir); err != nil {
+		return err // an old pack.yaml or sources.yaml stops the publish before any write
+	}
 	if !versionRE.MatchString(newVersion) {
 		return fmt.Errorf("%w: invalid version %q: must match %s", ErrBadVersion, newVersion, versionRE.String())
 	}
@@ -558,7 +525,7 @@ func (m *Manager) AddFragment(ctx context.Context, name, frag string, content []
 	if err := os.WriteFile(fragPath, content, 0o644); err != nil {
 		return restoreAndErr(ctx, dir, "HEAD", err)
 	}
-	manifestPath := filepath.Join(dir, "pack.yaml")
+	manifestPath := filepath.Join(dir, pack.ManifestFile)
 	if err := addRuleToManifest(manifestPath, frag); err != nil {
 		return restoreAndErr(ctx, dir, "HEAD", err)
 	}

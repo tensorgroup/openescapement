@@ -4,12 +4,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/tensorgroup/openescapement/internal/esc"
 )
 
 // Set is a disk-backed view of the guidance tree. dir is <data-dir>/guidance
@@ -29,20 +32,20 @@ func Load(dir string) *Set {
 	reg, degraded := loadRegistry(dir)
 	s.Registry = reg
 	if degraded {
-		s.Degraded = append(s.Degraded, "models.yaml")
+		s.Degraded = append(s.Degraded, "models.json")
 	}
 	return s
 }
 
 func embeddedRegistry() *Registry {
-	b, _ := embeddedModels.ReadFile("models/models.yaml")
+	b, _ := embeddedModels.ReadFile("models/models.json")
 	reg, _ := ParseRegistry(b) // embedded copy is validated in tests
 	return reg
 }
 
 func loadRegistry(dir string) (*Registry, bool) {
 	if dir != "" {
-		if b, err := os.ReadFile(filepath.Join(dir, "models.yaml")); err == nil {
+		if b, err := os.ReadFile(filepath.Join(dir, "models.json")); err == nil {
 			if reg, perr := ParseRegistry(b); perr == nil {
 				return reg, false
 			}
@@ -53,7 +56,7 @@ func loadRegistry(dir string) (*Registry, bool) {
 }
 
 // KnownFiles is the fixed set of portal-editable guidance files: vendor notes
-// plus every embedded example fragment. models.yaml is deliberately excluded.
+// plus every embedded example fragment. models.json is deliberately excluded.
 func (s *Set) KnownFiles() map[string]bool {
 	m := make(map[string]bool, len(VendorOrder))
 	for _, key := range VendorOrder {
@@ -243,6 +246,58 @@ func migrateManifest(root string, recorded map[string]string) error {
 	})
 }
 
+// oldRegistry is the retired YAML registry name.
+const oldRegistry = "models.yaml"
+
+// checkOldRegistry looks for a models.yaml left by an earlier esc. A file the
+// manifest proves unmodified is retired by Seed (retire is true). An edited
+// file, or one with no record (a pre-manifest dir), stops the seed with
+// ErrServerData (which matches ErrConfig) + ErrOldFormat before anything is
+// written.
+func checkOldRegistry(root string, recorded map[string]string) (retire bool, err error) {
+	path := filepath.Join(root, oldRegistry)
+	// Lstat first: ReadFile reads a dangling symlink as absent and a live one
+	// as its target's bytes, and neither is a file esc seeded. Any symlink
+	// at models.yaml is a stop.
+	if fi, lerr := os.Lstat(path); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return false, esc.OldFileError(esc.ErrServerData, path, "models.json",
+			"It is a symlink, which esc never seeds. Move any edits into models.json (same fields, as JSON), "+
+				"delete models.yaml, then run esc serve again.")
+	}
+	disk, rerr := os.ReadFile(path)
+	switch {
+	case os.IsNotExist(rerr):
+		return false, nil
+	case rerr != nil:
+		return false, fmt.Errorf("guidance: reading %s: %w", filepath.Join(root, oldRegistry), rerr)
+	}
+	if rec, ok := recorded[oldRegistry]; ok && rec == sha256Hex(disk) {
+		return true, nil
+	}
+	return false, esc.OldFileError(esc.ErrServerData, filepath.Join(root, oldRegistry), "models.json",
+		"It was edited, or esc cannot prove it unmodified. Move your edits into models.json (same fields, as JSON), "+
+			"delete models.yaml, then run esc serve again.")
+}
+
+// CheckSeed reports the stop Seed would make on an old models.yaml, and
+// only reads. esc serve runs it before anything touches the data dir,
+// including the --demo reset.
+func CheckSeed(dataDir string) error {
+	root := filepath.Join(dataDir, "guidance")
+	recorded, err := readManifest(filepath.Join(root, seedManifest))
+	if err != nil {
+		return err
+	}
+	if recorded == nil {
+		recorded = map[string]string{}
+		if err := migrateManifest(root, recorded); err != nil {
+			return err
+		}
+	}
+	_, err = checkOldRegistry(root, recorded)
+	return err
+}
+
 // Seed writes the embedded guidance tree into <dataDir>/guidance/ with
 // create-or-refresh-unmodified semantics tracked by a hash manifest at
 // <dataDir>/guidance/.seeded.json. Absent files are written and recorded.
@@ -251,8 +306,13 @@ func migrateManifest(root string, recorded map[string]string) error {
 // A file whose disk hash differs from its recorded hash (hand-edited or
 // portal-edited) is left untouched. Files no longer in the embedded tree are
 // left on disk with their record retained. Pre-manifest dirs are migrated:
-// only files still matching embedded are recorded.
+// only files still matching embedded are recorded. A models.yaml that the
+// manifest shows unmodified is removed once models.json is in place; an edited
+// one stops the seed before any write (checkOldRegistry).
 func Seed(dataDir string) error {
+	if err := CheckSeed(dataDir); err != nil {
+		return err
+	}
 	root := filepath.Join(dataDir, "guidance")
 	manifestPath := filepath.Join(root, seedManifest)
 
@@ -265,6 +325,11 @@ func Seed(dataDir string) error {
 		if err := migrateManifest(root, recorded); err != nil {
 			return err
 		}
+	}
+
+	retire, err := checkOldRegistry(root, recorded)
+	if err != nil {
+		return err
 	}
 
 	err = fs.WalkDir(embeddedModels, "models", func(p string, d fs.DirEntry, err error) error {
@@ -298,7 +363,7 @@ func Seed(dataDir string) error {
 			return derr
 		default:
 			diskSum := sha256Hex(disk)
-			if diskSum == recorded[rel] { // unedited
+			if diskSum == recorded[rel] || diskSum == sum { // unedited, or already the embedded copy (a seed that crashed before the manifest write)
 				if diskSum != sum { // embedded changed -> refresh
 					if err := atomicWrite(dst, emb, 0o644); err != nil {
 						return err
@@ -312,6 +377,12 @@ func Seed(dataDir string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if retire {
+		if err := os.Remove(filepath.Join(root, oldRegistry)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		delete(recorded, oldRegistry)
 	}
 	return writeManifest(manifestPath, recorded)
 }

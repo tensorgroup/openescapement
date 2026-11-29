@@ -9,7 +9,7 @@ import (
 
 func readConfig(t *testing.T, root string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, ".escapement", "config.yaml"))
+	b, err := os.ReadFile(filepath.Join(root, ".escapement", "config.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestInitWritesRulesInExplicitList(t *testing.T) {
 	if code, out := run(t, root, "init", "--yes"); code != 0 {
 		t.Fatalf("init: %d\n%s", code, out)
 	}
-	if !strings.Contains(readConfig(t, root), "- rules") {
+	if !strings.Contains(readConfig(t, root), `"rules"`) {
 		t.Errorf("init must add rules to an explicit targets list:\n%s", readConfig(t, root))
 	}
 }

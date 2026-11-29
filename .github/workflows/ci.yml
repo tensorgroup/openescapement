@@ -4,12 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+
+env:
+  GOTOOLCHAIN: go1.27.4
 
 permissions:
   contents: read
 
 jobs:
   test:
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -31,6 +37,7 @@ jobs:
         run: go test -race ./internal/engine/... ./internal/cli/...
 
   snapshot:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
@@ -43,5 +50,116 @@ jobs:
         uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a  # v6.4.0
         with:
           distribution: goreleaser
-          version: "~> v2"
+          version: v2.20.2
           args: build --snapshot --clean
+
+  # Two clean builds of the same commit, on two different runners, must
+  # produce the same binaries. The release workflow gates on the same check.
+  reproduce:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          fetch-depth: 0   # tags feed the snapshot version
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a  # v6.4.0
+        with:
+          distribution: goreleaser
+          version: v2.20.2
+          install-only: true
+      - name: Rebuild and list the binaries
+        env:
+          OUT: binaries-${{ matrix.os }}.txt
+        run: tools/reproduce.sh HEAD "$OUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: binaries-${{ matrix.os }}
+          path: binaries-${{ matrix.os }}.txt
+          if-no-files-found: error
+
+  reproduce-compare:
+    if: github.event_name != 'schedule'
+    needs: reproduce
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          pattern: binaries-*
+          merge-multiple: true
+      - name: The two rebuilds must match
+        run: diff binaries-ubuntu-latest.txt binaries-macos-latest.txt
+
+  vuln:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
+        with:
+          go-version-file: go.mod
+      - run: go -C tools test ./...
+      - run: go -C tools vet ./...
+      - run: go -C tools run ./vulngate ..
+
+  # Only this job can write issues, and it runs only after a failed weekly
+  # scan. The scan itself keeps read-only permissions on every trigger.
+  vuln-issue:
+    needs: vuln
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: open an issue when the weekly scan fails
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Weekly govulncheck failed" \
+            --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  fuzz:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
+        with:
+          go-version-file: go.mod
+      # This repo is public, so the log and the artifacts of this run are public.
+      # A failing fuzz input can be a vulnerability (SECURITY.md), so the run
+      # prints only target names and uploads no input. Reproduce a failure
+      # locally with the esc-fuzz skill.
+      - name: run the fuzz targets, print only target names
+        run: |
+          log="$RUNNER_TEMP/fuzz.log"
+          if ! tools/fuzz.sh >"$log" 2>&1; then
+            grep -E '^(== |--- FAIL: Fuzz[A-Za-z0-9]+ \(|fuzz\.sh: )' "$log" || echo "fuzz: the run failed before a target ran"
+            exit 1
+          fi
+
+  fuzz-issue:
+    needs: fuzz
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: open an issue when a fuzz target fails
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Weekly fuzz run failed" \
+            --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

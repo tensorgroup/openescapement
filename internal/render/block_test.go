@@ -2,8 +2,12 @@ package render
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 func meta() BlockMeta { return BlockMeta{Packs: []string{"acme-org@1.4.0", "eng-dept@2.1.0"}} }
@@ -301,6 +305,9 @@ func TestFrontmatterEnd(t *testing.T) {
 		{"crlf fence at eof", "---\r\ntitle: x\r\n---", len("---\r\ntitle: x\r\n---")},
 		{"crlf unterminated", "---\r\ntitle: x\r\n", 0},
 		{"mixed endings not frontmatter", "---\r\ntitle: x\n---\n", 0},
+		{"bom", "\xEF\xBB\xBF---\ntitle: x\n---\nteam\n", len("\xEF\xBB\xBF---\ntitle: x\n---\n")},
+		{"empty frontmatter", "---\n---\n", len("---\n---\n")},
+		{"closed at the second fence", "---\na\n---x\n---\n", len("---\na\n---x\n---\n")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -314,5 +321,137 @@ func TestFrontmatterEnd(t *testing.T) {
 				t.Errorf("offset %d is mid-line in %q", at, tc.in)
 			}
 		})
+	}
+}
+
+// TestSplitterSameForBothCallers: render.FrontmatterEnd and pack.ReadRuleMeta
+// share one splitter, so they agree on every line-ending mix. A file whose
+// opening fence is CRLF and whose closing fence is LF is unterminated for
+// both: FrontmatterEnd gives 0 and ReadRuleMeta an error.
+func TestSplitterSameForBothCallers(t *testing.T) {
+	for name, in := range map[string]string{
+		"crlf open, lf close":       "---\r\nt: 1\n---\nb",
+		"lf fence, crlf inner line": "---\nt: 1\r\n---\nb",
+		"all crlf":                  "---\r\nt: 1\r\n---\r\nb",
+		"all lf":                    "---\nt: 1\n---\nb",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := pack.ReadRuleMeta([]byte(in))
+			closed := pack.SplitFrontmatter([]byte(in)).State == pack.FenceClosed
+			fe := FrontmatterEnd([]byte(in))
+			if (fe > 0) != (err == nil && closed) {
+				t.Errorf("FrontmatterEnd = %d, ReadRuleMeta err = %v, closed = %v", fe, err, closed)
+			}
+			if name == "crlf open, lf close" && (fe != 0 || err == nil) {
+				t.Errorf("mixed fences: FrontmatterEnd = %d (want 0), err = %v (want an error)", fe, err)
+			}
+		})
+	}
+}
+
+func TestSpliceRefusesBodyWithEndMarker(t *testing.T) {
+	_, err := Splice([]byte("x\n"), "a\n<!-- escapement:end -->\nb\n", meta())
+	if !errors.Is(err, esc.ErrManifest) {
+		t.Fatalf("err = %v, want ErrManifest", err)
+	}
+	if !strings.Contains(err.Error(), "escapement:end") {
+		t.Errorf("message does not name the marker: %v", err)
+	}
+}
+
+func TestSpliceRefusesBodyWithBeginMarker(t *testing.T) {
+	_, err := Splice([]byte("x\n"), "<!-- escapement:begin packs=p hash=h -->\n", meta())
+	if !errors.Is(err, esc.ErrManifest) {
+		t.Fatalf("err = %v, want ErrManifest", err)
+	}
+	if !strings.Contains(err.Error(), "escapement:begin") {
+		t.Errorf("message does not name the marker: %v", err)
+	}
+}
+
+func TestSplicePlaceholderMidLine(t *testing.T) {
+	_, err := Splice([]byte("see <!-- escapement:block --> here\n"), "b\n", meta())
+	if !errors.Is(err, esc.ErrConfig) {
+		t.Fatalf("err = %v, want ErrConfig", err)
+	}
+	if !strings.Contains(err.Error(), "own line") {
+		t.Errorf("message must say the placeholder belongs on its own line: %v", err)
+	}
+}
+
+func TestSplicePlaceholderOwnLineVariants(t *testing.T) {
+	blk := renderBlock("b\n", meta())
+	cases := []struct{ name, in, want string }{
+		{"trailing blanks", "a\n" + Placeholder + "  \nz\n", "a\n" + blk + "z\n"},
+		{"crlf", "a\r\n" + Placeholder + "\r\nz\r\n", "a\r\n" + blk + "z\r\n"},
+		{"eof no newline", "a\n" + Placeholder, "a\n" + blk},
+		{"only line", Placeholder, blk},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := Splice([]byte(c.in), "b\n", meta())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(out) != c.want {
+				t.Fatalf("got %q want %q", out, c.want)
+			}
+			again, err := Splice(out, "b\n", meta())
+			if err != nil || string(again) != string(out) {
+				t.Fatalf("second Splice changed bytes: err=%v %q", err, again)
+			}
+		})
+	}
+}
+
+// A placeholder line must start in column 0. An indented placeholder sits
+// under a list item or inside an indented code block, and an unindented
+// block put there would change what the list or code block means.
+func TestSplicePlaceholderIndentedIsConfigError(t *testing.T) {
+	for _, in := range []string{
+		"a\n  " + Placeholder + "\nz\n",
+		"a\n\t" + Placeholder + "\nz\n",
+		"- item\n  " + Placeholder + "\n- next\n",
+		" " + Placeholder,
+	} {
+		out, err := Splice([]byte(in), "b\n", meta())
+		if !errors.Is(err, esc.ErrConfig) || out != nil {
+			t.Fatalf("in %q: out=%q err=%v, want ErrConfig", in, out, err)
+		}
+	}
+}
+
+func TestSplicePlaceholderInFrontmatter(t *testing.T) {
+	_, err := Splice([]byte("---\n"+Placeholder+"\n---\n# H\n"), "b\n", meta())
+	if !errors.Is(err, esc.ErrConfig) {
+		t.Fatalf("err = %v, want ErrConfig", err)
+	}
+}
+
+func TestSplicePlaceholderMentionThenLine(t *testing.T) {
+	in := "note: use " + Placeholder + " to place\n" + Placeholder + "\nend\n"
+	out, err := Splice([]byte(in), "b\n", meta())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "note: use " + Placeholder + " to place\n" + renderBlock("b\n", meta()) + "end\n"
+	if string(out) != want {
+		t.Fatalf("got %q want %q", out, want)
+	}
+}
+
+func TestSpliceExistingBlockIgnoresPlaceholderMention(t *testing.T) {
+	first, err := Splice(nil, "old\n", meta())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := "see " + Placeholder + " here\n" + string(first)
+	out, err := Splice([]byte(in), "new\n", meta())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "see " + Placeholder + " here\n" + renderBlock("new\n", meta())
+	if string(out) != want {
+		t.Fatalf("got %q want %q", out, want)
 	}
 }

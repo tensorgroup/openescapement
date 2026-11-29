@@ -68,18 +68,16 @@ func TestAmendedBlockReportsInSync(t *testing.T) {
 func TestDroppedMCPServerNotMisattributedAsAmendment(t *testing.T) {
 	packRepo := t.TempDir()
 	writeFiles(t, packRepo, map[string]string{
-		"org/pack.yaml": `schema: 1
-name: acme-mcp
-version: 1.0.0
-description: Acme MCP fixture
-mcp:
-  servers:
-    acme-paved-path:
-      command: npx
-      args: ["-y", "@acme/paved-path-mcp"]
-    acme-extra:
-      command: npx
-      args: ["-y", "@acme/extra-mcp"]
+		"org/pack.json": `{
+  "schema": 2,
+  "name": "acme-mcp",
+  "version": "1.0.0",
+  "description": "Acme MCP fixture",
+  "mcp": {"servers": {
+    "acme-paved-path": {"command": "npx", "args": ["-y", "@acme/paved-path-mcp"]},
+    "acme-extra": {"command": "npx", "args": ["-y", "@acme/extra-mcp"]}
+  }}
+}
 `,
 	})
 	gitIn(t, packRepo, "init", "-q", "-b", "main")
@@ -101,15 +99,15 @@ mcp:
 	// would trip the integrity check, per TestMovedTagFailsClosed), that
 	// drops acme-extra.
 	writeFiles(t, packRepo, map[string]string{
-		"org/pack.yaml": `schema: 1
-name: acme-mcp
-version: 2.0.0
-description: Acme MCP fixture
-mcp:
-  servers:
-    acme-paved-path:
-      command: npx
-      args: ["-y", "@acme/paved-path-mcp"]
+		"org/pack.json": `{
+  "schema": 2,
+  "name": "acme-mcp",
+  "version": "2.0.0",
+  "description": "Acme MCP fixture",
+  "mcp": {"servers": {
+    "acme-paved-path": {"command": "npx", "args": ["-y", "@acme/paved-path-mcp"]}
+  }}
+}
 `,
 	})
 	gitIn(t, packRepo, "add", "-A")
@@ -137,15 +135,14 @@ mcp:
 		if f.Local != engine.LocalNone {
 			t.Errorf("local axis = %q, want none (escapement's own not-yet-synced server misattributed as a team amendment): amendment=%+v", f.Local, f.Amendment)
 		}
-		// The managed axis reports in-sync here, not stale: acme-paved-path
-		// is the only key the v2.0.0 plan owns, its rendered content is
-		// identical between v1.0.0 and v2.0.0, and the owned-subset hash
-		// (render.OwnedMCPHash) is computed over that one key on both
-		// sides. The point under test is the local axis: acme-extra must
-		// not surface as a team amendment just because the pack dropped it
-		// and no sync has run yet to remove it from disk.
-		if f.State != engine.InSync {
-			t.Errorf("managed axis = %q, want in-sync", f.State)
+		// The managed axis reports stale (E1): acme-extra, which the pack
+		// dropped, is still on disk, and sync removes it. Status compares
+		// against the prior lock keys first, and the file matches what the
+		// last sync wrote, so it is stale, not altered. The local axis is
+		// the other point under test: acme-extra must not surface as a team
+		// amendment just because no sync has run yet to remove it.
+		if f.State != engine.Stale {
+			t.Errorf("managed axis = %q, want stale", f.State)
 		}
 	}
 	if !found {

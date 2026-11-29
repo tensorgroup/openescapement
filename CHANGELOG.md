@@ -7,7 +7,103 @@ tagged releases begin.
 
 ## [Unreleased]
 
+### Upgrade note (esc serve data dir)
+
+A data dir for `esc serve` made by a pre-release build has no `.seeded.json` record, so
+esc cannot prove `models.yaml` is unmodified and stops. Move `models.yaml` aside and run
+`esc serve` again.
+
+### Upgrade note (built-in skills)
+
+A repo that adds `builtin:esc` must pin the GitHub Action to the esc release that synced
+the built-in skills. Move the pin in the same commit whenever a newer release syncs them.
+CI must run that same release, for three reasons:
+
+- An older esc refuses the newer skills.
+- An esc from before the built-in pack fails on `builtin:esc`.
+- A newer esc reports the older skills as stale.
+
+Each of these fails `esc status --check`. Set the `version` input to the release tag. An
+empty `version` installs the action's own tag when that tag is a version, so a `uses:`
+ref such as `tensorgroup/openescapement@v0.2.0` also pins the release.
+
 ### Added
+- `tools/preview.sh` recaptures the `docs/start/` screenshot with headless Chrome. It
+  needs Chrome, so CI does not run it, and a human looks at each image before the commit.
+- A doc lint, `internal/cli/doclint_test.go`. It checks that each how-to has an "Ask your
+  agent" line and then a "Do it by hand" panel, that each skill name a doc uses is a real
+  skill, and that each install line and Action snippet pins a tag. It also ties the
+  playground diff in `docs/start/` to `examples/governed-service`.
+- The built-in pack `builtin:esc`. The esc binary embeds three skills, `esc-setup`,
+  `esc-configure`, and `esc-maintain`, that let a coding agent set up, configure, and
+  maintain esc in a repo. A repo opts in with `{"source": "builtin:esc"}` in `packs`, and
+  `esc sync` writes the skills to `.claude/skills` (and `.agents/skills` when that target
+  is on). The content is read from the binary through an `fs.FS`, never from a cache.
+  The pack takes no `ref` and no `trust`, and it is not policy: it never appears in a
+  managed block, `GOVERNANCE.md`, `esc render`, or `esc diff --against`. A config whose
+  only pack is `builtin:esc` gets no policy artifacts. The lock records the esc version
+  whose skills are on disk (`esc_version`). See `docs/reference.md`, "The built-in pack".
+- `esc init --with-skills`, `esc init --marker above|end`, and a TTY question,
+  `Add the esc skills to this repo? [y/N]`, asked before the marker question. The default
+  is no. `--with-skills` adds the built-in pack without a TTY. `--marker` writes the marker
+  into every eligible detected file without a TTY, and is a usage error (exit 2) where
+  git cannot vouch for the directory. The `init --json` result gains `skills` and
+  `marked`, which are always present.
+- `esc diff --json`, and a fuller `esc diff`. `esc diff` now shows every change that
+  `esc sync --force` would make: the files of a skill directory that it writes, adds, or
+  removes, each retired block, file, and skill directory, and each MCP server name that
+  it changes or removes. `--json` gives the same list as one object. The diff headers
+  name `actual/<path>` and `expected/<path>` only, with no temp directory in the path.
+- `builtin: true` on the `builtin:esc` entry of `packs[]` in `--json` reports.
+- A `version-behind` finding (kind `builtin-version`, subject `builtin:esc`). `esc status`
+  reports it when the esc that runs is older than the esc that wrote the built-in skills,
+  and `esc status --check` exits 1 on it.
+- A skill lint test. It checks every esc command, flag, error kind, and finding state
+  that a built-in skill names against the real CLI, so a renamed flag or a new kind fails
+  the build until the skills handle it.
+- An error object for agents. In `--json` mode, `sync`, `status`, `init`, and `update`
+  print one object to stdout when they fail: `{"error": {"kind", "exit", "detail"}}`,
+  with optional `file` and `pack` fields. The `kind` is one of ten fixed strings, such as
+  `containment`, `signature`, or `fetch`. A skill branches on `kind`, never on prose.
+  `init` and `update` get `--json` and print a small result object. Exit codes and human
+  output do not change, apart from the exit changes under Changed.
+- YAML to JSON. `pack.yaml`, `.escapement/config.yaml`, `sources.yaml`, and the
+  guidance `models.yaml` are now `pack.json`, `config.json`, `sources.json`, and
+  `models.json`. `schema` is `2` in `pack.json` and `config.json`; `sources.json` stays at
+  `1`. The engine now has no external dependency: `gopkg.in/yaml.v3` is gone, and only
+  the display-only `goldmark` remains.
+- An optional top-level `notes` string in `pack.json` and `config.json` replaces YAML
+  comments. esc never reads it.
+- A strict reader (`internal/strictjson`) for the four JSON files. It refuses unknown
+  keys, case variants of a key (`Trust`, `truſt`), duplicate keys at every depth, and
+  trailing data. MCP server entries keep their exact number digits.
+- An optional `owner` string on catalog entries. It must match the pack name rule. esc
+  never renders or reports it and keeps it through every write. Balancewheel will mark
+  its own entries with `"balancewheel"`.
+- An old-format stop. Any old YAML file stops `esc` before it writes anything, the
+  update-check log included, with an error that names the file and points to
+  `docs/reference.md`, "Converting from YAML". A file beside its JSON twin stops too.
+  An unmodified `models.yaml` that esc seeded is retired silently by `esc serve`. The
+  portal lists an old-format pack clone with its own problem line and no longer fails
+  the whole list.
+- Atomic saves for `config.json`, the lockfile, `pack.json`, and `sources.json`: a temp
+  file, then a rename. The file mode is kept. A symlink at the target is refused.
+  The update log and the outbox refuse a symlinked file.
+- Supply chain checks. CI pins Go 1.27.4 and exact GoReleaser, and `internal/releasecheck`
+  fails the build when a pin drifts. A CI-only `tools/` module holds the `govulncheck` gate
+  (`tools/vulngate`, with `govulncheck.allow` for reviewed exceptions). A weekly job runs
+  the fuzz targets (`tools/fuzz.sh`). It prints only target names and uploads no input,
+  because a public repo must not publish an input that may show a vulnerability.
+  Reproduce a failure locally with `esc-fuzz`.
+- Maintainer skills in `.claude/skills` and `.agents/skills`: `esc-release`,
+  `esc-verify-release`, `esc-vuln-triage`, `esc-fuzz`, and `esc-regen-docs`. A lint test
+  checks each skill against the real repo, and a mirror test checks that each `.agents`
+  copy is a regular file with the same bytes. `TestToolsGoModMatchesGoMod` and
+  `TestNoToolchainLine` keep `tools/go.mod` in step with `go.mod`.
+- Reproducible releases. The release workflow builds into a draft, rebuilds every binary
+  on a second runner with `tools/reproduce.sh`, and publishes only when the hashes match.
+  The release gains `binaries.txt`, a signed list of binary hashes. `VERIFYING.md` shows
+  how to rebuild and compare.
 - `examples/packs/google-models` 0.2.0 and the portal's Google guidance: the catalog adds
   Gemini 4 Neon (`gemini-4-neon`, GA 2026-11-18, $3/$15), Gemini 4 Carbon
   (`gemini-4-carbon`, GA 2026-11-10), and Gemini 4 Hydrogen (`gemini-4-hydrogen`, GA
@@ -318,6 +414,168 @@ tagged releases begin.
   `xhigh`, `max`) only for a stated need: a very complex or high-stakes task, a stuck problem, or a
   dispute that a `medium` run did not settle, and record the reason. The catalog note, the selection
   rule, the guidance, the routing example, and the Fable 5.2 starter say this.
+- Skill-first docs. Each how-to in the README, `docs/start/`, `VERIFYING.md`, and
+  `docs/reference.md` leads with an "Ask your agent" line that names the skill. The
+  commands and their real outputs sit in a collapsed "Do it by hand" panel. Every GitHub
+  Action snippet pins `tensorgroup/openescapement@vX.Y.Z` with `version: vX.Y.Z`, and
+  every install line pins a tag. The usage map shows the current Action (cosign and
+  `install.sh`) and shows the `rules` and `agents-skills` targets as built.
+- `.mcp.json` retirement. When no pack declares an MCP server, or the repo drops the
+  `mcp` target, `esc status` reports `.mcp.json` as `orphan`, `esc diff` lists the owned
+  servers it removes, and `esc sync` removes only those servers. The team's servers and
+  the file stay. A hand-edited owned server is left in place with the new skip cause
+  `orphan-mcp-edited`, and `--force` removes it. Before, sync dropped the lock entry and
+  left the servers in the file while `esc status --check` passed. A server that the pack
+  drops while others stay now makes `.mcp.json` `stale` (or `altered` with a hand edit),
+  not `in-sync`.
+- A skill directory with a missing pack file and another pack file still on disk is
+  `altered` with an `alteration`, so a plain sync leaves it and keeps the lock entry, and
+  `--force` restores the files. This reverses the earlier rule, in which sync restored
+  every file and an edit to the other file was lost.
+- A file where a new skill directory goes, and a team directory where a new pack version
+  puts a file in a skill directory, are `occupied` (cause `unmanaged-dir-at-target` and
+  `team-file-at-pack-path`). Before, both stopped `esc status`, `esc sync`, and
+  `esc diff` with exit 4 (kind `containment`).
+- `esc init` writes `outbox.jsonl` into `.escapement/.gitignore` beside
+  `update-log.jsonl`, and the telemetry outbox writer adds the line when it is missing.
+  Before, a repo whose update check never ran could commit queued reports.
+- `esc init` checks each file again right before it writes the marker, after the TTY
+  answers, and skips a file that changed with its reason. An explicit empty `--marker=`
+  is a usage error (exit 2), and a bare repository counts as a directory git cannot
+  vouch for.
+- An older esc refuses to sync different built-in skills. When the lock's `esc_version`
+  is a release and the running esc is an older release or a dev build, `esc sync` writes
+  nothing and exits 1, kind `constraint`, unless `--force`. `esc sync --force` installs
+  the running binary's skills and records its version.
+- Hand-edit detection on a skill upgrade. For a skill directory with a lock entry, sync
+  now hashes the files that the earlier pack version provided, so an upgrade that adds a
+  file no longer overwrites an edit to an old file. A file the team added where the pack
+  now puts one is skipped with the new cause `team-file-at-pack-path`, and `--force` never
+  overwrites it. This applies to the skills of every pack.
+- Marker eligibility. `esc init` writes the marker only into a regular file that git
+  tracks and that has no uncommitted changes. An ignored file and a symlink are now
+  skipped too, each with a one-line reason, and an untracked file is reported as not
+  tracked. Outside a git repository the TTY path keeps its
+  no-undo note and its explicit yes.
+- `config.json` no longer writes an empty `"ref"`. Both forms decode the same.
+  `examples/governed-service/.escapement/config.json` is now in that form.
+- `esc diff` prints less for a whole file that is `occupied` (a file escapement did not
+  write, at a path it would write): `esc sync --force` never writes it, so the diff no
+  longer shows it. `esc status` still reports it as `occupied`.
+- Fixes to phases 1 to 3 from the plan review:
+  - A pack subdirectory (`source//subdir`) must be a clean relative path with no `..`
+    element and no `.git` element in any case, and must not run through a symlink in the
+    checkout. Every refusal is kind `containment`, exit 4.
+  - `esc status` and `esc sync` check the path of every planned skill file before they
+    read it. A path that runs through a symlink, or through a file that escapement does
+    not own (a file the team added where the pack now puts a directory), is kind
+    `containment`, exit 4. A file the team added at the pack's own file path is a skip
+    instead (exit 0, cause `team-file-at-pack-path`). A file that the earlier pack
+    version provided is removed before the write.
+  - Rule-file frontmatter with a quoted value left open at the end of a line is refused.
+  - A `pack.json` `version` must be one token (letters, digits, `.`, `+`, and `-`).
+  - Constraint checks and skill copies use the planned file list, and a skill directory
+    skips a `.git` entry in any case.
+  - A whitespace-only `.mcp.json` counts as empty. `esc init --json` prints no stderr
+    notice. The GitHub Action warns when the `version` input is `latest`.
+- Exit-code changes (phase 3, errors an agent can read), each exactly:
+  - `esc status` exits 4 on a lockfile `Files` entry that escapes its directory, resolves
+    to it, or runs through a symlink. It reported an orphan finding before.
+  - Any command that reads a lockfile that is itself a symlink exits 4. It read through
+    the link before.
+  - `esc status` exits 4 when `.escapement` is a symlink. It exited 0 before. `esc sync`
+    already refused this.
+  - `esc init` on a symlinked `.escapement` exits 4 (containment). It reported that
+    `config.json` already exists. On a non-directory `.escapement` only the kind is new:
+    init already exited 4 on that path.
+  - Every command that loads the config (`sync`, `status`, `update`, `init`, `diff`,
+    `render`) refuses a symlinked or non-directory `.escapement` (exit 4, containment)
+    before it reads through it. A symlinked `.escapement` that holds a bad `config.json` or
+    a `config.yaml` exited 2 (kind `config` or `old-format`) before. On a non-directory
+    `.escapement` the exit stays 4 and the text is now `<dir> is not a directory`.
+  - A `config.json` that is itself a symlink exits 4 (containment). It was read through
+    the link before, so `esc status` and `esc sync` exited 0 on it. A deliberately
+    symlinked config stops working.
+  - `esc status` exits 4 (containment) on a symlinked or dangling managed skill
+    directory, on a symlinked or escaping path of a lockfile entry the pack no longer
+    provides, and on a lockfile `Files` entry of an active skill directory that escapes,
+    runs through a symlink, or is not canonical. It exited 0 or 1 before. `esc sync`
+    already refused each of these.
+  - `esc status` and `esc sync` exit 4 (containment) on a noncanonical lockfile `Files`
+    entry (`./a`, `a//b`, `sub/../a`, `/a`). Both exited 0 before, and sync used the
+    cleaned path.
+  - `esc status` and `esc sync` exit 4 (containment) on a hostile `Files` entry of a
+    retired skill directory that is already gone. Both exited 0 before.
+  - A pack whose skill directory holds a file with a non-canonical name (a backslash, or
+    a name `path.Clean` changes) is refused at plan time, exit 4, kind `manifest`, before
+    any write. Such a pack used to sync, and the recorded lockfile entry then stopped every
+    later `esc status` and `esc sync`. A Windows checkout cannot hold such a name.
+  - `esc status` exits 4 (containment) on a retired lockfile skill-directory entry that
+    escapement does not own. It reported an `orphan` finding (exit 0, or 1 with `--check`)
+    that told the user to delete the entry. `esc sync` already refused it with exit 4.
+  - `esc sync` checks every artifact path and every lockfile entry before it writes
+    anything. A refused sync wrote the artifacts before the refusal; it writes nothing
+    now. The exit stays 4.
+  - The `.escapement` symlink refusal reads "refusing to read or write under <dir>: it is
+    a symlink" (it read "refusing to write under"), and a symlinked `config.json` reads
+    "refusing to read <path>: it is a symlink".
+- Exit-code changes (phase 2, YAML to JSON), each exactly:
+  - A `config.json` that exists and fails to decode or validate exits 2 (`ErrConfig`). A bad
+    `config.yaml` exited 4. This includes an unknown name in `targets`, which exited 4
+    before, and every other semantic check.
+  - A missing `config.json` still exits 4.
+  - A bad `pack.json` or `sources.json` is `ErrManifest`, exit 4, as before.
+  - A lockfile that fails to decode (bad JSON, a duplicate key, a case variant of a key)
+    is a plain error, exit 4. Exit 3 stays reserved for pack integrity.
+  - An old `config.yaml` exits 2. An old `pack.yaml` or `sources.yaml` exits 4. An edited
+    `models.yaml` in the `esc serve` data dir exits 2; a seed error exited 4 before. Its
+    message starts `invalid server data`, not `invalid repo config`: the file is server
+    data. A symlink at `models.yaml` is the same stop.
+  - `sources.yaml` is author provenance. Consumer `sync`, `status`, `diff`, and `render`
+    never read it. The author commands and the portal's publish and add-fragment actions
+    stop on it before they write.
+  - A broken config no longer writes an `error` entry to `.escapement/update-log.jsonl`,
+    because the plan runs before the update check.
+- Rule-file frontmatter is read by one strict reader that fails closed. It is stricter
+  than the YAML parser was:
+  - `targets` takes one form, `targets: [a, b]`, on one line at column 0. `targets: []`
+    is an error. A second `targets` or `paths` key is an error. A trailing comment on the
+    `targets` line (`targets: [claude] # c`) and quoted target names
+    (`targets: ["claude"]`) are refused.
+  - A fence line that is not exactly `---` is an error: trailing text or a comment after
+    the dashes, or blank lines before the fence. A file that opens with `---` and has no
+    closing fence is an error. A body-only file that begins with blank lines and then
+    `---` is now an error.
+  - A tag on a key or a list item, an explicit `?` key, a line that starts with `: `, an
+    alias at a key position, a merge key (`<<`), and a flow key such as `{"targets"}` are
+    refused. A `?` at any key position is refused, with or without a space after it
+    (`{?"targets": x}`).
+  - A flow collection (`[` or `{`) that continues onto a later line is refused. Write it
+    on one line.
+  - The first line must be a `key: value` line at column 0. An indented first line, a
+    first line that is a flow collection (`{a: 1}`), node properties alone on the first
+    line (`&a`), properties then `]`, `}`, or `,` (`&a]`), a block scalar header (`|`,
+    `>`), a scalar with no key (`"x"`), and a sequence entry (`- x`, `&a - x: 1`) are
+    refused: yaml.v3 reads the rest of such frontmatter differently, or refuses it.
+  - A plain `paths` entry that YAML reads as a number (`0XA`, `0O7`, `1e5`) is refused.
+    Quote it.
+  - The word `targets` or `paths` in the value of another key is refused until the author
+    quotes the value. A line of a block scalar (`|` or `>`) that holds either word cannot
+    be quoted, so rewrite that line. A block scalar line that opens a `[` or `{` and does not
+    close it on that line is refused too.
+  - Extra spaces after `- ` in a `paths:` item are dropped, as YAML drops them.
+  - A `paths:` list at indent 0 must be the last key.
+  - The splitter accepts a BOM and an empty frontmatter, and needs the closing fence to
+    use the opening line's ending. A file with a CRLF opening fence and an LF closing
+    fence is unterminated.
+- Rendered `.claude/rules` files write `paths:` as double-quoted, two-space indented list
+  items. The bytes differ from the old output, so each governed repo re-syncs once.
+- Release archives now carry fixed file times, so a rebuild gives the same bytes.
+- The Homebrew cask is published only after the release is verified.
+- The GitHub Action installs a cosign-verified release. It runs on Linux and macOS
+  runners only.
+- The action's `version` input must be a release tag. With no `version`, an action ref
+  that is a SHA or a branch installs the latest release and prints a warning.
 - The whole-file occupied gate and orphan pass now cover every `KindFile`
   artifact, `GOVERNANCE.md` included: a repo that already has its own
   `GOVERNANCE.md` is reported `occupied` and is no longer overwritten silently
@@ -445,6 +703,71 @@ tagged releases begin.
   hash-equal short-circuit), the same as `GOVERNANCE.md` already was.
 
 ### Fixed
+- Rule-file frontmatter that YAML reads in a different way is refused. An open quote
+  after a flow key (`[a]: 'hello`) can hide a later `paths:` or `targets:` line from
+  YAML. Text after a closed quote that follows a flow key is refused too. So is a first
+  line that does not open a block mapping, for example `|`, `>`, `- x`, or a quoted
+  scalar. Before, esc read a scope from each of these that YAML tools do not see.
+- A directory at a whole-file path (`GOVERNANCE.md` or a rule file) with no lock entry is
+  `occupied`. `esc status` reports it, `esc status --check` exits 1, and `esc sync`
+  skips it with cause `unmanaged-file-at-target` and exits 0. Before, each command
+  exited 4 when it read the directory. With a lock entry, each command still exits 4,
+  before any write, and the message says to move the directory aside.
+- An unmanaged directory at a skill path, with no lock entry, is `occupied` (cause
+  `unmanaged-dir-at-target`) also when it holds a symlink where the pack puts a file, or
+  a file where the pack puts a directory. Before, `esc status` and `esc sync` exited 4
+  (kind `containment`). With a lock entry, these paths are still containment refusals.
+- `esc sync --json` builds its report from the plan that it applied, with no second
+  fetch. `esc sync` publishes from that plan too. Before, a pack source that changed or
+  went away after the write gave an error object (exit 4) after a successful sync.
+- The `docs/start/` drift playground gives the correct hunk counts when lines follow the
+  managed block, and shows the hunk tail of the example. The README `esc sync` cell says
+  7 artifacts.
+- The error for an unacknowledged custom target now shows the line to add to
+  `config.json` as a JSON array, `"allow_custom_target_files": ["<file>"]`. Before, it
+  showed a YAML list line.
+- `esc sync` now prints a remedy of its own for a retired `.mcp.json` entry with an
+  edited owned server: `esc diff --json` lists the owned servers, and
+  `esc sync --force` removes them. Before, it printed the hand-edit remedy.
+- The `esc init` marker write and the `esc pack add-skill` rollback of `pack.json` now
+  use the same atomic save as the other files. A symlink at the path is refused (exit
+  4), also when it appears after the earlier checks. Before, the rename replaced the
+  symlink.
+- `tools/reproduce.sh` sets `GOWORK=off` and `GOENV=off`, so a `go.work` file or a go
+  env file on the host cannot change a rebuild.
+- `esc diff` writes its scratch files at fixed names. Before, a lockfile path that
+  `path.Join` cleans, such as `x/../CLAUDE.md`, could name a file outside the temp
+  directory or make both sides one file. A lockfile entry whose path is not canonical,
+  of any kind, and an entry at a planned path with another kind, are now containment
+  refusals (exit 4) in `esc status`, `esc sync`, and `esc diff`.
+- A rule or skill path in `pack.json` with a `.git` element in any case is refused (kind
+  `manifest`, exit 4). The pack hash skips `.git`, so the bytes under it were not covered.
+- A skill upgrade that stopped part way through its writes now converges. A file at a new
+  pack path with exactly the pack's bytes is the pack's, not a team file.
+- `builtin:esc` with no skills target records no esc version, so an older esc no longer
+  refuses over skills that are not on disk.
+- `esc diff` reads the `mcpServers` key of `.mcp.json` exactly, as sync does. A user key
+  that differs only in case no longer changes the preview or fails it.
+- Skill entries in `pack.json` no longer escape `<`, `>`, and `&` as `\u003c` and the
+  like when esc writes them. `pack.json`, `config.json`, and `sources.json` have no HTML
+  escaping. The lockfile keeps `json.MarshalIndent`, which escapes them, by design, so its
+  bytes do not churn.
+- `.mcp.json`: number literals in entries you do not own are kept as written. Before,
+  they went through float64, so large integers were rounded. `esc status` reads the same
+  literals, so a value such as `1e400` no longer fails status after a sync. A `null` file
+  now merges where before it crashed. Trailing data after the JSON document is refused.
+- A rule body that contains a block marker (`<!-- escapement:begin ` or
+  `<!-- escapement:end -->`) is now refused at plan time with a pack-defect error (exit 4).
+  Before, sync wrote a managed block that no later run could read back.
+- A block placeholder (`<!-- escapement:block -->`) must be alone on its line, start in
+  column 0, and sit outside YAML frontmatter. The whole line is replaced by the block, so a
+  placeholder at the end of a file with no newline no longer corrupts the file. A file
+  whose only placeholders are mid-line, indented, or in frontmatter is refused with a
+  config error (exit 2). An indented placeholder is refused because an unindented block in
+  its place would change a list or code block. `esc init` uses the same check: for such a
+  file it says to move the placeholder to its own line and does not promise an insert. `esc status` and
+  `esc diff` also exit 2 on such a file. A file that already holds a block ignores
+  placeholder text, as before.
 - CRLF instruction files: leading YAML frontmatter with CRLF line endings is
   now recognized, so sync's top placement and the `esc init` marker offer
   insert below the fence instead of above it (which silently demoted the
@@ -466,6 +789,17 @@ tagged releases begin.
   reports what sync will actually do. The entry is reported even when the
   directory itself is already gone, because sync refuses on ownership before
   it ever looks at the disk.
+
+### Security
+- Signature checks now name the exact signer. The `verify` job of `release.yml`,
+  `install.sh`, and `VERIFYING.md` matched the signer with a pattern over every tag of
+  the release workflow. `binaries.txt` names no version, so a signed copy from an older
+  release also verified for a newer tag. Each check now uses `--certificate-identity`
+  with the one tag in it. The `verify` job and `VERIFYING.md` also add
+  `--certificate-github-workflow-sha`, so cosign checks that the workflow ran on the
+  commit of the tag. `install.sh` does not know that commit, so it checks the identity
+  only. A release test fails when a workflow, `install.sh`, or `VERIFYING.md` uses
+  `--certificate-identity-regexp`.
 
 Planned — see `docs/roadmap/`:
 - v0.2: MCP server surface (live policy queries, connection telemetry, agent-initiated registration)

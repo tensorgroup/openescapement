@@ -5,15 +5,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/config"
 )
 
-// newCustomPackRepo builds a git pack repo whose pack.yaml declares the given
+// newCustomPackRepo builds a git pack repo whose pack.json declares the given
 // custom targets and whose one fragment explicitly names fragTargets.
-func newCustomPackRepo(t *testing.T, name, version, packYAMLBody, fragment string) string {
+func newCustomPackRepo(t *testing.T, name, version, packManifestBody, fragment string) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"pack.yaml":     packYAMLBody,
+		"pack.json":     packManifestBody,
 		"rules/main.md": fragment,
 	})
 	gitIn(t, dir, "init", "-q", "-b", "main")
@@ -27,27 +29,33 @@ func newCustomPackRepo(t *testing.T, name, version, packYAMLBody, fragment strin
 	return dir
 }
 
-const copilotPackYAML = `schema: 1
-name: acme-org
-version: 1.0.0
-custom_targets:
-  - name: copilot
-    file: .github/copilot-instructions.md
-    doc: https://docs.github.com/copilot
-    description: Copilot instructions.
-rules:
-  - rules/main.md
+const copilotPackJSON = `{
+  "schema": 2,
+  "name": "acme-org",
+  "version": "1.0.0",
+  "custom_targets": [
+    {"name": "copilot", "file": ".github/copilot-instructions.md", "doc": "https://docs.github.com/copilot", "description": "Copilot instructions."}
+  ],
+  "rules": ["rules/main.md"]
+}
 `
 
 const copilotFragment = "---\ntargets: [claude, copilot]\n---\n## Copilot rule\nUse Vault.\n"
 
+// customConfig renders a config.json pinning packRepo at ref, with extra
+// JSON members (for example `"targets": ["claude"]`) appended.
+func customConfig(t *testing.T, packRepo, ref, extra string) string {
+	t.Helper()
+	return withMembers(testConfig(t, config.Config{Packs: unsignedPacks(ref, "file://"+packRepo)}), extra)
+}
+
 // governedWith writes a governed repo pinning packRepo (root of the git repo,
-// pack.yaml at repo root -> no //subdir), with the given extra config lines.
+// pack.json at repo root -> no //subdir), with the given extra config lines.
 func governedWith(t *testing.T, packRepo, ref, extra string) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		".escapement/config.yaml": "schema: 1\npacks:\n  - source: file://" + packRepo + "\n    ref: " + ref + "\n    trust: unsigned\n" + extra,
+		".escapement/config.json": customConfig(t, packRepo, ref, extra),
 		"CLAUDE.md":               "# Team notes\n",
 	})
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
@@ -55,7 +63,7 @@ func governedWith(t *testing.T, packRepo, ref, extra string) string {
 }
 
 func TestCustomTargetAcknowledgmentGate(t *testing.T) {
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, copilotFragment)
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, copilotFragment)
 
 	// Without acknowledgment: sync fails closed, exit 1, names pack + target + file.
 	root := governedWith(t, repo, "v1.0.0", "")
@@ -65,11 +73,15 @@ func TestCustomTargetAcknowledgmentGate(t *testing.T) {
 	}
 	for _, want := range []string{
 		"copilot", "acme-org", ".github/copilot-instructions.md", "allow_custom_target_files",
-		"  - .github/copilot-instructions.md", // copy-pasteable YAML list line (§2.3)
+		// config.json is JSON: the copy-pasteable line is a JSON array (§2.3).
+		`"allow_custom_target_files": [".github/copilot-instructions.md"]`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("error missing %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "  - .github/copilot-instructions.md") {
+		t.Errorf("error still shows a YAML list line for a JSON config:\n%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".github", "copilot-instructions.md")); !os.IsNotExist(err) {
 		t.Error("file must not be written when unacknowledged (fail closed, not skip)")
@@ -81,7 +93,7 @@ func TestCustomTargetAcknowledgmentGate(t *testing.T) {
 	}
 
 	// With acknowledgment: sync succeeds and lands the block beside seeded content.
-	root2 := governedWith(t, repo, "v1.0.0", "allow_custom_target_files:\n  - .github/copilot-instructions.md\n")
+	root2 := governedWith(t, repo, "v1.0.0", `"allow_custom_target_files": [".github/copilot-instructions.md"]`)
 	writeFiles(t, root2, map[string]string{".github/copilot-instructions.md": "# Existing user content\n"})
 	if code, out := run(t, root2, "sync"); code != 0 {
 		t.Fatalf("acknowledged sync exit %d:\n%s", code, out)
@@ -110,14 +122,9 @@ func TestCustomTargetAcknowledgmentGate(t *testing.T) {
 func TestCustomTargetOwnershipIsolation(t *testing.T) {
 	// A second pack whose fragment names copilot but does NOT declare it: fails
 	// at load as a foreign reference (exit 1).
-	foreignYAML := `schema: 1
-name: team-pack
-version: 1.0.0
-rules:
-  - rules/main.md
-`
-	repo := newCustomPackRepo(t, "team-pack", "1.0.0", foreignYAML, "---\ntargets: [copilot]\n---\nbody\n")
-	root := governedWith(t, repo, "v1.0.0", "allow_custom_target_files:\n  - .github/copilot-instructions.md\n")
+	foreignJSON := `{"schema":2,"name":"team-pack","version":"1.0.0","rules":["rules/main.md"]}`
+	repo := newCustomPackRepo(t, "team-pack", "1.0.0", foreignJSON, "---\ntargets: [copilot]\n---\nbody\n")
+	root := governedWith(t, repo, "v1.0.0", `"allow_custom_target_files": [".github/copilot-instructions.md"]`)
 	if code, out := run(t, root, "sync"); code != 1 || !strings.Contains(out, "copilot") {
 		t.Fatalf("foreign fragment reference should fail exit 1, got %d:\n%s", code, out)
 	}
@@ -125,8 +132,8 @@ rules:
 
 func TestCustomTargetEmptyFrontmatterNeverRenders(t *testing.T) {
 	// Fragment with no targets: applies to built-ins only, never the custom file.
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, "## Plain rule\nno frontmatter\n")
-	root := governedWith(t, repo, "v1.0.0", "allow_custom_target_files:\n  - .github/copilot-instructions.md\n")
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, "## Plain rule\nno frontmatter\n")
+	root := governedWith(t, repo, "v1.0.0", `"allow_custom_target_files": [".github/copilot-instructions.md"]`)
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync exit %d:\n%s", code, out)
 	}
@@ -145,33 +152,14 @@ func TestCustomTargetEmptyFrontmatterNeverRenders(t *testing.T) {
 
 func TestCustomTargetCollisions(t *testing.T) {
 	// Two packs declaring the same custom file: collision, exit 1, names both.
-	p1YAML := `schema: 1
-name: org-pack
-version: 1.0.0
-custom_targets:
-  - name: copilot
-    file: SHARED.md
-rules:
-  - rules/main.md
-`
-	p2YAML := `schema: 1
-name: team-pack
-version: 1.0.0
-custom_targets:
-  - name: helper
-    file: SHARED.md
-rules:
-  - rules/main.md
-`
-	r1 := newCustomPackRepo(t, "org-pack", "1.0.0", p1YAML, "---\ntargets: [copilot]\n---\nbody\n")
-	r2 := newCustomPackRepo(t, "team-pack", "1.0.0", p2YAML, "---\ntargets: [helper]\n---\nbody\n")
+	p1JSON := `{"schema":2,"name":"org-pack","version":"1.0.0","custom_targets":[{"name":"copilot","file":"SHARED.md"}],"rules":["rules/main.md"]}`
+	p2JSON := `{"schema":2,"name":"team-pack","version":"1.0.0","custom_targets":[{"name":"helper","file":"SHARED.md"}],"rules":["rules/main.md"]}`
+	r1 := newCustomPackRepo(t, "org-pack", "1.0.0", p1JSON, "---\ntargets: [copilot]\n---\nbody\n")
+	r2 := newCustomPackRepo(t, "team-pack", "1.0.0", p2JSON, "---\ntargets: [helper]\n---\nbody\n")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		".escapement/config.yaml": "schema: 1\npacks:\n" +
-			"  - source: file://" + r1 + "\n    ref: v1.0.0\n    trust: unsigned\n" +
-			"  - source: file://" + r2 + "\n    ref: v1.0.0\n    trust: unsigned\n" +
-			"allow_custom_target_files:\n  - SHARED.md\n",
-		"CLAUDE.md": "# t\n",
+		".escapement/config.json": testConfig(t, config.Config{Packs: unsignedPacks("v1.0.0", "file://"+r1, "file://"+r2), AllowCustomTargetFiles: []string{"SHARED.md"}}),
+		"CLAUDE.md":               "# t\n",
 	})
 	t.Setenv("ESC_CACHE_DIR", t.TempDir())
 	code, out := run(t, dir, "sync")
@@ -184,27 +172,19 @@ rules:
 }
 
 func TestCustomTargetInvalidDefinition(t *testing.T) {
-	badYAML := `schema: 1
-name: acme-org
-version: 1.0.0
-custom_targets:
-  - name: copilot
-    file: .claude/commands/x.md
-rules:
-  - rules/main.md
-`
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", badYAML, "---\ntargets: [copilot]\n---\nbody\n")
-	root := governedWith(t, repo, "v1.0.0", "allow_custom_target_files:\n  - .claude/commands/x.md\n")
+	badJSON := `{"schema":2,"name":"acme-org","version":"1.0.0","custom_targets":[{"name":"copilot","file":".claude/commands/x.md"}],"rules":["rules/main.md"]}`
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", badJSON, "---\ntargets: [copilot]\n---\nbody\n")
+	root := governedWith(t, repo, "v1.0.0", `"allow_custom_target_files": [".claude/commands/x.md"]`)
 	if code, out := run(t, root, "sync"); code != 1 {
 		t.Fatalf("invalid custom-target definition should exit 1, got %d:\n%s", code, out)
 	}
 }
 
 func TestCustomTargetFilterInteraction(t *testing.T) {
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, copilotFragment)
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, copilotFragment)
 	// targets filter excludes copilot: the custom file is not rendered.
 	root := governedWith(t, repo, "v1.0.0",
-		"targets: [claude]\nallow_custom_target_files:\n  - .github/copilot-instructions.md\n")
+		`"targets": ["claude"], "allow_custom_target_files": [".github/copilot-instructions.md"]`)
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync exit %d:\n%s", code, out)
 	}
@@ -219,9 +199,9 @@ func TestCustomTargetFilterInteraction(t *testing.T) {
 // excluded by the targets filter — the acknowledgment gate must not even
 // consider it.
 func TestCustomTargetFilterExemptsAcknowledgment(t *testing.T) {
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, copilotFragment)
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, copilotFragment)
 	// targets filter excludes copilot; no allow_custom_target_files entry at all.
-	root := governedWith(t, repo, "v1.0.0", "targets: [claude]\n")
+	root := governedWith(t, repo, "v1.0.0", `"targets": ["claude"]`)
 	code, out := run(t, root, "sync")
 	if code != 0 {
 		t.Fatalf("filtered-out custom target should need no acknowledgment, exit %d:\n%s", code, out)
@@ -235,8 +215,8 @@ func TestCustomTargetFilterExemptsAcknowledgment(t *testing.T) {
 }
 
 func TestCustomTargetDeterministic(t *testing.T) {
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, copilotFragment)
-	root := governedWith(t, repo, "v1.0.0", "allow_custom_target_files:\n  - .github/copilot-instructions.md\n")
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, copilotFragment)
+	root := governedWith(t, repo, "v1.0.0", `"allow_custom_target_files": [".github/copilot-instructions.md"]`)
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync: %d\n%s", code, out)
 	}
@@ -254,8 +234,8 @@ func TestCustomTargetDeterministic(t *testing.T) {
 }
 
 func TestCustomTargetSymlinkRefusal(t *testing.T) {
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, copilotFragment)
-	root := governedWith(t, repo, "v1.0.0", "allow_custom_target_files:\n  - .github/copilot-instructions.md\n")
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, copilotFragment)
+	root := governedWith(t, repo, "v1.0.0", `"allow_custom_target_files": [".github/copilot-instructions.md"]`)
 	// Make .github a symlink to an out-of-repo directory.
 	outside := t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(root, ".github")); err != nil {
@@ -281,8 +261,8 @@ func TestCustomTargetSymlinkRefusal(t *testing.T) {
 
 func TestOrphanBlockRemoval(t *testing.T) {
 	// v1 defines copilot; sync writes the block into a file with user content.
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, copilotFragment)
-	root := governedWith(t, repo, "v1.0.0", "allow_custom_target_files:\n  - .github/copilot-instructions.md\n")
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, copilotFragment)
+	root := governedWith(t, repo, "v1.0.0", `"allow_custom_target_files": [".github/copilot-instructions.md"]`)
 	writeFiles(t, root, map[string]string{".github/copilot-instructions.md": "# Existing user content\n"})
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("initial sync: %d\n%s", code, out)
@@ -294,10 +274,10 @@ func TestOrphanBlockRemoval(t *testing.T) {
 	// custom_targets. Here we just drop acknowledgment AND the filter so the
 	// block is orphaned. Repin to a pack version that no longer defines it.
 	repo2 := newCustomPackRepo(t, "acme-org", "2.0.0",
-		"schema: 1\nname: acme-org\nversion: 2.0.0\nrules:\n  - rules/main.md\n",
+		`{"schema":2,"name":"acme-org","version":"2.0.0","rules":["rules/main.md"]}`,
 		"## Claude rule\nbody\n")
 	writeFiles(t, root, map[string]string{
-		".escapement/config.yaml": "schema: 1\npacks:\n  - source: file://" + repo2 + "\n    ref: v2.0.0\n    trust: unsigned\n",
+		".escapement/config.json": testConfig(t, config.Config{Packs: unsignedPacks("v2.0.0", "file://"+repo2)}),
 	})
 	_ = repo // v1 repo no longer referenced
 
@@ -329,8 +309,8 @@ func TestOrphanBlockRemoval(t *testing.T) {
 func TestOrphanBlockByteEmptyDeletion(t *testing.T) {
 	// Same as above but the custom file had NO user content, so removing the
 	// block leaves it byte-empty and the file is deleted.
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, copilotFragment)
-	root := governedWith(t, repo, "v1.0.0", "allow_custom_target_files:\n  - .github/copilot-instructions.md\n")
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, copilotFragment)
+	root := governedWith(t, repo, "v1.0.0", `"allow_custom_target_files": [".github/copilot-instructions.md"]`)
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("initial sync: %d\n%s", code, out)
 	}
@@ -338,10 +318,10 @@ func TestOrphanBlockByteEmptyDeletion(t *testing.T) {
 		t.Fatalf("expected custom file after first sync: %v", err)
 	}
 	repo2 := newCustomPackRepo(t, "acme-org", "2.0.0",
-		"schema: 1\nname: acme-org\nversion: 2.0.0\nrules:\n  - rules/main.md\n",
+		`{"schema":2,"name":"acme-org","version":"2.0.0","rules":["rules/main.md"]}`,
 		"## Claude rule\nbody\n")
 	writeFiles(t, root, map[string]string{
-		".escapement/config.yaml": "schema: 1\npacks:\n  - source: file://" + repo2 + "\n    ref: v2.0.0\n    trust: unsigned\n",
+		".escapement/config.json": testConfig(t, config.Config{Packs: unsignedPacks("v2.0.0", "file://"+repo2)}),
 	})
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("re-sync: %d\n%s", code, out)
@@ -361,9 +341,9 @@ func TestOrphanBlockByteEmptyDeletion(t *testing.T) {
 // intentionally case-insensitive selection step instead of silently no-oping
 // between the two).
 func TestCustomTargetFilterCaseInsensitive(t *testing.T) {
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, copilotFragment)
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, copilotFragment)
 	root := governedWith(t, repo, "v1.0.0",
-		"targets: [COPILOT]\nallow_custom_target_files:\n  - .github/copilot-instructions.md\n")
+		`"targets": ["COPILOT"], "allow_custom_target_files": [".github/copilot-instructions.md"]`)
 	code, out := run(t, root, "sync")
 	if code != 0 {
 		t.Fatalf("sync exit %d:\n%s", code, out)
@@ -386,16 +366,16 @@ func TestCustomTargetDiffAgainst(t *testing.T) {
 	// visible exclusively through the custom target's diff — isolating the
 	// assertion from the built-in claude diff path.
 	v1Fragment := "---\ntargets: [copilot]\n---\n## Copilot rule\nUse Vault.\n"
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, v1Fragment)
-	root := governedWith(t, repo, "v1.0.0", "allow_custom_target_files:\n  - .github/copilot-instructions.md\n")
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, v1Fragment)
+	root := governedWith(t, repo, "v1.0.0", `"allow_custom_target_files": [".github/copilot-instructions.md"]`)
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync: %d\n%s", code, out)
 	}
 
 	// Publish v2.0.0 with changed custom-target content.
-	v2YAML := strings.Replace(copilotPackYAML, "version: 1.0.0", "version: 2.0.0", 1)
+	v2JSON := strings.Replace(copilotPackJSON, `"version": "1.0.0"`, `"version": "2.0.0"`, 1)
 	v2Fragment := "---\ntargets: [copilot]\n---\n## Copilot rule\nUse LastPass.\n"
-	writeFiles(t, repo, map[string]string{"pack.yaml": v2YAML, "rules/main.md": v2Fragment})
+	writeFiles(t, repo, map[string]string{"pack.json": v2JSON, "rules/main.md": v2Fragment})
 	gitIn(t, repo, "add", "-A")
 	gitIn(t, repo, "commit", "-q", "-m", "v2")
 	gitIn(t, repo, "tag", "-a", "v2.0.0", "-m", "v2")
@@ -421,15 +401,15 @@ func TestCustomTargetDiffAgainstFilteredOut(t *testing.T) {
 	// it, so claude never sees this content either — the whole diff must be
 	// empty even though the custom target's content changed between refs.
 	v1Fragment := "---\ntargets: [copilot]\n---\n## Copilot rule\nUse Vault.\n"
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, v1Fragment)
-	root := governedWith(t, repo, "v1.0.0", "targets: [claude]\n")
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, v1Fragment)
+	root := governedWith(t, repo, "v1.0.0", `"targets": ["claude"]`)
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync: %d\n%s", code, out)
 	}
 
-	v2YAML := strings.Replace(copilotPackYAML, "version: 1.0.0", "version: 2.0.0", 1)
+	v2JSON := strings.Replace(copilotPackJSON, `"version": "1.0.0"`, `"version": "2.0.0"`, 1)
 	v2Fragment := "---\ntargets: [copilot]\n---\n## Copilot rule\nUse LastPass.\n"
-	writeFiles(t, repo, map[string]string{"pack.yaml": v2YAML, "rules/main.md": v2Fragment})
+	writeFiles(t, repo, map[string]string{"pack.json": v2JSON, "rules/main.md": v2Fragment})
 	gitIn(t, repo, "add", "-A")
 	gitIn(t, repo, "commit", "-q", "-m", "v2")
 	gitIn(t, repo, "tag", "-a", "v2.0.0", "-m", "v2")
@@ -457,8 +437,8 @@ func TestCustomTargetDiffAgainstFilteredOut(t *testing.T) {
 //
 // Bytes outside the block must still be preserved exactly, in every branch.
 func TestOrphanBlockHandEditIsNotSilentlyDeleted(t *testing.T) {
-	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackYAML, copilotFragment)
-	root := governedWith(t, repo, "v1.0.0", "allow_custom_target_files:\n  - .github/copilot-instructions.md\n")
+	repo := newCustomPackRepo(t, "acme-org", "1.0.0", copilotPackJSON, copilotFragment)
+	root := governedWith(t, repo, "v1.0.0", `"allow_custom_target_files": [".github/copilot-instructions.md"]`)
 	writeFiles(t, root, map[string]string{".github/copilot-instructions.md": "# Existing user content\n"})
 	runEsc(t, root, "sync")
 
@@ -475,10 +455,10 @@ func TestOrphanBlockHandEditIsNotSilentlyDeleted(t *testing.T) {
 
 	// Orphan the target: repin to a pack version that does not declare it.
 	repo2 := newCustomPackRepo(t, "acme-org", "2.0.0",
-		"schema: 1\nname: acme-org\nversion: 2.0.0\nrules:\n  - rules/main.md\n",
+		`{"schema":2,"name":"acme-org","version":"2.0.0","rules":["rules/main.md"]}`,
 		"## Claude rule\nbody\n")
 	writeFiles(t, root, map[string]string{
-		".escapement/config.yaml": "schema: 1\npacks:\n  - source: file://" + repo2 + "\n    ref: v2.0.0\n    trust: unsigned\n",
+		".escapement/config.json": testConfig(t, config.Config{Packs: unsignedPacks("v2.0.0", "file://"+repo2)}),
 	})
 
 	// Status must say so before sync is ever asked to delete it.

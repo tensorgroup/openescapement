@@ -13,7 +13,7 @@ import (
 // is written", but the discovered skill name (an upstream directory
 // basename, or the URL's #subdir basename) was never checked against
 // pack.ValidName before being written to skills/<name>/ and appended to
-// pack.yaml — so a name like "my skill" (a space, which ValidName forbids)
+// pack.json — so a name like "my skill" (a space, which ValidName forbids)
 // landed on disk and in the manifest, and only pack.Load's own validation
 // caught it afterwards, by which point the author already has a pack that
 // no longer loads. The name must be refused before any write, exactly like
@@ -38,12 +38,12 @@ func TestPackAddSkillRefusesInvalidName(t *testing.T) {
 	}
 	p, err := pack.Load(root)
 	if err != nil {
-		t.Fatalf("pack.yaml must still load after a refused add-skill: %v", err)
+		t.Fatalf("pack.json must still load after a refused add-skill: %v", err)
 	}
 	if len(p.Manifest.Skills) != 0 {
-		t.Fatalf("pack.yaml gained an entry despite the refusal: %+v", p.Manifest.Skills)
+		t.Fatalf("pack.json gained an entry despite the refusal: %+v", p.Manifest.Skills)
 	}
 	if srcs, err := pack.LoadSources(root); err != nil || srcs != nil {
-		t.Fatalf("sources.yaml written despite the refusal: %+v, %v", srcs, err)
+		t.Fatalf("sources.json written despite the refusal: %+v, %v", srcs, err)
 	}
 }

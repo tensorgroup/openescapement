@@ -2,8 +2,10 @@ package render_test
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 
+	"github.com/tensorgroup/openescapement/internal/esc"
 	"github.com/tensorgroup/openescapement/internal/render"
 	"github.com/tensorgroup/openescapement/internal/shapetest"
 )
@@ -106,5 +108,63 @@ func TestSplicePlaceholderShapeMatrix(t *testing.T) {
 			}
 			checkStructure(t, shapetest.Shape{Name: sh.Name, Content: withMarker}, out)
 		})
+	}
+}
+
+// TestSplicePlaceholderEOFShapeMatrix puts the placeholder on the last line
+// with no trailing newline, for every shape without a block. The whole line
+// becomes the block, and a second Splice changes nothing.
+func TestSplicePlaceholderEOFShapeMatrix(t *testing.T) {
+	for _, sh := range shapetest.Shapes() {
+		if sh.HasBlock {
+			continue
+		}
+		t.Run(sh.Name, func(t *testing.T) {
+			content := append([]byte(nil), sh.Content...)
+			if len(content) > 0 && content[len(content)-1] != '\n' {
+				content = append(content, '\n')
+			}
+			withMarker := append(content, render.Placeholder...)
+			out, err := render.Splice(withMarker, body, meta)
+			if err != nil {
+				t.Fatalf("Splice: %v", err)
+			}
+			checkStructure(t, shapetest.Shape{Name: sh.Name, Content: withMarker}, out)
+			again, err := render.Splice(out, body, meta)
+			if err != nil || !bytes.Equal(again, out) {
+				t.Fatalf("second Splice changed bytes: err=%v\n%q\n%q", err, out, again)
+			}
+		})
+	}
+}
+
+// TestSplicePlaceholderRefusedShapeMatrix: a placeholder that is not alone on
+// its line, does not start in column 0, or sits inside frontmatter, is a
+// config error for every shape without a block, and nothing is returned.
+func TestSplicePlaceholderRefusedShapeMatrix(t *testing.T) {
+	for _, sh := range shapetest.Shapes() {
+		if sh.HasBlock {
+			continue
+		}
+		t.Run(sh.Name, func(t *testing.T) {
+			content := append([]byte(nil), sh.Content...)
+			if len(content) > 0 && content[len(content)-1] != '\n' {
+				content = append(content, '\n')
+			}
+			for name, line := range map[string]string{
+				"mid-line": "see " + render.Placeholder + " here\n",
+				"spaces":   "  " + render.Placeholder + "\n",
+				"tab":      "\t" + render.Placeholder + "\n",
+			} {
+				in := append(append([]byte(nil), content...), line...)
+				if out, err := render.Splice(in, body, meta); !errors.Is(err, esc.ErrConfig) || out != nil {
+					t.Fatalf("%s: out=%q err=%v, want ErrConfig", name, out, err)
+				}
+			}
+		})
+	}
+	fm := []byte("---\nt: " + render.Placeholder + "\n---\n# H\n")
+	if _, err := render.Splice(fm, body, meta); !errors.Is(err, esc.ErrConfig) {
+		t.Fatalf("frontmatter: err = %v, want ErrConfig", err)
 	}
 }

@@ -32,6 +32,10 @@ func TestSkipHintPerCause(t *testing.T) {
 		{engine.SkipOrphanBlockEdited, "the block is still in that file · `esc sync --force` to remove it"},
 		{engine.SkipUnmanagedFileAtTarget, "escapement never owned that file · move it aside, then `esc sync` (`--force` does not override this)"},
 		{engine.SkipOrphanFileEdited, "the file is still there · revert it to the synced content, or `esc sync --force` to remove it"},
+		{engine.SkipTeamFileAtPackPath, "a file the team added is where the pack now puts one · move it aside, then `esc sync` (`--force` does not override this)"},
+		// esc diff lists the owned servers of a retired .mcp.json entry
+		// (engine/diff.go, KindJSONKeys), so this cause may point there.
+		{engine.SkipOrphanMCPEdited, "the owned servers are still in that file · `esc diff --json` lists them · `esc sync --force` removes them"},
 	}
 	seen := map[string]engine.SkipCause{}
 	for _, c := range cases {
@@ -43,9 +47,9 @@ func TestSkipHintPerCause(t *testing.T) {
 			t.Errorf("causes %q and %q share a hint, so the discriminator buys nothing: %q", other, c.cause, got)
 		}
 		seen[got] = c.cause
-		// The whole point of the change: only the one cause `esc diff` can
+		// The whole point of the change: only a cause `esc diff` can
 		// actually show may send the user there.
-		if strings.Contains(got, "esc diff") && c.cause != engine.SkipHandEdited {
+		if strings.Contains(got, "esc diff") && c.cause != engine.SkipHandEdited && c.cause != engine.SkipOrphanMCPEdited {
 			t.Errorf("cause %q points at `esc diff`, which shows nothing for it: %q", c.cause, got)
 		}
 	}

@@ -11,8 +11,8 @@ func setupDupHome(t *testing.T, mutate bool) string {
 	t.Helper()
 	root := t.TempDir()
 	src := writeLocalPack(t, root, "policy", "acme",
-		"skills:\n  - path: skills/brainstorming\n    name: brainstorming\n")
-	writeFiles(t, root, map[string]string{".escapement/config.yaml": localConfig(src)})
+		`{"path":"skills/brainstorming","name":"brainstorming"}`)
+	writeFiles(t, root, map[string]string{".escapement/config.json": localConfig(src)})
 	runEsc(t, root, "sync")
 	home := t.TempDir()
 	t.Setenv("HOME", home)

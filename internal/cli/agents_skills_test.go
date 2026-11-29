@@ -7,14 +7,15 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/tensorgroup/openescapement/internal/config"
 	"github.com/tensorgroup/openescapement/internal/lockfile"
 )
 
 func governSkillPack(t *testing.T, targetsLine string) (root, packDir string) {
 	t.Helper()
 	packDir = t.TempDir()
-	man := "schema: 1\nname: acme\nversion: 1.0.0\nskills:\n  - skills/demo\n"
-	if err := os.WriteFile(filepath.Join(packDir, "pack.yaml"), []byte(man), 0o644); err != nil {
+	man := `{"schema":2,"name":"acme","version":"1.0.0","skills":["skills/demo"]}`
+	if err := os.WriteFile(filepath.Join(packDir, "pack.json"), []byte(man), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	sk := filepath.Join(packDir, "skills", "demo")
@@ -34,14 +35,14 @@ func governSkillPack(t *testing.T, targetsLine string) (root, packDir string) {
 
 func writeSkillConfig(t *testing.T, root, packDir, targetsLine string) {
 	t.Helper()
-	cfg := "schema: 1\npacks:\n  - source: " + packDir + "\n    ref: \"\"\n    trust: unsigned\n" + targetsLine
-	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.yaml"), []byte(cfg), 0o644); err != nil {
+	cfg := withMembers(testConfig(t, config.Config{Packs: unsignedPacks("", packDir)}), targetsLine)
+	if err := os.WriteFile(filepath.Join(root, ".escapement", "config.json"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestAgentsSkillsBothRootsAndIndependentRetirement(t *testing.T) {
-	root, packDir := governSkillPack(t, "targets:\n  - skills\n  - agents-skills\n")
+	root, packDir := governSkillPack(t, `"targets": ["skills", "agents-skills"]`)
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync: %d\n%s", code, out)
 	}
@@ -114,7 +115,7 @@ func TestAgentsSkillsBothRootsAndIndependentRetirement(t *testing.T) {
 		}
 	}
 	// Drop agents-skills; the .agents root retires, .claude root stays.
-	writeSkillConfig(t, root, packDir, "targets:\n  - skills\n")
+	writeSkillConfig(t, root, packDir, `"targets": ["skills"]`)
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("resync: %d\n%s", code, out)
 	}
@@ -140,7 +141,7 @@ func TestAgentsSkillsBothRootsAndIndependentRetirement(t *testing.T) {
 // `agents-skills`, so the .claude root retires and .agents is untouched.
 // Retirement must not privilege either root.
 func TestAgentsSkillsReverseRetirement(t *testing.T) {
-	root, packDir := governSkillPack(t, "targets:\n  - skills\n  - agents-skills\n")
+	root, packDir := governSkillPack(t, `"targets": ["skills", "agents-skills"]`)
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("sync: %d\n%s", code, out)
 	}
@@ -155,7 +156,7 @@ func TestAgentsSkillsReverseRetirement(t *testing.T) {
 		}
 	}
 	// Drop skills, keep agents-skills; the .claude root retires, .agents stays.
-	writeSkillConfig(t, root, packDir, "targets:\n  - agents-skills\n")
+	writeSkillConfig(t, root, packDir, `"targets": ["agents-skills"]`)
 	if code, out := run(t, root, "sync"); code != 0 {
 		t.Fatalf("resync: %d\n%s", code, out)
 	}

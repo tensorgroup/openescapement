@@ -6,7 +6,8 @@
 //	go run ./docs/usage-map/gen          # write the data
 //	go run ./docs/usage-map/gen --open   # write it, open the page, print where it is
 //
-// It writes one file and changes nothing else. Stdlib plus gopkg.in/yaml.v3 only.
+// It writes one file and changes nothing else. It uses the stdlib and esc's own
+// strict readers (pack.DecodeManifest, guidance.ParseRegistry).
 package main
 
 import (
@@ -28,7 +29,8 @@ import (
 	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"github.com/tensorgroup/openescapement/internal/guidance"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 const modulePath = "github.com/tensorgroup/openescapement"
@@ -378,10 +380,11 @@ func commandFlags(bin string, args []string) []flagInfo {
 // Which part of the system each package belongs to. Unknown packages go to "Other".
 var packageArea = map[string]string{
 	"config": "pipeline", "source": "pipeline", "pack": "pipeline", "render": "pipeline", "targets": "pipeline",
-	"engine": "pipeline", "lockfile": "pipeline", "esc": "pipeline",
+	"engine": "pipeline", "lockfile": "pipeline", "esc": "pipeline", "strictjson": "pipeline",
 	"publisher": "reporting", "updatecheck": "reporting",
 	"portal/web": "portal", "portal/store": "portal", "portal/publish": "portal", "portal/seed": "portal", "portal/charts": "portal",
 	"cli": "cli", "tty": "cli", "guidance": "guidance", "shapetest": "test",
+	"releasecheck": "test", "testgit": "test",
 }
 
 var areaGroups = []struct{ key, title, blurb string }{
@@ -654,33 +657,18 @@ func portalRoutes(root string) (treemap, error) {
 	return treemap{Groups: groups}, nil
 }
 
-// ── model guidance: internal/guidance/models/models.yaml ────────────────────
-
-type registry struct {
-	Vendors []struct {
-		Key    string `yaml:"key"`
-		Name   string `yaml:"name"`
-		Models []struct {
-			ID       string   `yaml:"id"`
-			Name     string   `yaml:"name"`
-			Tier     string   `yaml:"tier"`
-			Roles    []string `yaml:"roles"`
-			Status   string   `yaml:"status"`
-			Docs     []string `yaml:"docs"`
-			Verified string   `yaml:"verified"`
-			Starter  string   `yaml:"starter"`
-		} `yaml:"models"`
-	} `yaml:"vendors"`
-}
+// ── model guidance: internal/guidance/models/models.json ────────────────────
 
 func modelGuidance(root string) (treemap, int, error) {
 	dir := filepath.Join(root, "internal", "guidance", "models")
-	b, err := os.ReadFile(filepath.Join(dir, "models.yaml"))
+	b, err := os.ReadFile(filepath.Join(dir, "models.json"))
 	if err != nil {
 		return treemap{}, 0, err
 	}
-	var reg registry
-	if err := yaml.Unmarshal(b, &reg); err != nil {
+	// The same strict parse the portal uses, so the map never shows a
+	// registry esc would refuse.
+	reg, err := guidance.ParseRegistry(b)
+	if err != nil {
 		return treemap{}, 0, err
 	}
 	var groups []group
@@ -696,7 +684,7 @@ func modelGuidance(root string) (treemap, int, error) {
 			it := item{
 				ID: "model:" + m.ID, Name: m.Name, Title: m.Name + " (" + m.ID + ")", Tone: "model-" + m.Status, KindLabel: "Model · " + m.Status,
 				Detail: m.Tier, Desc: fmt.Sprintf("%s, %s tier, %s. Roles: %s.", m.ID, m.Tier, m.Status, strings.Join(m.Roles, ", ")),
-				Chips: m.Roles, ChipsLbl: "Roles", Facts: facts, File: "internal/guidance/models/models.yaml",
+				Chips: m.Roles, ChipsLbl: "Roles", Facts: facts, File: "internal/guidance/models/models.json",
 			}
 			if m.Starter != "" {
 				if _, err := os.Stat(filepath.Join(dir, m.Starter)); err == nil {
@@ -710,30 +698,10 @@ func modelGuidance(root string) (treemap, int, error) {
 	return treemap{Groups: groups}, len(reg.Vendors), nil
 }
 
-// ── example packs: examples/packs/*/pack.yaml ───────────────────────────────
-
-type manifest struct {
-	Name        string `yaml:"name"`
-	Version     string `yaml:"version"`
-	Description string `yaml:"description"`
-	Rules       []string
-	Skills      []any `yaml:"skills"`
-	MCP         struct {
-		Servers map[string]any `yaml:"servers"`
-	} `yaml:"mcp"`
-	Catalog []struct {
-		Name     string `yaml:"name"`
-		Category string `yaml:"category"`
-		Status   string `yaml:"status"`
-		Notes    string `yaml:"notes"`
-	} `yaml:"catalog"`
-	Reporting *struct {
-		Amendments string `yaml:"amendments"`
-	} `yaml:"reporting"`
-}
+// ── example packs: examples/packs/*/pack.json ───────────────────────────────
 
 func examplePacks(root string) (treemap, error) {
-	paths, err := filepath.Glob(filepath.Join(root, "examples", "packs", "*", "pack.yaml"))
+	paths, err := filepath.Glob(filepath.Join(root, "examples", "packs", "*", "pack.json"))
 	if err != nil {
 		return treemap{}, err
 	}
@@ -744,8 +712,10 @@ func examplePacks(root string) (treemap, error) {
 		if err != nil {
 			return treemap{}, err
 		}
-		var m manifest
-		if err := yaml.Unmarshal(b, &m); err != nil {
+		// The same strict decode esc uses, so the map never shows a
+		// manifest esc would refuse.
+		m, err := pack.DecodeManifest(b)
+		if err != nil {
 			return treemap{}, fmt.Errorf("%s: %w", p, err)
 		}
 		dirRel, _ := filepath.Rel(root, filepath.Dir(p))
@@ -755,14 +725,7 @@ func examplePacks(root string) (treemap, error) {
 			g.Items = append(g.Items, item{ID: "pack:" + m.Name + ":rule:" + r, Name: strings.TrimSuffix(filepath.Base(r), ".md"), Title: r, Tone: "rule", KindLabel: "Rule file", Desc: "A rule fragment rendered into the instruction files.", File: dirRel + "/" + r})
 		}
 		for _, s := range m.Skills {
-			path, name := "", ""
-			switch v := s.(type) {
-			case string:
-				path = v
-			case map[string]any:
-				path, _ = v["path"].(string)
-				name, _ = v["name"].(string)
-			}
+			path, name := s.Path, s.Name
 			if name == "" {
 				name = filepath.Base(path)
 			}
@@ -774,13 +737,13 @@ func examplePacks(root string) (treemap, error) {
 		}
 		sort.Strings(servers)
 		for _, s := range servers {
-			g.Items = append(g.Items, item{ID: "pack:" + m.Name + ":mcp:" + s, Name: s, Title: "MCP server " + s, Tone: "mcp", KindLabel: "MCP server", Desc: "Merged into .mcp.json.", File: dirRel + "/pack.yaml"})
+			g.Items = append(g.Items, item{ID: "pack:" + m.Name + ":mcp:" + s, Name: s, Title: "MCP server " + s, Tone: "mcp", KindLabel: "MCP server", Desc: "Merged into .mcp.json.", File: dirRel + "/pack.json"})
 		}
 		for i, c := range m.Catalog {
 			g.Items = append(g.Items, item{
 				ID: fmt.Sprintf("pack:%s:catalog:%d", m.Name, i), Name: shortName(c.Name), Title: c.Name, Tone: "status-" + c.Status,
 				KindLabel: "Catalog entry · " + c.Status, Detail: c.Status, Desc: strings.Join(strings.Fields(c.Notes), " "),
-				Chips: []string{"category: " + c.Category, "status: " + c.Status}, File: dirRel + "/pack.yaml",
+				Chips: []string{"category: " + c.Category, "status: " + c.Status}, File: dirRel + "/pack.json",
 			})
 		}
 		if len(g.Items) > 0 {

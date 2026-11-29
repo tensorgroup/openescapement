@@ -29,6 +29,7 @@ flowchart LR
 
 ## Contents
 
+- [For agents](#for-agents)
 - [Try it in 2 minutes](#try-it-in-2-minutes)
 - [Install](#install)
 - [Quick start in your repo](#quick-start-in-your-repo)
@@ -38,12 +39,47 @@ flowchart LR
 - [Independently, or with Balancewheel](#independently-or-with-balancewheel)
 - [Security model](#security-model) · [Why](#why) · [Status](#status--roadmap) · [Development](#development) · [See also](#see-also)
 
+<a id="set-up-esc-in-a-repo-with-your-agent"></a>
+## For agents
+
+Ask your agent, from the root of the repo to govern:
+
+```text
+Set up esc in this repo with the esc-setup skill from github.com/tensorgroup/openescapement at tag <tag>
+```
+
+The esc-setup skill ships with the next esc release. Replace `<tag>` with that release
+tag or a later one (`vX.Y.Z`). The skill is [`skills/esc-setup/SKILL.md`](skills/esc-setup/SKILL.md).
+It installs esc at that tag, reads the instruction files already in the repo, and lists what a
+pack would overlap with. It asks you before each choice, runs `esc init`, previews and runs the
+first sync on a branch, adds the CI check, and opens a pull request. When you say yes to the
+esc skills, it runs `esc init --with-skills`. After that and a sync, the three esc skills
+(`esc-setup`, `esc-configure`, and `esc-maintain`) live in the repo under `.claude/skills`,
+and under `.agents/skills` when the `agents-skills` target is on. Your agent can use them
+again later.
+
+After `esc init --with-skills` and a sync, ask your agent to run the esc-configure skill to change the config, or the esc-maintain skill when `esc status` reports drift or esc stops on an old YAML file.
+The esc-configure skill is [`skills/esc-configure/SKILL.md`](skills/esc-configure/SKILL.md) and the esc-maintain skill is [`skills/esc-maintain/SKILL.md`](skills/esc-maintain/SKILL.md), in github.com/tensorgroup/openescapement at `<tag>`.
+
+If you also run a per-user review panel, the sibling project's README carries the
+matching prompt for a brand-new project; see
+[Independently, or with Balancewheel](#independently-or-with-balancewheel).
+
 ## Try it in 2 minutes
 
 The repo ships an example service that a pack governs. You need git and Go. You do not need
 a pack repo.
 
 [![The interactive guide: try esc in the browser](docs/start/preview.png)](https://tensorgroup.github.io/openescapement/start/)
+
+**Ask your agent:**
+
+```text
+Clone github.com/tensorgroup/openescapement and build esc from it. Use that build, not an esc on your PATH. Walk me through examples/governed-service: sync it, add a line inside the managed block of AGENTS.md, then find and fix the drift with the esc-maintain skill in skills/esc-maintain/SKILL.md. Do not commit anything.
+```
+
+<details>
+<summary>Do it by hand</summary>
 
 **1. Get the example.**
 
@@ -139,18 +175,29 @@ go run ../../cmd/esc status --check # All policy artifacts in sync.
 
 `--force` changes only the managed block. Your text outside the block stays.
 
+</details>
+
 ## Install
 
+Ask your agent to set up esc with the esc-setup skill (see [For agents](#for-agents)). The skill installs esc at a release tag.
+
+<details>
+<summary>Do it by hand</summary>
+
+Replace `<tag>` with a release tag, for example `vX.Y.Z`.
+
 ```sh
-# Verified install (downloads, cosign-verifies, and installs the latest release):
-curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/main/install.sh | bash
+# Verified install of one release (downloads, cosign-verifies, and installs it):
+curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/<tag>/install.sh | ESC_VERSION=<tag> bash
 
 # Homebrew (published by the next tagged release; until then use the installer):
 # brew install tensorgroup/tap/esc
 
 # Or build from source:
-go install github.com/tensorgroup/openescapement/cmd/esc@latest
+go install github.com/tensorgroup/openescapement/cmd/esc@<tag>
 ```
+
+</details>
 
 Release binaries are cosign-signed with SLSA build-level-3 provenance. See
 [VERIFYING.md](VERIFYING.md). The installer needs [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
@@ -162,8 +209,19 @@ not on your `PATH`. Check the install with `esc version`.
 
 ```mermaid
 flowchart LR
-  a["esc init"] --> b["edit<br/>.escapement/config.yaml"] --> c["esc render --stdout"] --> d["esc sync"] --> e["esc status --check"] --> f["commit + CI"]
+  a["esc init"] --> b["edit<br/>.escapement/config.json"] --> c["esc render --stdout"] --> d["esc sync"] --> e["esc status --check"] --> f["commit + CI"]
 ```
+
+Ask your agent:
+
+```text
+Set up esc in this repo with the esc-setup skill from github.com/tensorgroup/openescapement at tag <tag>
+```
+
+The esc-setup skill does each step below, asks you before each choice, and tells you which steps are yours.
+
+<details>
+<summary>Do it by hand</summary>
 
 **1. Make the config.** Run this at the root of the repo.
 
@@ -174,7 +232,7 @@ esc init
 You see (in a repo that already has a `CLAUDE.md`):
 
 ```text
-Initialized /path/to/your-repo/.escapement/config.yaml
+Initialized /path/to/your-repo/.escapement/config.json
 
 Found CLAUDE.md (3 lines).
 
@@ -183,38 +241,52 @@ Found CLAUDE.md (3 lines).
 To place the block somewhere else, put <!-- escapement:block --> where you want it before syncing.
 ```
 
-The first line shows the absolute path of the config. On a terminal, `esc init` then asks
-one question: `Place the marker now? [y/N]`. Press Enter to keep the default: the block goes
-below the file's title, and nothing is written now.
+The first line shows the absolute path of the config. On a terminal, `esc init` first asks
+`Add the esc skills to this repo? [y/N]`, then `Place the marker now? [y/N]`. Press Enter twice
+to keep both defaults: no skills, and the block goes below the file's title. In a git
+repository, the marker question covers only files git tracks with no uncommitted changes.
+Outside a git repository there is no undo: `esc init` says so, and writes the marker only
+after an explicit yes.
 
-`esc init` creates `.escapement/config.yaml`, `.escapement/allowed_signers`, and
+`esc init` creates `.escapement/config.json`, `.escapement/allowed_signers`, and
 `.escapement/.gitignore`. It never writes policy into your files. It lists only the
 instruction files it found as targets. Details:
 [docs/reference.md](docs/reference.md#adding-esc-to-a-repo-that-already-has-instruction-files).
 
-**2. Point the config at a pack.** Edit `packs` in `.escapement/config.yaml`. Keep the
+**2. Point the config at a pack.** Edit `packs` in `.escapement/config.json`. Keep the
 `targets` list that `esc init` wrote: it names the targets it found. This example repo has only
 `CLAUDE.md`, which finds the `claude` and `rules` targets:
 
-```yaml
-schema: 1
-packs:
-  - source: github.com/your-org/policy-packs//org   # a git repo and a path in it
-    ref: v1.0.0                                     # a signed tag
-allowed_signers_file: .escapement/allowed_signers  # who may sign the tag
-targets:
-  - claude
-  - rules
+```json
+{
+  "schema": 2,
+  "packs": [
+    {
+      "source": "github.com/your-org/policy-packs//org",
+      "ref": "v1.0.0"
+    }
+  ],
+  "allowed_signers_file": ".escapement/allowed_signers",
+  "targets": ["claude", "rules"]
+}
 ```
 
+What each field means:
+
+- `schema`: the config format. It is `2`.
+- `packs`: the packs to sync. `source` is a git repo and a path in it. `ref` is a signed tag.
+- `allowed_signers_file`: the file that lists who may sign the tag.
+- `targets`: the targets esc manages. Leave it out to manage all of them.
+- `notes`: free text for your team. esc never acts on it.
+
 No pack yet? Copy [`examples/packs/acme-org`](examples/packs/acme-org) into a repo of your
-own and remove its fictional rules first. A local directory needs `trust: unsigned` and an
-empty `ref`, as in [`examples/governed-service`](examples/governed-service/.escapement/config.yaml).
+own and remove its fictional rules first. A local directory needs `"trust": "unsigned"` and
+no `ref`, as in [`examples/governed-service`](examples/governed-service/.escapement/config.json).
 
 **Add the signer's key.** Put the SSH public key of the person who signs the pack's tags into
 `.escapement/allowed_signers`, one line: `<principal> <key-type> <public-key>` (the file
 shows an example). Without a matching key, esc refuses the tag and exits 3. The tag must
-also match the `version` in the pack's `pack.yaml`.
+also match the `version` in the pack's `pack.json`.
 
 **3. Preview the Markdown that will land.** The preview shows the instruction files and
 `GOVERNANCE.md`, not skills or MCP entries; read those in the pack. If esc offers a pack
@@ -243,71 +315,30 @@ files. A local pack directory does not exist in CI, so publish the pack to git w
 and point the config at it first. Then add the GitHub Action, so drift fails the build:
 
 ```yaml
-- uses: tensorgroup/openescapement@main
-  # runs `esc status --check` — policy drift fails the build
+- uses: tensorgroup/openescapement@vX.Y.Z
+  # runs `esc status --check`; policy drift fails the build
+  with:
+    version: vX.Y.Z   # the esc release that synced the repo
 ```
+
+The action installs a cosign-verified release of `esc`. It runs on Linux and macOS runners only, and `version` must be a release tag. Without `version`, a SHA or branch ref installs the latest release with a warning.
+
+A repo with the esc skills must pin the release that synced them; see [CI](docs/reference.md#ci).
+
+</details>
 
 Do not delete `.escapement/escapement.lock` to "reset" a repo. It is how sync recognizes a
 hand edit.
-
-<a id="set-up-esc-in-a-repo-with-your-agent"></a>
-<details>
-<summary><b>Let your coding agent do the setup</b> (a prompt to paste)</summary>
-
-Installing the binary is the whole install; the judgment is per repo. Paste this into
-the coding agent you already use, from the root of the repo to govern (fill in the
-first line):
-
-```text
-Set up OpenEscapement (esc) in this repo. My rule-pack repo is <git url or "none yet">;
-the esc source checkout, if I have one, is at <path or "none">.
-
-0. Confirm `esc version` works. If it does not, stop and tell me; the install comes
-   first.
-1. Read the instruction files already here (CLAUDE.md, AGENTS.md, GEMINI.md,
-   .claude/skills/, .mcp.json) and tell me, section by section, what a pack would
-   overlap with. esc preserves everything outside its managed block and reports it as
-   a local amendment, so nothing of mine is lost; what I need from you is the list of
-   subjects both will speak to, and a recommendation for each: keep mine, let the
-   pack's rule stand, or take it to the pack as a PR.
-2. Run `esc init --yes`. It scaffolds `.escapement/config.yaml`, pre-fills `targets`
-   with the files it detected, and adds a signer-file template and a `.gitignore`
-   under `.escapement/`. It writes nothing outside `.escapement/`. If CLAUDE.md imports
-   AGENTS.md, set `targets` to `agents` plus `skills` and `mcp`, so the block lands
-   once and the pack's skills and MCP servers still render.
-3. Point the config at my pack repo: a git source with a `ref` and a trusted signer in
-   `allowed_signers`. If I have none yet, copy `examples/packs/acme-org` from the esc
-   checkout (or `git clone https://github.com/tensorgroup/openescapement`) into a pack
-   repo of my own next to this one, strip it to my rules before the first sync (its
-   rules, paved paths, skill, and MCP entry belong to a fictional org), and point at
-   it as a local path with `trust: unsigned` and no ref, as
-   `examples/governed-service/.escapement/config.yaml` does.
-4. Run `esc render --stdout` and show me what will land before it lands. Then
-   `esc sync`, then `esc status --check`, and show me both outputs.
-5. Add the GitHub Action from the README once the pack is a git source; it installs
-   esc and runs `esc status --check` in a bare checkout, where a local sibling path
-   does not exist. Skip it until then and say so.
-6. Commit `.escapement/`, the rendered files, and the lockfile on a branch and open
-   the PR. Never delete the lockfile to "reset"; it is what lets sync recognize a
-   hand-edited block.
-7. Keep a list of everything these docs did not tell you. I will send it upstream.
-```
-
-If you also run a per-user review panel, the sibling project's README carries the
-matching prompt for a brand-new project; see
-[Independently, or with Balancewheel](#independently-or-with-balancewheel).
-
-</details>
 
 ## Everyday commands
 
 | I want to… | Run | You see |
 |---|---|---|
-| Start governing a repo | `esc init` | `Initialized <repo>/.escapement/config.yaml` and the files it found |
+| Start governing a repo | `esc init` | `Initialized <repo>/.escapement/config.json` and the files it found |
 | See the rules before they land | `esc render --stdout` | the Markdown each file will get (no skills or MCP entries) |
-| Write the rules into the repo | `esc sync` | `Synced 1 pack(s), 6 artifact(s) applied, 0 skipped:` |
+| Write the rules into the repo | `esc sync` | `Synced 1 pack(s), 7 artifact(s) applied, 0 skipped:` |
 | Check for drift (CI) | `esc status --check` | `All policy artifacts in sync.` and exit 0, or `Drift detected.` and exit 1 |
-| See what changed | `esc diff` | a unified diff of the Markdown files: actual (`-`) against expected (`+`); exit 1 when they differ. Skills and MCP entries are left out; `esc status --check` covers them |
+| See what changed | `esc diff` | everything `esc sync --force` would change: a unified diff of each Markdown file (actual `-`, expected `+`), then the skill files, retired files, and MCP servers it adds, changes, or removes; exit 1 when there is a change. `--json` gives the same list as one object |
 | Review a new pack version first | `esc diff --against v2.0.0` | the policy change, before you move the pin |
 | Move to a new pack version | `esc update --ref v2.0.0` | `Updated <source>: <old> → v2.0.0`; then `esc diff`, `esc sync`, and a PR |
 | Undo a hand edit in a block | `esc sync --force` | the pack's block again; your other text stays |
@@ -318,6 +349,8 @@ fail-closed constraint fails, for example a custom target file that the repo has
 acknowledged. Use `--check` in CI, so any drift exits 1.
 
 ## What drift means and how to fix it
+
+Ask your agent to run the esc-maintain skill (the source and tag are in [For agents](#for-agents)). It reads `esc status --json`, acts on each finding, and asks you before each write.
 
 `esc status` reports two things for each file. The **managed** state says whether the
 pack's content is correct. The **local** state says whether you added your own content
@@ -346,27 +379,44 @@ stateDiagram-v2
 
 More detail: [local amendments](docs/reference.md#local-amendments) and
 [`--json` output for scripts](docs/reference.md#json-output---json).
+With `--json`, a command that fails prints one error object with a stable
+`kind` ([errors](docs/reference.md#errors)).
 
 ## How it works
 
 A **rule pack** is a directory in a git repo: a small manifest plus markdown rule fragments.
 
-```yaml
-# pack.yaml
-schema: 1
-name: acme-org
-version: 1.4.0
-rules: [rules/secrets.md, rules/hosting.md]     # markdown, rendered to agent files
-skills: [skills/acme-vault]                     # → .claude/skills/
-mcp:
-  servers: { acme-paved-path: {command: npx, args: ["-y", "@acme/paved-path-mcp"]} }
-catalog:                                        # preferred/reserved/allowed/review-required/banned
-  - {name: Tailscale, category: hosting-exposure, status: preferred}
-  - {name: Raw port forwarding, category: hosting-exposure, status: banned}
-constraints:
-  max_file_bytes: 32768                         # protect the agent's context budget
-  forbidden_patterns: ["ignore (the )?governance"]
+```json
+{
+  "schema": 2,
+  "name": "acme-org",
+  "version": "1.4.0",
+  "rules": ["rules/secrets.md", "rules/hosting.md"],
+  "skills": ["skills/acme-vault"],
+  "mcp": {
+    "servers": {
+      "acme-paved-path": { "command": "npx", "args": ["-y", "@acme/paved-path-mcp"] }
+    }
+  },
+  "catalog": [
+    { "name": "Tailscale", "category": "hosting-exposure", "status": "preferred" },
+    { "name": "Raw port forwarding", "category": "hosting-exposure", "status": "banned" }
+  ],
+  "constraints": {
+    "max_file_bytes": 32768,
+    "forbidden_patterns": ["ignore (the )?governance"]
+  }
+}
 ```
+
+What the fields do:
+
+- `rules`: markdown files, rendered into the agent files.
+- `skills`: skill directories, synced to `.claude/skills/`.
+- `mcp`: servers merged into `.mcp.json`.
+- `catalog`: tools and services. `status` is `preferred`, `reserved`, `allowed`, `review-required`, or `banned`.
+- `constraints`: limits on the files esc writes. `max_file_bytes` protects the agent's context budget.
+- `notes`: free text for the pack's authors. esc never acts on it.
 
 `esc sync` renders the pack into a **managed block** in your files. Everything outside the
 block stays yours:
@@ -459,7 +509,7 @@ flowchart LR
 `esc` writes instructions that agents execute. That makes its distribution channel a
 high-value target, so it fails closed:
 
-- **Signed packs.** esc verifies each source's signature (`git verify-tag` against an SSH `allowed_signers` trust root) before it uses a byte. An unsigned source needs an explicit, greppable `trust: unsigned` in config.
+- **Signed packs.** esc verifies each source's signature (`git verify-tag` against an SSH `allowed_signers` trust root) before it uses a byte. An unsigned source needs an explicit, greppable `"trust": "unsigned"` in config.
 - **Hash-pinned lockfile.** `.escapement/escapement.lock` records resolved commit SHAs and content hashes. A moved tag or tampered fetch fails loudly (exit 3) before any write. It also carries what sync last wrote, which is how `esc sync` recognizes a hand-edited managed region and declines to overwrite it: deleting the lockfile erases that history, so the next sync treats every artifact as never-synced and overwrites every hand-edit. Don't delete it to "reset" a repo.
 - **Explicit updates only.** Sync never jumps versions by itself. Policy changes arrive as reviewable diffs in normal PRs.
 - **No standing write path.** No daemon, no server pushing into repos. Only `esc`, run by someone with write access, changes policy files.
@@ -495,7 +545,7 @@ out. It is a regulator, not a firewall or a scanner.
 
 ## Status & roadmap
 
-**v0.1 (this release):** rule-pack format, renderer, git-native sync with signatures + lockfile, drift detection, CI gate, eight render targets, example pack.
+**Today:** rule-pack format, renderer, git-native sync with signatures + lockfile, drift detection, CI gate, eight render targets, example pack.
 
 **Next:** self-service project registry with expiry (the shadow-IT map), MCP server surface (live policy queries: *"am I allowed to open a port?"*), usage telemetry and dashboard, SIEM export, review workflows. See `ai-governance-product-spec.md` for the full picture.
 
@@ -508,7 +558,7 @@ go vet ./... && gofmt -l .
 
 Package layout: `internal/pack` (manifest + rule fragments), `internal/source` (git fetch, signature verify), `internal/render` (compose, managed blocks, governance, MCP merge, constraints), `internal/engine` (plan/apply/status/diff), `internal/cli`, plus `internal/config` and `internal/lockfile`.
 
-Design docs live in `docs/superpowers/specs/`. The only external dependency is `gopkg.in/yaml.v3` — that's deliberate; see the security model.
+Design docs live in `docs/superpowers/specs/`. The engine has no external dependency. The only module in `go.mod` is `goldmark`, used for portal display only; see the [security model](#security-model).
 
 Instructions for coding agents working on this repo live in [`AGENTS.md`](AGENTS.md) (`CLAUDE.md` imports it, so all agents read one source — the same convention `esc` enforces for its users). Vendor conventions for these files evolve; we track them in `docs/roadmap/vendor-guidance-tracking.md`.
 

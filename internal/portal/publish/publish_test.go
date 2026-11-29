@@ -2,13 +2,18 @@ package publish
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 // containsArg reports whether want appears as an exact element of args.
@@ -40,7 +45,8 @@ func newPackClone(t *testing.T) (mgrDir string) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"pack.yaml":         "schema: 1\nname: org-baseline\nversion: 1.2.0\n# keep this comment\nrules:\n  - rules/security.md\n",
+		"pack.json": `{"schema":2,"name":"org-baseline","version":"1.2.0","notes":"keep this note","rules":["rules/security.md"],` +
+			`"catalog":[{"name":"Tool","category":"c","status":"allowed","owner":"balancewheel"}]}` + "\n",
 		"rules/security.md": "---\ntargets: [claude, agents]\n---\n# Security\n\n- Never commit secrets.\n",
 	}
 	for p, c := range files {
@@ -78,8 +84,8 @@ func newPackCloneWithSkills(t *testing.T) (mgrDir string) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"pack.yaml": "schema: 1\nname: org-baseline\nversion: 1.2.0\nrules:\n  - rules/security.md\n" +
-			"skills:\n  - skills/esc-reconcile\n  - skills/no-skill-md\n",
+		"pack.json": `{"schema":2,"name":"org-baseline","version":"1.2.0","rules":["rules/security.md"],` +
+			`"skills":["skills/esc-reconcile","skills/no-skill-md"]}` + "\n",
 		"rules/security.md":             "---\ntargets: [claude, agents]\n---\n# Security\n\n- Never commit secrets.\n",
 		"skills/esc-reconcile/SKILL.md": "---\nname: esc-reconcile\ndescription: reconcile skill\n---\nDo the thing.\n",
 		"skills/no-skill-md/notes.txt":  "not a skill file\n",
@@ -163,9 +169,9 @@ func TestPublishHappyPath(t *testing.T) {
 	if err != nil || p.Version != "1.3.0" || p.Tags[0].Name != "v1.3.0" {
 		t.Fatalf("after publish: %+v err=%v", p, err)
 	}
-	manifest, _ := os.ReadFile(filepath.Join(m.Dir, "org-baseline", "pack.yaml"))
-	if !strings.Contains(string(manifest), "version: 1.3.0") ||
-		!strings.Contains(string(manifest), "# keep this comment") {
+	manifest, _ := os.ReadFile(filepath.Join(m.Dir, "org-baseline", pack.ManifestFile))
+	if !strings.Contains(string(manifest), `"version": "1.3.0"`) ||
+		!strings.Contains(string(manifest), `"notes": "keep this note"`) {
 		t.Fatalf("manifest rewrite lost content:\n%s", manifest)
 	}
 	// worktree clean
@@ -282,8 +288,8 @@ func TestPublishCommitSucceedsTagFailsRestores(t *testing.T) {
 	if out := git(t, dir, "status", "--porcelain"); out != "" {
 		t.Fatalf("dirty worktree after failed tag: %s", out)
 	}
-	manifest, _ := os.ReadFile(filepath.Join(dir, "pack.yaml"))
-	if !strings.Contains(string(manifest), "version: 1.2.0") {
+	manifest, _ := os.ReadFile(filepath.Join(dir, pack.ManifestFile))
+	if mf, err := pack.DecodeManifest(manifest); err != nil || mf.Version != "1.2.0" {
 		t.Fatalf("manifest version not restored:\n%s", manifest)
 	}
 	if out := strings.TrimSpace(git(t, dir, "log", "-1", "--format=%s")); out != "init" {
@@ -329,8 +335,17 @@ func TestPublishRejectsSymlinkedParentEscape(t *testing.T) {
 	}
 
 	good := []byte("---\ntargets: [claude]\n---\nok\n")
-	if err := m.Publish(ctx, "org-baseline", "sneaky/newfile.md", good, "1.3.0"); err == nil {
+	err := m.Publish(ctx, "org-baseline", "sneaky/newfile.md", good, "1.3.0")
+	if err == nil {
 		t.Fatal("symlinked-parent escape accepted")
+	}
+	if !errors.Is(err, esc.ErrContainment) {
+		t.Fatalf("symlink escape should be a containment refusal, got %v", err)
+	}
+	// A lexical ".." in the declared path is input validation, not a
+	// filesystem-edge refusal (the same class as pack.safeRel).
+	if _, lexErr := safeFragPath(dir, "../x.md"); lexErr == nil || errors.Is(lexErr, esc.ErrContainment) {
+		t.Fatalf("lexical escape should be a plain error, got %v", lexErr)
 	}
 	if _, err := os.Stat(filepath.Join(outside, "newfile.md")); err == nil {
 		t.Fatal("fragment was written outside the clone via a symlinked parent directory")
@@ -430,5 +445,122 @@ func TestDiff(t *testing.T) {
 	d, err := m.Diff(ctx, "org-baseline", "rules/security.md", append(cur, []byte("- New rule.\n")...))
 	if err != nil || !strings.Contains(d, "+- New rule.") {
 		t.Fatalf("diff=%q err=%v", d, err)
+	}
+}
+
+// Publish and AddFragment rewrite the manifest through the typed struct:
+// the version (and rules, for an adopt) change; nothing else may.
+func TestPublishKeepsNotesAndOwner(t *testing.T) {
+	m := NewManager(newPackClone(t))
+	ctx := context.Background()
+	path := filepath.Join(m.Dir, "org-baseline", pack.ManifestFile)
+	read := func() *pack.Manifest {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mf, err := pack.DecodeManifest(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mf
+	}
+	before := read()
+	body := []byte("---\ntargets: [claude]\n---\nok\n")
+	if err := m.Publish(ctx, "org-baseline", "rules/security.md", body, "1.3.0"); err != nil {
+		t.Fatal(err)
+	}
+	after := read()
+	if after.Version != "1.3.0" {
+		t.Fatalf("version = %s", after.Version)
+	}
+	want := *before
+	want.Version = "1.3.0"
+	if !reflect.DeepEqual(*after, want) {
+		t.Fatalf("publish changed more than the version:\nbefore %+v\nafter  %+v", want, *after)
+	}
+	if err := m.AddFragment(ctx, "org-baseline", "rules/new.md", body, "1.4.0"); err != nil {
+		t.Fatal(err)
+	}
+	after = read()
+	want.Version = "1.4.0"
+	want.Rules = append(append([]string{}, want.Rules...), "rules/new.md")
+	if !reflect.DeepEqual(*after, want) {
+		t.Fatalf("add fragment changed more than version and rules:\nwant %+v\ngot  %+v", want, *after)
+	}
+	if after.Notes != "keep this note" || after.Catalog[0].Owner != "balancewheel" {
+		t.Fatalf("notes or owner lost: %+v", after)
+	}
+}
+
+// An old-format clone gets its own entry with a Problem; it never fails the
+// whole list.
+func TestListReportsOldManifestPerClone(t *testing.T) {
+	mgrDir := newPackClone(t)
+	old := filepath.Join(mgrDir, "legacy")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "pack.yaml"), []byte("name: legacy\nversion: 1.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, old, "init", "-q", "-b", "main")
+	infos, err := NewManager(mgrDir).List(context.Background())
+	if err != nil {
+		t.Fatalf("List must not fail on an old-format clone: %v", err)
+	}
+	if len(infos) != 2 {
+		t.Fatalf("want 2 entries, got %+v", infos)
+	}
+	byName := map[string]PackInfo{}
+	for _, in := range infos {
+		byName[in.Name] = in
+	}
+	if byName["org-baseline"].Problem != "" {
+		t.Errorf("good clone has a problem: %q", byName["org-baseline"].Problem)
+	}
+	leg := byName["legacy"]
+	if leg.Dir != old || !strings.Contains(leg.Problem, "pack.json") || !strings.Contains(leg.Problem, "pack.yaml") ||
+		!strings.Contains(leg.Problem, "legacy") || !strings.Contains(leg.Problem, "Converting from YAML") {
+		t.Errorf("old clone entry = %+v", leg)
+	}
+	if strings.Contains(leg.Problem, mgrDir) {
+		t.Errorf("Problem must not hold the server path: %q", leg.Problem)
+	}
+}
+
+// A clone that holds an old pack.yaml beside pack.json, or an old
+// sources.yaml, stops Publish and AddFragment before they write, instead of
+// writing and then restoring. Both are author-side writes to the pack repo.
+func TestPublishStopsOnOldManifestBeforeWrite(t *testing.T) {
+	for _, old := range []string{"pack.yaml", "sources.yaml"} {
+		t.Run(old, func(t *testing.T) { publishStopsOnOldFile(t, old) })
+	}
+}
+
+func publishStopsOnOldFile(t *testing.T, old string) {
+	mgrDir := newPackClone(t)
+	dir := filepath.Join(mgrDir, "org-baseline")
+	if err := os.WriteFile(filepath.Join(dir, old), []byte("name: org-baseline\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(dir, "rules/security.md"))
+	m := NewManager(mgrDir)
+	err := m.Publish(context.Background(), "org-baseline", "rules/security.md", []byte("# changed\n"), "1.3.0")
+	if !errors.Is(err, esc.ErrOldFormat) {
+		t.Fatalf("Publish: want ErrOldFormat, got %v", err)
+	}
+	err = m.AddFragment(context.Background(), "org-baseline", "rules/new.md", []byte("# new\n"), "1.3.0")
+	if !errors.Is(err, esc.ErrOldFormat) {
+		t.Fatalf("AddFragment: want ErrOldFormat, got %v", err)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, "rules/security.md")); string(after) != string(before) {
+		t.Fatalf("fragment changed: %q", after)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "rules/new.md")); !os.IsNotExist(err) {
+		t.Fatal("AddFragment wrote a fragment")
+	}
+	if st := git(t, dir, "status", "--porcelain"); strings.TrimSpace(st) != "?? "+old {
+		t.Fatalf("working tree changed: %q", st)
 	}
 }

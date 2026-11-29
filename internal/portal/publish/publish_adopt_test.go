@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/tensorgroup/openescapement/internal/esc"
+	"github.com/tensorgroup/openescapement/internal/pack"
 )
 
 const testStarter = "---\ntargets: [claude, agents]\n---\n# Model x\n\n- Route work to x.\n"
@@ -77,7 +78,7 @@ func TestAddFragmentInvalidContentRestores(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(info.Dir, "rules/model-bad.md")); statErr == nil {
 		t.Fatal("failed adopt left the fragment on disk")
 	}
-	raw, _ := os.ReadFile(filepath.Join(info.Dir, "pack.yaml"))
+	raw, _ := os.ReadFile(filepath.Join(info.Dir, pack.ManifestFile))
 	if strings.Contains(string(raw), "model-bad.md") {
 		t.Fatal("failed adopt left the rule in the manifest")
 	}

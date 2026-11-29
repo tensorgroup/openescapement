@@ -20,7 +20,7 @@ func VerifyRef(ctx context.Context, repoDir, ref, allowedSignersFile string) err
 	}
 	abs, err := filepath.Abs(allowedSignersFile)
 	if err != nil {
-		return fmt.Errorf("%w: %v", esc.ErrSignature, err)
+		return fmt.Errorf("%w: %w", esc.ErrSignature, err)
 	}
 	cfg := "gpg.ssh.allowedSignersFile=" + abs
 	if _, tagErr := git(ctx, repoDir, "-c", cfg, "verify-tag", ref); tagErr == nil {
