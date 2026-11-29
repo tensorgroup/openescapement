@@ -29,6 +29,7 @@ flowchart LR
 
 ## Contents
 
+- [For agents](#for-agents)
 - [Try it in 2 minutes](#try-it-in-2-minutes)
 - [Install](#install)
 - [Quick start in your repo](#quick-start-in-your-repo)
@@ -38,12 +39,45 @@ flowchart LR
 - [Independently, or with Balancewheel](#independently-or-with-balancewheel)
 - [Security model](#security-model) · [Why](#why) · [Status](#status--roadmap) · [Development](#development)
 
+<a id="set-up-esc-in-a-repo-with-your-agent"></a>
+## For agents
+
+Ask your agent, from the root of the repo to govern:
+
+```text
+Set up esc in this repo with the esc-setup skill from github.com/tensorgroup/openescapement at tag <tag>
+```
+
+The esc-setup skill ships with the next esc release. Replace `<tag>` with that release
+tag or a later one (`vX.Y.Z`). The skill is [`skills/esc-setup/SKILL.md`](skills/esc-setup/SKILL.md).
+It installs esc at that tag, reads the instruction files already in the repo, and lists what a
+pack would overlap with. It asks you before each choice, runs `esc init`, previews and runs the
+first sync on a branch, adds the CI check, and opens a pull request. When you say yes to the
+esc skills, it runs `esc init --with-skills`. After that and a sync, the three esc skills
+(`esc-setup`, `esc-configure`, and `esc-maintain`) live in the repo under `.claude/skills`,
+and your agent can use them again later.
+
+After `esc init --with-skills` and a sync, ask your agent to run the esc-configure skill to change the config, or the esc-maintain skill when `esc status` reports drift or esc stops on an old YAML file.
+
+If you also run a per-user review panel, the sibling project's README carries the
+matching prompt for a brand-new project; see
+[Independently, or with Balancewheel](#independently-or-with-balancewheel).
+
 ## Try it in 2 minutes
 
 The repo ships an example service that a pack governs. You need git and Go. You do not need
 a pack repo.
 
 [![The interactive guide: try esc in the browser](docs/start/preview.png)](https://tensorgroup.github.io/openescapement/start/)
+
+**Ask your agent:**
+
+```text
+Clone github.com/tensorgroup/openescapement and build esc from it. Use that build, not an esc on your PATH. Walk me through examples/governed-service: sync it, add a line inside the managed block of AGENTS.md, then find and fix the drift with the esc-maintain skill in skills/esc-maintain/SKILL.md. Do not commit anything.
+```
+
+<details>
+<summary>Do it by hand</summary>
 
 **1. Get the example.**
 
@@ -139,18 +173,29 @@ go run ../../cmd/esc status --check # All policy artifacts in sync.
 
 `--force` changes only the managed block. Your text outside the block stays.
 
+</details>
+
 ## Install
 
+Ask your agent to set up esc with the esc-setup skill (see [For agents](#for-agents)). The skill installs esc at a release tag.
+
+<details>
+<summary>Do it by hand</summary>
+
+Replace `<tag>` with a release tag, for example `vX.Y.Z`.
+
 ```sh
-# Verified install (downloads, cosign-verifies, and installs the latest release):
-curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/main/install.sh | bash
+# Verified install of one release (downloads, cosign-verifies, and installs it):
+curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/<tag>/install.sh | ESC_VERSION=<tag> bash
 
 # Homebrew (published by the next tagged release; until then use the installer):
 # brew install tensorgroup/tap/esc
 
 # Or build from source:
-go install github.com/tensorgroup/openescapement/cmd/esc@latest
+go install github.com/tensorgroup/openescapement/cmd/esc@<tag>
 ```
+
+</details>
 
 Release binaries are cosign-signed with SLSA build-level-3 provenance. See
 [VERIFYING.md](VERIFYING.md). The installer needs [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
@@ -164,6 +209,17 @@ not on your `PATH`. Check the install with `esc version`.
 flowchart LR
   a["esc init"] --> b["edit<br/>.escapement/config.json"] --> c["esc render --stdout"] --> d["esc sync"] --> e["esc status --check"] --> f["commit + CI"]
 ```
+
+Ask your agent:
+
+```text
+Set up esc in this repo with the esc-setup skill from github.com/tensorgroup/openescapement at tag <tag>
+```
+
+The esc-setup skill does each step below and asks you before each choice.
+
+<details>
+<summary>Do it by hand</summary>
 
 **1. Make the config.** Run this at the root of the repo.
 
@@ -257,42 +313,20 @@ files. A local pack directory does not exist in CI, so publish the pack to git w
 and point the config at it first. Then add the GitHub Action, so drift fails the build:
 
 ```yaml
-- uses: tensorgroup/openescapement@main
-  # runs `esc status --check` — policy drift fails the build
+- uses: tensorgroup/openescapement@vX.Y.Z
+  # runs `esc status --check`; policy drift fails the build
   with:
-    version: vX.Y.Z   # pin a release tag for a repeatable install
+    version: vX.Y.Z   # the esc release that synced the repo
 ```
 
 The action installs a cosign-verified release of `esc`. It runs on Linux and macOS runners only, and `version` must be a release tag. Without `version`, a SHA or branch ref installs the latest release with a warning.
 
-Do not delete `.escapement/escapement.lock` to "reset" a repo. It is how sync recognizes a
-hand edit.
-
-<a id="set-up-esc-in-a-repo-with-your-agent"></a>
-<details>
-<summary><b>Let your coding agent do the setup (the esc-setup skill)</b></summary>
-
-Installing the binary is the whole install; the judgment is per repo. From the root of the
-repo to govern, tell the coding agent you already use:
-
-```text
-Set up esc in this repo with the esc-setup skill from github.com/tensorgroup/openescapement at tag <tag>
-```
-
-The esc-setup skill ships with the next esc release. Replace `<tag>` with that release
-tag or a later one (`vX.Y.Z`). The skill is [`skills/esc-setup/SKILL.md`](skills/esc-setup/SKILL.md).
-It installs esc at that tag, reads the instruction files already in the repo, and lists what a
-pack would overlap with. It asks you before each choice, runs `esc init`, previews and runs the
-first sync on a branch, adds the CI check, and opens a pull request. When you say yes to the
-esc skills, it runs `esc init --with-skills`. After that and a sync, the three esc skills
-(`esc-setup`, `esc-configure`, and `esc-maintain`) live in the repo under `.claude/skills`,
-and your agent can use them again later.
-
-If you also run a per-user review panel, the sibling project's README carries the
-matching prompt for a brand-new project; see
-[Independently, or with Balancewheel](#independently-or-with-balancewheel).
+A repo with the esc skills must pin the release that synced them; see [CI](docs/reference.md#ci).
 
 </details>
+
+Do not delete `.escapement/escapement.lock` to "reset" a repo. It is how sync recognizes a
+hand edit.
 
 ## Everyday commands
 
@@ -300,7 +334,7 @@ matching prompt for a brand-new project; see
 |---|---|---|
 | Start governing a repo | `esc init` | `Initialized <repo>/.escapement/config.json` and the files it found |
 | See the rules before they land | `esc render --stdout` | the Markdown each file will get (no skills or MCP entries) |
-| Write the rules into the repo | `esc sync` | `Synced 1 pack(s), 6 artifact(s) applied, 0 skipped:` |
+| Write the rules into the repo | `esc sync` | `Synced 1 pack(s), 7 artifact(s) applied, 0 skipped:` |
 | Check for drift (CI) | `esc status --check` | `All policy artifacts in sync.` and exit 0, or `Drift detected.` and exit 1 |
 | See what changed | `esc diff` | everything `esc sync --force` would change: a unified diff of each Markdown file (actual `-`, expected `+`), then the skill files, retired files, and MCP servers it adds, changes, or removes; exit 1 when there is a change. `--json` gives the same list as one object |
 | Review a new pack version first | `esc diff --against v2.0.0` | the policy change, before you move the pin |
@@ -313,6 +347,8 @@ fail-closed constraint fails, for example a custom target file that the repo has
 acknowledged. Use `--check` in CI, so any drift exits 1.
 
 ## What drift means and how to fix it
+
+Ask your agent to run the esc-maintain skill (the source and tag are in [For agents](#for-agents)). It reads `esc status --json` and fixes each finding after your yes.
 
 `esc status` reports two things for each file. The **managed** state says whether the
 pack's content is correct. The **local** state says whether you added your own content

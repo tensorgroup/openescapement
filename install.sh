@@ -2,7 +2,7 @@
 # Install esc: download the release archive, verify its cosign signature,
 # check its sha256, and place the binary on PATH.
 #
-#   curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/main/install.sh | bash
+#   curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/<tag>/install.sh | ESC_VERSION=<tag> bash
 #
 # Options (env vars):
 #   ESC_VERSION      release tag to install, e.g. v0.1.0 (default: latest)

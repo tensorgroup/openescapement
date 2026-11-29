@@ -60,10 +60,11 @@ var skillNameAllow = map[string]string{
 // "Do it by hand" blocks it must hold.
 var skillFirstDocs = map[string]int{
 	"docs/start/index.html": 2,
+	"README.md":             3,
 }
 
 // pinnedInstallDocs are the docs that must give only pinned install lines.
-var pinnedInstallDocs = []string{"docs/start/index.html"}
+var pinnedInstallDocs = []string{"docs/start/index.html", "README.md", "install.sh"}
 
 var (
 	dlFenceRe        = regexp.MustCompile("^\\s*(\x60{3,}|~{3,})(.*)$")
@@ -659,6 +660,44 @@ func TestDocsPinInstalls(t *testing.T) {
 		}
 		for _, p := range floatingInstallProblems(string(b)) {
 			t.Errorf("%s: %s", rel, p)
+		}
+	}
+}
+
+// TestReadmeKeepsSetupAnchor keeps the anchor that install.sh and the
+// Homebrew caveat link to on the README "For agents" section.
+func TestReadmeKeepsSetupAnchor(t *testing.T) {
+	const anchor = `<a id="set-up-esc-in-a-repo-with-your-agent"></a>`
+	b, err := os.ReadFile(filepath.Join(maintRoot, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := string(b)
+	if n := strings.Count(readme, anchor); n != 1 {
+		t.Fatalf("README.md holds the anchor %d times, want 1", n)
+	}
+	rest := strings.Split(readme[strings.Index(readme, anchor)+len(anchor):], "\n")
+	next := ""
+	for _, l := range rest {
+		if strings.TrimSpace(l) != "" {
+			next = l
+			break
+		}
+	}
+	if next != "## For agents" {
+		t.Errorf("the line after the anchor is %q, want %q", next, "## For agents")
+	}
+	const ships = "The esc-setup skill ships with the next esc release."
+	if !strings.Contains(readme, ships) {
+		t.Errorf("README.md does not say %q", ships)
+	}
+	for _, rel := range []string{"install.sh", ".goreleaser.yaml"} {
+		b, err := os.ReadFile(filepath.Join(maintRoot, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "openescapement#set-up-esc-in-a-repo-with-your-agent") {
+			t.Errorf("%s does not link to the README setup anchor", rel)
 		}
 	}
 }
