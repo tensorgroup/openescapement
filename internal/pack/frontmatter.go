@@ -255,7 +255,7 @@ func readMeta(fm string) (RuleMeta, error) {
 			// the later lines as part of that root, or refuses them, and
 			// never as top-level keys.
 			if wasFirst && !opensBlockMapping(line) {
-				return RuleMeta{}, fmt.Errorf("frontmatter line %d: the first line must be a `key: value` line, not a flow collection or node properties alone", n)
+				return RuleMeta{}, fmt.Errorf("frontmatter line %d: the first line must be a `key: value` line, not a flow collection, node properties alone, a block scalar, a scalar with no key, or a sequence", n)
 			}
 		}
 	}
@@ -265,15 +265,20 @@ func readMeta(fm string) (RuleMeta, error) {
 // opensBlockMapping reports whether line, the first line of frontmatter,
 // starts a block mapping: a plain or quoted key, after any node
 // properties, then `:` and a blank or the line end. A root sequence entry
-// (`- x`), a block scalar header (`|`, `>`), a flow collection, node
-// properties alone, a scalar with no key, and a comment are not.
+// (`- x`), a sequence entry after node properties (`&a - x: 1`, which
+// yaml.v3 refuses), a block scalar header (`|`, `>`), a flow collection,
+// node properties alone, a scalar with no key, and a comment are not.
 func opensBlockMapping(line string) bool {
-	if line[0] == '-' && blankAt(line, 1) {
-		return false // a root sequence
-	}
 	q, _, _ := skipIndicatorsAndProps(line, 0)
 	if q >= len(line) {
 		return false
+	}
+	// skipIndicatorsAndProps steps over a `- ` indicator. A key on the first
+	// line has none, so a skipped one is a sequence entry.
+	for j := 0; j < q; j++ {
+		if line[j] == '-' && (j == 0 || line[j-1] == ' ' || line[j-1] == '\t') && blankAt(line, j+1) {
+			return false
+		}
 	}
 	switch c := line[q]; {
 	case c == '"' || c == '\'':

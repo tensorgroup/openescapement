@@ -51,6 +51,7 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "bracket after a comment", in: fm("title: x # see [\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
 	{name: "paths item extra spaces", in: fm("paths:\n  -  src/**\n  -   \"cmd/*.go\"\n"), ok: true, paths: []string{"src/**", "cmd/*.go"}},
 	{name: "anchor on the first key", in: fm("&a title: x\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
+	{name: "anchor with a dash in its name", in: fm("&a-b x: 1\ntargets: [claude]\n"), ok: true, targets: []string{"claude"}},
 	{name: "paths not a number", in: fm("paths:\n- 0Xg\n- 0X\n"), ok: true, paths: []string{"0Xg", "0X"}},
 	{name: "escaped quotes in path", in: fm("paths:\n  - \"a\\\"q\"\n  - \"b\\\\s\"\n"), ok: true, paths: []string{`a"q`, `b\s`}},
 
@@ -246,7 +247,7 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "open quote after a flow key hides paths", in: "---\nfoo: 1\n[a]: 'hello\npaths:\n  - \"src/**\"\n# '\n---\nbody\n", errHas: "unterminated quoted value"},
 	{name: "open quote after a flow map key hides targets", in: "---\nfoo: 1\n{a: 1}: \"hello\ntargets: [claude]\n# \"\n---\nbody\n", errHas: "unterminated quoted value"},
 	{name: "text after a closed quote after a flow key", in: fm("foo: 1\n[a]: \"b\" garbage\n"), errHas: "after a closed quoted value"},
-	{name: "root literal block scalar", in: fm("|\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "root literal block scalar", in: fm("|\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line, not a flow collection, node properties alone, a block scalar, a scalar with no key, or a sequence"},
 	{name: "root folded block scalar", in: fm(">\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
 	{name: "root block scalar with chomping", in: fm("|-\npaths:\n  - \"src/**\"\n"), errHas: "the first line must be a `key: value` line"},
 	{name: "root block scalar with indent", in: fm(">2\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
@@ -257,6 +258,11 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "root plain scalar with a comment", in: fm("0 #\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
 	{name: "root sequence", in: fm("- x\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
 	{name: "root block scalar after a comment line", in: fm("# note\n|\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
+	// yaml.v3 refuses a sequence entry after node properties on the first
+	// line ("block sequence entries are not allowed in this context"), so
+	// esc refuses the line too and never reads a later key.
+	{name: "root sequence after an anchor", in: fm("&a - x: 1\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line, not a flow collection, node properties alone, a block scalar, a scalar with no key, or a sequence"},
+	{name: "root sequence after an anchor and a tab", in: fm("&a\t- x: 1\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
 	{name: "first key starts with a dash", in: fm("-foo: 1\ntargets: [a]\n"), ok: true, targets: []string{"a"}},
 	{name: "quote inside a plain scalar opens nothing", in: "---\nnote: it's fine\ntargets: [claude]\n---\nb\n", ok: true, targets: []string{"claude"}, body: "b\n"},
 }

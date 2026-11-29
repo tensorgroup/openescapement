@@ -80,7 +80,7 @@ internal/pack/frontmatter.go	readMeta	"frontmatter line %d: %v; %s"
 internal/pack/frontmatter.go	readMeta	"frontmatter line %d: a second paths key; %s"
 internal/pack/frontmatter.go	readMeta	"frontmatter line %d: a second targets key; %s"
 internal/pack/frontmatter.go	readMeta	"frontmatter line %d: the first key in frontmatter must start at column 0"
-internal/pack/frontmatter.go	readMeta	"frontmatter line %d: the first line must be a `key: value` line, not a flow collection or node properties alone"
+internal/pack/frontmatter.go	readMeta	"frontmatter line %d: the first line must be a `key: value` line, not a flow collection, node properties alone, a block scalar, a scalar with no key, or a sequence"
 internal/pack/frontmatter.go	scanFlowEntry	"paths flow list is not closed with ]"
 internal/pack/frontmatter.go	scanQuoted	"a quoted paths entry is not closed on its line"
 internal/pack/frontmatter.go	scanQuoted	`a double-quoted paths entry may use only the escapes \\ and \"`
