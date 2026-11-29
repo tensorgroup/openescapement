@@ -568,6 +568,11 @@ func flagDetail(o *cmdOut, err error) string {
 	return ""
 }
 
+// afterSyncApply is a test seam. syncJSON and syncOnce call it right after
+// Apply returns with no error, so a test can change the pack source after
+// the write and before the report is built or the result is published.
+var afterSyncApply = func(root string) {}
+
 // syncJSON runs the same fetch/verify/write pipeline as syncOnce but skips
 // every human-readable progress line: --json's contract is a single JSON
 // document on stdout, nothing on stderr. Findings are re-derived via
@@ -578,11 +583,6 @@ func flagDetail(o *cmdOut, err error) string {
 // second fetch: a pack source that changes or vanishes after the write
 // must not turn a successful sync into an error report, nor report on a
 // plan other than the one written.
-// afterSyncApply is a test seam. syncJSON and syncOnce call it right after
-// Apply returns with no error, so a test can change the pack source after
-// the write and before the report is built or the result is published.
-var afterSyncApply = func(root string) {}
-
 func syncJSON(ctx context.Context, root string, force bool, stdout, stderr io.Writer) error {
 	plan, err := engine.Plan(ctx, root)
 	if err != nil {
