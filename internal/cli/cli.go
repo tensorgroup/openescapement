@@ -571,10 +571,18 @@ func flagDetail(o *cmdOut, err error) string {
 // syncJSON runs the same fetch/verify/write pipeline as syncOnce but skips
 // every human-readable progress line: --json's contract is a single JSON
 // document on stdout, nothing on stderr. Findings are re-derived via
-// engine.Status after Apply rather than hand-rolled from SyncResult, so the
-// report reflects the actual post-write state on disk (including any
-// artifact Apply declined to touch) instead of an assumption about what
-// Apply did.
+// engine.StatusFromPlan after Apply rather than hand-rolled from
+// SyncResult, so the report reflects the actual post-write state on disk
+// (including any artifact Apply declined to touch) instead of an
+// assumption about what Apply did. It uses the plan Apply applied, with no
+// second fetch: a pack source that changes or vanishes after the write
+// must not turn a successful sync into an error report, nor report on a
+// plan other than the one written.
+// afterSyncApply is a test seam. syncJSON calls it right after Apply
+// returns with no error, so a test can change the pack source after the
+// write and before the report is built.
+var afterSyncApply = func(root string) {}
+
 func syncJSON(ctx context.Context, root string, force bool, stdout, stderr io.Writer) error {
 	plan, err := engine.Plan(ctx, root)
 	if err != nil {
@@ -584,8 +592,9 @@ func syncJSON(ctx context.Context, root string, force bool, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
+	afterSyncApply(root)
 	updatecheck.RecordSync(ctx, root, plan.PackObjs)
-	st, err := engine.Status(ctx, root)
+	st, err := engine.StatusFromPlan(ctx, root, plan)
 	if err != nil {
 		return err
 	}
@@ -715,12 +724,13 @@ func syncOnce(ctx context.Context, root string, force bool, stdout, stderr io.Wr
 	for _, n := range plan.Notices {
 		fmt.Fprintf(stderr, "  notice: %s\n", n)
 	}
-	publishSyncResult(ctx, root, res, stderr)
+	publishSyncResult(ctx, root, plan, res, stderr)
 	return nil
 }
 
-// publishSyncResult resolves fresh status and the reporting collection
-// purely to feed publisher.Publish: syncOnce's own stdout/stderr output
+// publishSyncResult resolves status from the applied plan (no second
+// fetch, as in syncJSON) and the reporting collection purely to feed
+// publisher.Publish: syncOnce's own stdout/stderr output
 // above is already complete, and the lockfile write and RecordSync already
 // happened in syncOnce before this call, so everything from here on is the
 // publish side channel. Any failure resolving status or the reporting
@@ -728,8 +738,8 @@ func syncOnce(ctx context.Context, root string, force bool, stdout, stderr io.Wr
 // nothing this deep in an already-successful sync may change its exit
 // code, the same non-fatality Publish itself guarantees for the network
 // half of this path.
-func publishSyncResult(ctx context.Context, root string, sync *engine.SyncResult, stderr io.Writer) {
-	st, err := engine.Status(ctx, root)
+func publishSyncResult(ctx context.Context, root string, plan *engine.PlanResult, sync *engine.SyncResult, stderr io.Writer) {
+	st, err := engine.StatusFromPlan(ctx, root, plan)
 	if err != nil {
 		fmt.Fprintf(stderr, "esc: resolving status for publish failed: %v\n", err)
 		return

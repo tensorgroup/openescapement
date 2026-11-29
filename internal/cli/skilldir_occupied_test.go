@@ -110,9 +110,10 @@ func TestSyncAdoptsIdenticalDirAtTarget(t *testing.T) {
 // syncJSONReport is the part of an `esc sync --json` document these tests
 // read. Error is set only when sync failed.
 type syncJSONReport struct {
-	Packs     json.RawMessage `json:"packs"`
-	Artifacts json.RawMessage `json:"artifacts"`
-	Skipped   []struct {
+	Command  string          `json:"command"`
+	Packs    json.RawMessage `json:"packs"`
+	Findings json.RawMessage `json:"findings"`
+	Skipped  []struct {
 		Subject string `json:"subject"`
 		Cause   string `json:"cause"`
 	} `json:"skipped"`
