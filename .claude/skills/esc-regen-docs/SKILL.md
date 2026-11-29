@@ -58,7 +58,7 @@ git commit -m <message>
    - README step 5: run the `<dir>/esc sync` line again. Its warning goes to stderr, and `2>&1` keeps it after the summary.
    - README step 6: run the `<dir>/esc diff` line, the `<dir>/esc sync --force` line, and the `<dir>/esc status --check` line.
    - These runs also give the stepper outputs in `docs/start/index.html`: `SYNC_OK`, `SYNC_SKIP`, `OTHERS`, `statusLines`, and `diffLines(1, 0)`.
-4. **Playground.** The drift playground in `docs/start/index.html` builds its outputs from the same lists. Record three more cases, one time each, in the same directory. Step 6 compares them.
+4. **Playground.** The drift playground in `docs/start/index.html` builds its outputs from the same lists. Record these cases, one time each, in the same directory. Step 6 compares them.
    - The copy is in sync after README step 6. Run the `<dir>/esc diff` line. The playground shows no output and exit 0 for this case.
    - Add two lines `Always use port 8080.` just above `<!-- escapement:end -->` in `AGENTS.md`. Run the `<dir>/esc diff` line. This case is `diffLines(2, 0)`.
    - Add the line `Deploy on Fridays only after noon.` at the end of `AGENTS.md`, after the block. Run the `<dir>/esc status --check` line. This case is `statusLines(1, true)`.
