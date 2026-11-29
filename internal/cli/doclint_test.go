@@ -121,7 +121,7 @@ var floatingRules = []floatingRule{
 	{"version: latest", regexp.MustCompile(`version:\s*["']?(?i:latest)\b`)},
 	{"ESC_VERSION=latest", regexp.MustCompile(`ESC_VERSION=["']?(?i:latest)\b`)},
 	{"an empty version:", regexp.MustCompile(`version:\s*(?:''|"")\s*$`)},
-	{"install.sh piped to sh, not bash", regexp.MustCompile(`install\.sh\S*\s*\|\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*sh(?:\s|$)`)},
+	{"install.sh piped to sh, not bash", regexp.MustCompile(`install\.sh\S*\s*\|\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*sh\b`)},
 }
 
 var (
@@ -792,6 +792,9 @@ func TestFloatingInstallRule(t *testing.T) {
 		"    version: Latest",
 		"curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=v1.2.3 sh",
 		"curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=v1.2.3 sh -s",
+		"usage: 'curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=v1.2.3 sh',",
+		"<code>curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=v1.2.3 sh</code>",
+		"Run `curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=v1.2.3 sh`.",
 	} {
 		if p := floatingInstallProblems("x\n" + bad + "\n"); len(p) != 1 {
 			t.Errorf("%q: want one problem, got %q", bad, p)
@@ -806,6 +809,7 @@ func TestFloatingInstallRule(t *testing.T) {
 		"An npx server pinned with @latest floats.",
 		"Never write @main or @latest in an install line.",
 		"curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=v1.2.3 bash # see install.sh",
+		"curl -sSfL " + raw + "v1.2.3/install.sh | ESC_VERSION=v1.2.3 shasum -a 256",
 	} {
 		if p := floatingInstallProblems(good); len(p) != 0 {
 			t.Errorf("%q: want no problem, got %q", good, p)
