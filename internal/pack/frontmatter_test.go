@@ -246,6 +246,18 @@ var ruleMetaCases = []ruleMetaCase{
 	{name: "open quote after a flow key hides paths", in: "---\nfoo: 1\n[a]: 'hello\npaths:\n  - \"src/**\"\n# '\n---\nbody\n", errHas: "unterminated quoted value"},
 	{name: "open quote after a flow map key hides targets", in: "---\nfoo: 1\n{a: 1}: \"hello\ntargets: [claude]\n# \"\n---\nbody\n", errHas: "unterminated quoted value"},
 	{name: "text after a closed quote after a flow key", in: fm("foo: 1\n[a]: \"b\" garbage\n"), errHas: "after a closed quoted value"},
+	{name: "root literal block scalar", in: fm("|\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "root folded block scalar", in: fm(">\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "root block scalar with chomping", in: fm("|-\npaths:\n  - \"src/**\"\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "root block scalar with indent", in: fm(">2\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "root block scalar with a comment", in: fm("| # c\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "root block scalar after an anchor", in: fm("&a |\npaths:\n  - \"src/**\"\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "root double-quoted scalar", in: fm("\"x\"\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "root single-quoted scalar", in: fm("'x'\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "root plain scalar with a comment", in: fm("0 #\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "root sequence", in: fm("- x\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "root block scalar after a comment line", in: fm("# note\n|\ntargets: [a]\n"), errHas: "the first line must be a `key: value` line"},
+	{name: "first key starts with a dash", in: fm("-foo: 1\ntargets: [a]\n"), ok: true, targets: []string{"a"}},
 	{name: "quote inside a plain scalar opens nothing", in: "---\nnote: it's fine\ntargets: [claude]\n---\nb\n", ok: true, targets: []string{"claude"}, body: "b\n"},
 }
 

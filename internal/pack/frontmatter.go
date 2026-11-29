@@ -248,19 +248,53 @@ func readMeta(fm string) (RuleMeta, error) {
 			if wasFirst && (line[0] == ' ' || line[0] == '\t') {
 				return RuleMeta{}, fmt.Errorf("frontmatter line %d: the first key in frontmatter must start at column 0", n)
 			}
-			// It also reads a root flow collection (`{a: 1}`), bare node
-			// properties on the first line (`&a &b`), or properties then a
-			// flow indicator (`&a]`) as the whole document, and drops the
-			// later lines with no error.
-			if wasFirst {
-				q, _, _ := skipIndicatorsAndProps(line, 0)
-				if r := line[q:]; r == "" || strings.ContainsRune("#[]{},", rune(r[0])) {
-					return RuleMeta{}, fmt.Errorf("frontmatter line %d: the first line must be a `key: value` line, not a flow collection or node properties alone", n)
-				}
+			// The first line must open a block mapping. Otherwise yaml.v3
+			// reads the document root as something else: a flow collection
+			// (`{a: 1}`), node properties alone (`&a &b`), a block scalar
+			// (`|`), a quoted or plain scalar, or a sequence. It then reads
+			// the later lines as part of that root, or refuses them, and
+			// never as top-level keys.
+			if wasFirst && !opensBlockMapping(line) {
+				return RuleMeta{}, fmt.Errorf("frontmatter line %d: the first line must be a `key: value` line, not a flow collection or node properties alone", n)
 			}
 		}
 	}
 	return meta, nil
+}
+
+// opensBlockMapping reports whether line, the first line of frontmatter,
+// starts a block mapping: a plain or quoted key, after any node
+// properties, then `:` and a blank or the line end. A root sequence entry
+// (`- x`), a block scalar header (`|`, `>`), a flow collection, node
+// properties alone, a scalar with no key, and a comment are not.
+func opensBlockMapping(line string) bool {
+	if line[0] == '-' && blankAt(line, 1) {
+		return false // a root sequence
+	}
+	q, _, _ := skipIndicatorsAndProps(line, 0)
+	if q >= len(line) {
+		return false
+	}
+	switch c := line[q]; {
+	case c == '"' || c == '\'':
+		end := quotedEnd(line, q)
+		if end < 0 {
+			return false
+		}
+		r := strings.TrimLeft(line[end:], " \t")
+		return strings.HasPrefix(r, ":") && blankAt(r, 1)
+	case strings.ContainsRune("#[]{},|>%@`", rune(c)):
+		return false
+	}
+	for j := q; j < len(line); j++ {
+		if line[j] == '#' && (line[j-1] == ' ' || line[j-1] == '\t') {
+			return false
+		}
+		if line[j] == ':' && blankAt(line, j+1) {
+			return true
+		}
+	}
+	return false
 }
 
 // skippable reports a blank line or a comment line.
