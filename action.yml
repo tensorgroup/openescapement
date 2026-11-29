@@ -9,7 +9,7 @@ inputs:
     required: false
     default: "."
   version:
-    description: escapement release tag to install (e.g. v0.1.0). Empty uses the action's own tag, else the latest release.
+    description: escapement release tag to install (e.g. vX.Y.Z). Empty uses the action's own tag, else the latest release.
     required: false
     default: ""
 runs:

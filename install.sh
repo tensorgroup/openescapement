@@ -5,7 +5,7 @@
 #   curl -sSfL https://raw.githubusercontent.com/tensorgroup/openescapement/<tag>/install.sh | ESC_VERSION=<tag> bash
 #
 # Options (env vars):
-#   ESC_VERSION      release tag to install, e.g. v0.1.0 (default: latest)
+#   ESC_VERSION      release tag to install, e.g. vX.Y.Z (default: latest)
 #   ESC_INSTALL_DIR  destination directory (default: ~/.local/bin)
 #   ESC_SKIP_VERIFY  set to 1 to proceed without cosign (NOT recommended)
 set -euo pipefail

@@ -5,12 +5,29 @@ Every release is built by GitHub Actions from a tagged commit, signed with
 [SLSA](https://slsa.dev/) build-level-3 provenance. No long-lived signing keys
 exist; trust is anchored in the repository's release workflow identity.
 
-Replace `v0.1.0` with the tag you are verifying.
+## Ask your agent
 
-## 1. Verify the checksums signature (cosign)
+Ask your agent:
+
+```text
+In a clone of github.com/tensorgroup/openescapement, run the esc-verify-release skill for tag vX.Y.Z.
+```
+
+The esc-verify-release skill is in this repository at `.claude/skills/esc-verify-release/SKILL.md`, with a copy in `.agents/skills`. It downloads the release files, checks the signatures, the checksums, the provenance, and the binaries, and rebuilds them here. It changes nothing on GitHub. It stops on any mismatch and gives a verdict.
+
+## Do it by hand
+
+Ask your agent to run the esc-verify-release skill, or run these commands.
+
+Replace `vX.Y.Z` with the tag you are verifying.
+
+<details>
+<summary>Do it by hand: signatures, checksums, provenance, SBOMs</summary>
+
+### 1. Verify the checksums signature (cosign)
 
 ```sh
-TAG=v0.1.0
+TAG=vX.Y.Z
 BASE=https://github.com/tensorgroup/openescapement/releases/download/$TAG
 curl -sSfLO "$BASE/checksums.txt"
 curl -sSfLO "$BASE/checksums.txt.sigstore.json"
@@ -43,7 +60,7 @@ cosign verify-blob \
 Each archive also ships its own `<archive>.sigstore.json` bundle and can be
 verified the same way.
 
-## 2. Verify your download against the checksums
+### 2. Verify your download against the checksums
 
 ```sh
 sha256sum --check --ignore-missing checksums.txt
@@ -57,15 +74,15 @@ you have, filter the checksums file first:
 grep <artifact> checksums.txt | shasum -a 256 -c
 ```
 
-## 3. Verify SLSA provenance
+### 3. Verify SLSA provenance
 
 ```sh
-TAG=v0.1.0
+TAG=vX.Y.Z
 BASE=https://github.com/tensorgroup/openescapement/releases/download/$TAG
 curl -sSfLO "$BASE/multiple.intoto.jsonl"
-curl -sSfLO "$BASE/esc_0.1.0_linux_amd64.tar.gz"
+curl -sSfLO "$BASE/esc_X.Y.Z_linux_amd64.tar.gz"
 
-slsa-verifier verify-artifact esc_0.1.0_linux_amd64.tar.gz \
+slsa-verifier verify-artifact esc_X.Y.Z_linux_amd64.tar.gz \
   --provenance-path multiple.intoto.jsonl \
   --source-uri github.com/tensorgroup/openescapement \
   --source-tag $TAG
@@ -74,10 +91,12 @@ slsa-verifier verify-artifact esc_0.1.0_linux_amd64.tar.gz \
 Expected output ends with `PASSED: SLSA verification passed`.
 ([slsa-verifier install instructions](https://github.com/slsa-framework/slsa-verifier#installation))
 
-## 4. SBOMs
+### 4. SBOMs
 
 Each archive has a CycloneDX SBOM (`<archive>.cyclonedx.sbom.json`) generated
 by syft at build time, listed in `checksums.txt` like every other artifact.
+
+</details>
 
 ## 5. Rebuild and compare the binaries
 
@@ -87,6 +106,8 @@ publishes that list as `binaries.txt`, one line per binary:
 `<sha256>  <goos>_<goarch>/<name>`. You can rebuild the binaries yourself and
 compare.
 
+Ask your agent to run the esc-verify-release skill. It does this rebuild too.
+
 You need git, Go, and jq. The script rebuilds with the pins of the tag it
 rebuilds: Go from that tag's `go.mod`, and GoReleaser from that tag's
 `tools/reproduce.sh`. It sets `GOTOOLCHAIN`, and runs GoReleaser with
@@ -94,8 +115,11 @@ rebuilds: Go from that tag's `go.mod`, and GoReleaser from that tag's
 `tools/reproduce.sh` existed gets this script's pins and a warning that the
 rebuild may not match.
 
+<details>
+<summary>Do it by hand: rebuild</summary>
+
 ```sh
-TAG=v0.1.0
+TAG=vX.Y.Z
 BASE=https://github.com/tensorgroup/openescapement/releases/download/$TAG
 curl -sSfLO "$BASE/binaries.txt"
 curl -sSfLO "$BASE/binaries.txt.sigstore.json"
@@ -114,6 +138,8 @@ diff binaries.txt local.txt
 ```
 
 Expected output: `Verified OK` from cosign, and no output from `diff`.
+
+</details>
 
 The binaries are the files inside the archives. The archives themselves can
 differ between machines (file owner names in the tar headers), so compare the

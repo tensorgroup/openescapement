@@ -61,10 +61,11 @@ var skillNameAllow = map[string]string{
 var skillFirstDocs = map[string]int{
 	"docs/start/index.html": 2,
 	"README.md":             3,
+	"VERIFYING.md":          2,
 }
 
 // pinnedInstallDocs are the docs that must give only pinned install lines.
-var pinnedInstallDocs = []string{"docs/start/index.html", "README.md", "install.sh"}
+var pinnedInstallDocs = []string{"docs/start/index.html", "README.md", "install.sh", "VERIFYING.md", "action.yml"}
 
 var (
 	dlFenceRe        = regexp.MustCompile("^\\s*(\x60{3,}|~{3,})(.*)$")
@@ -660,6 +661,20 @@ func TestDocsPinInstalls(t *testing.T) {
 		}
 		for _, p := range floatingInstallProblems(string(b)) {
 			t.Errorf("%s: %s", rel, p)
+		}
+	}
+}
+
+// TestDocsNoOldRelease keeps the first release tag out of the docs and the
+// two files that quote a tag. A doc gives a tag as vX.Y.Z or <tag>.
+func TestDocsNoOldRelease(t *testing.T) {
+	for _, rel := range []string{"README.md", "VERIFYING.md", "docs/reference.md", "docs/start/index.html", "action.yml", "install.sh"} {
+		b, err := os.ReadFile(filepath.Join(maintRoot, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "0.1.0") {
+			t.Errorf("%s names the release 0.1.0; use vX.Y.Z or X.Y.Z", rel)
 		}
 	}
 }
