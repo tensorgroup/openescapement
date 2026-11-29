@@ -292,7 +292,7 @@ h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.01em; }
   <section id="playground" aria-labelledby="pg-title">
     <p class="eyebrow">Drift playground</p>
     <h2 id="pg-title">Edit a file and see what esc says</h2>
-    <p class="sub">The pack owns the text inside the managed block. You own the text outside it. Make a change, then run a command. The output follows the real rules of esc.</p>
+    <p class="sub">The pack owns the text inside the managed block. You own the text outside it. Make a change, then run a command. The output follows the real rules of esc. This page leaves out the <code>index</code> line that <code>esc diff</code> prints after the first line.</p>
 
     <div class="play">
       <div class="card file">
@@ -436,18 +436,24 @@ h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.01em; }
     return ['  ✓ CLAUDE.md            in sync  ·  +11 lines local'].concat(agents, OTHERS,
       [altered ? 'Drift detected. Run `esc diff` to inspect, `esc sync` to reconcile.' : 'All policy artifacts in sync.']);
   }
-  function diffLines(rogue) {
+  // The hunk of the example AGENTS.md. TestPlaygroundDiffMatchesExample ties these to the file.
+  const HUNK_START = 59;
+  const HUNK_TAIL = 'If none of these fit, ask in #platform-team before rolling your own.';
+  const HUNK_CONTEXT = ['- **Review required:** Model-vendor hosting (Claude artifacts, OpenAI apps) (app-hosting) - Fine for demos; data-handling review before real user data', '- **Review required:** Self-hosted open-weights models (model) - Talk to #ml-platform about GPU pool and eval requirements', '- **Banned:** Raw port forwarding (hosting-exposure) - No direct exposure of local services to the internet'];
+  const LOCAL_LINES = ['Deploy on Fridays only after noon.', 'Ask #payments before changing the ledger.', 'Run make lint before every push.'];
+  // rogue: lines added inside the block (1 or more). local: lines added after it (0 or more).
+  // The trailing context is the end marker plus at most 2 local lines. The page leaves out the index line.
+  function diffLines(rogue, local) {
+    const n = Math.min(local, 2);
     const out = [
       'diff --git actual/AGENTS.md expected/AGENTS.md',
       '--- actual/AGENTS.md',
       '+++ expected/AGENTS.md',
-      '@@ -59,' + (4 + rogue) + ' +59,4 @@',
-      ' - **Review required:** Model-vendor hosting (Claude artifacts, OpenAI apps) (app-hosting) - Fine for demos; data-handling review before real user data',
-      ' - **Review required:** Self-hosted open-weights models (model) - Talk to #ml-platform about GPU pool and eval requirements',
-      ' - **Banned:** Raw port forwarding (hosting-exposure) - No direct exposure of local services to the internet',
-    ];
+      '@@ -' + HUNK_START + ',' + (4 + rogue + n) + ' +' + HUNK_START + ',' + (4 + n) + ' @@ ' + HUNK_TAIL,
+    ].concat(HUNK_CONTEXT.map((l) => ' ' + l));
     for (let k = 0; k < rogue; k += 1) out.push('-Always use port 8080.');
-    out.push(" <!-- escapement:end -->");
+    out.push(' <!-- escapement:end -->');
+    for (let k = 0; k < n; k += 1) out.push(' ' + LOCAL_LINES[k % LOCAL_LINES.length]);
     return out;
   }
 
@@ -466,8 +472,8 @@ h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.01em; }
       meaning: '<b>Exit 1: CI fails.</b> The pack owns the text inside the block. To change a rule, change the pack, not the file.' },
     { title: 'Try a plain sync', cmd: 'go run ../../cmd/esc sync', out: SYNC_SKIP, code: 0,
       meaning: '<b>esc does not overwrite a hand edit.</b> It skips the file and tells you. Exit 0 means esc applied what it could, not that the repo is in sync.' },
-    { title: 'See the difference', cmd: 'go run ../../cmd/esc diff', out: diffLines(1), code: 1,
-      meaning: 'The diff compares the file (actual) with what the pack expects. Your line is the only difference. <code>esc diff</code> exits 1 when there is a difference.' },
+    { title: 'See the difference', cmd: 'go run ../../cmd/esc diff', out: diffLines(1, 0), code: 1,
+      meaning: 'The diff compares the file (actual) with what the pack expects. Your line is the only difference. <code>esc diff</code> exits 1 when there is a difference. This page leaves out the <code>index</code> line that <code>esc diff</code> prints after the first line.' },
     { title: 'Put the pack back', cmd: 'go run ../../cmd/esc sync --force\ngo run ../../cmd/esc status --check',
       out: ['$ go run ../../cmd/esc sync --force'].concat(SYNC_OK, ['', '$ go run ../../cmd/esc status --check'], statusLines(0, false)),
       hasPrompts: true, code: 0,
@@ -517,7 +523,6 @@ h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.01em; }
     '- Keep secrets in the org vault.',
     '…',
   ];
-  const LOCAL_LINES = ['Deploy on Fridays only after noon.', 'Ask #payments before changing the ledger.', 'Run make lint before every push.'];
   function renderDoc() {
     const begin = '<span class="marker">&lt;!-- escapement:begin packs=acme-org@0.1.2 hash=sha256:4127f9f0… --&gt;</span>';
     const end = '<span class="marker">&lt;!-- escapement:end --&gt;</span>';
@@ -544,7 +549,7 @@ h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.01em; }
     if (a === 'local') { pg.local += 1; renderDoc(); pgRun('# you added a line after the block', ['(your own text: esc keeps it and does not count it as drift)'], null); }
     if (a === 'inside') { pg.rogue += 1; renderDoc(); pgRun('# you added a line inside the managed block', ['(the pack owns this text: esc reports it as altered)'], null); }
     if (a === 'status') pgRun('esc status --check', statusLines(pg.local, pg.rogue > 0), pg.rogue ? 1 : 0);
-    if (a === 'diff') pgRun('esc diff', pg.rogue ? diffLines(pg.rogue) : [], pg.rogue ? 1 : 0);
+    if (a === 'diff') pgRun('esc diff', pg.rogue ? diffLines(pg.rogue, pg.local) : [], pg.rogue ? 1 : 0);
     if (a === 'sync') pgRun('esc sync', pg.rogue ? SYNC_SKIP : SYNC_OK, 0);
     if (a === 'force') { pg.rogue = 0; renderDoc(); pgRun('esc sync --force', SYNC_OK, 0); }
     if (a === 'reset') { pg.local = 0; pg.rogue = 0; renderDoc(); pgCancel(); $('pg-out').innerHTML = '<span class="t-dim">Change the file, then run a command.</span>'; }

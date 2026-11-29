@@ -57,11 +57,12 @@ git commit -m <message>
    - README step 4: edit `<dir>/examples/governed-service/AGENTS.md`. Add the line `Always use port 8080.` just above `<!-- escapement:end -->`, as the README says. Run the `<dir>/esc status --check` line again.
    - README step 5: run the `<dir>/esc sync` line again. Its warning goes to stderr, and `2>&1` keeps it after the summary.
    - README step 6: run the `<dir>/esc diff` line, the `<dir>/esc sync --force` line, and the `<dir>/esc status --check` line.
-   - These runs also give the stepper outputs in `docs/start/index.html`: `SYNC_OK`, `SYNC_SKIP`, `OTHERS`, `statusLines`, and `diffLines(1)`.
-4. **Playground.** The drift playground in `docs/start/index.html` builds its outputs from the same lists. Record three more cases, one time each, in the same directory. Step 6 compares them.
+   - These runs also give the stepper outputs in `docs/start/index.html`: `SYNC_OK`, `SYNC_SKIP`, `OTHERS`, `statusLines`, and `diffLines(1, 0)`.
+4. **Playground.** The drift playground in `docs/start/index.html` builds its outputs from the same lists. Record four more cases, one time each, in the same directory. Step 6 compares them.
    - The copy is in sync after README step 6. Run the `<dir>/esc diff` line. The playground shows no output and exit 0 for this case.
-   - Add two lines `Always use port 8080.` just above `<!-- escapement:end -->` in `AGENTS.md`. Run the `<dir>/esc diff` line. This case is `diffLines(2)`.
+   - Add two lines `Always use port 8080.` just above `<!-- escapement:end -->` in `AGENTS.md`. Run the `<dir>/esc diff` line. This case is `diffLines(2, 0)`.
    - Add the line `Deploy on Fridays only after noon.` at the end of `AGENTS.md`, after the block. Run the `<dir>/esc status --check` line. This case is `statusLines(1, true)`.
+   - Run the `<dir>/esc diff` line. This case is `diffLines(2, 1)`.
    - Run the `<dir>/esc sync --force` line, then the `<dir>/esc status --check` line. This case is `statusLines(1, false)`.
 5. **Quick start.** For the README "Quick start in your repo", make a scratch git repository.
    - Run `HOME=<dir> git init <dir>/repo`. Then run the `printf` line. It writes a 3-line `CLAUDE.md`.
@@ -75,7 +76,7 @@ git commit -m <message>
    - Compare each output block with the real output, line by line. These are the blocks:
      - the README blocks under "Try it in 2 minutes" and "Quick start in your repo"
      - the lists `SYNC_OK`, `SYNC_SKIP`, and `OTHERS` in `docs/start/index.html`
-     - the lines that `statusLines` and `diffLines` build, for each case of steps 3 and 4. The page shows only some lines of these outputs, by design. It leaves out the `index` line of the diff and the text after the second `@@` of the hunk header. Compare only the lines that the page shows, and report a difference only in those lines.
+     - the lines that `statusLines` and `diffLines` build, for each case of steps 3 and 4. The page shows only some lines of these outputs, by design. It leaves out the `index` line of the diff. Compare only the lines that the page shows, and report a difference only in those lines.
      - the `begin` marker in `renderDoc`, against line 1 of the real `AGENTS.md`. The page shows the first 8 hex digits of the hash and then `…`.
      - the output cells of the README "Everyday commands" table and of `CHEAT`, named below
    - These cells hold output:
@@ -124,5 +125,4 @@ In each case, show the human what you found and ask before you go on.
 - The README block for `esc render --stdout`. Its output depends on the pack in the config of the human's repo, not on the example.
 - The table rows for `esc diff --against v2.0.0`, `esc update --ref v2.0.0`, and `esc serve --demo`. They need a pack with tags or a running server.
 - The `git clone` output in the first stepper step, and the install commands.
-- The playground diff after the human adds a line outside the block. The page builds it as `diffLines` with no local line.
 - The prose around each block. A change to what a block means needs a human to read it.

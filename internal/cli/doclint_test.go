@@ -754,3 +754,141 @@ func TestKnownSkillsReadsEachRoot(t *testing.T) {
 		t.Errorf("exampleSkills has no esc-acme-org-acme-vault: %v", ex)
 	}
 }
+
+var (
+	hunkStartRe   = regexp.MustCompile(`(?m)^\s*const HUNK_START = (\d+);$`)
+	hunkTailRe    = regexp.MustCompile(`(?m)^\s*const HUNK_TAIL = '((?:[^'\\]|\\.)*)';$`)
+	hunkContextRe = regexp.MustCompile(`(?m)^\s*const HUNK_CONTEXT = \[(.*)\];$`)
+	jsSingleRe    = regexp.MustCompile(`'((?:[^'\\]|\\.)*)'`)
+	// gitFuncLineRe is git's default rule for the text after the second @@.
+	gitFuncLineRe = regexp.MustCompile(`^[A-Za-z$_]`)
+)
+
+func jsUnquote(s string) string {
+	return strings.NewReplacer(`\'`, `'`, `\\`, `\`).Replace(s)
+}
+
+// playgroundDiffProblems compares the HUNK_* consts of the page script with
+// the example AGENTS.md: the hunk starts 3 lines above the end marker, its
+// context is those 3 lines, and its tail is git's function line above it.
+func playgroundDiffProblems(page, agents string) []string {
+	var probs []string
+	lines := strings.Split(strings.TrimSuffix(agents, "\n"), "\n")
+	end := 0
+	for i, l := range lines {
+		if strings.TrimRight(l, "\r") == "<!-- escapement:end -->" {
+			end = i + 1
+			break
+		}
+	}
+	if end < 4 {
+		return []string{"AGENTS.md: no <!-- escapement:end --> line below line 3"}
+	}
+	m := hunkStartRe.FindStringSubmatch(page)
+	if m == nil {
+		return []string{"page: no const HUNK_START line"}
+	}
+	start := 0
+	fmt.Sscan(m[1], &start)
+	if start != end-3 {
+		probs = append(probs, fmt.Sprintf("HUNK_START is %d, want %d (3 lines above the end marker at line %d)", start, end-3, end))
+	}
+	wantTail := ""
+	for i := end - 4; i >= 0; i-- {
+		if gitFuncLineRe.MatchString(lines[i]) {
+			wantTail = strings.TrimRightFunc(lines[i], unicode.IsSpace)
+			break
+		}
+	}
+	if m := hunkTailRe.FindStringSubmatch(page); m == nil {
+		probs = append(probs, "page: no const HUNK_TAIL line")
+	} else if got := jsUnquote(m[1]); got != wantTail {
+		probs = append(probs, fmt.Sprintf("HUNK_TAIL is %q, want %q", got, wantTail))
+	}
+	m = hunkContextRe.FindStringSubmatch(page)
+	if m == nil {
+		return append(probs, "page: no const HUNK_CONTEXT line")
+	}
+	var got []string
+	for _, q := range jsSingleRe.FindAllStringSubmatch(m[1], -1) {
+		got = append(got, jsUnquote(q[1]))
+	}
+	want := lines[end-4 : end-1]
+	if len(got) != len(want) {
+		return append(probs, fmt.Sprintf("HUNK_CONTEXT has %d lines, want %d", len(got), len(want)))
+	}
+	for i := range want {
+		if got[i] != strings.TrimRight(want[i], "\r") {
+			probs = append(probs, fmt.Sprintf("HUNK_CONTEXT[%d] is %q, want line %d of AGENTS.md, %q", i, got[i], end-3+i, want[i]))
+		}
+	}
+	return probs
+}
+
+// TestPlaygroundDiffMatchesExample ties the playground diff on
+// docs/start/index.html to examples/governed-service/AGENTS.md, so an edit
+// to the example that moves the hunk fails here.
+func TestPlaygroundDiffMatchesExample(t *testing.T) {
+	pb, err := os.ReadFile(filepath.Join(maintRoot, "docs/start/index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ab, err := os.ReadFile(filepath.Join(maintRoot, "examples/governed-service/AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, agents := string(pb), string(ab)
+	for _, p := range playgroundDiffProblems(page, agents) {
+		t.Errorf("docs/start/index.html: %s", p)
+	}
+
+	// Each edit to the example must make the check fail.
+	lines := strings.Split(agents, "\n")
+	end := -1
+	for i, l := range lines {
+		if l == "<!-- escapement:end -->" {
+			end = i
+			break
+		}
+	}
+	if end < 3 {
+		t.Fatal("AGENTS.md: no end marker")
+	}
+	edit := func(f func(ls []string) []string) string {
+		ls := append([]string(nil), lines...)
+		return strings.Join(f(ls), "\n")
+	}
+	tailAt := -1
+	for i := end - 3; i >= 0; i-- {
+		if gitFuncLineRe.MatchString(lines[i]) {
+			tailAt = i
+			break
+		}
+	}
+	if tailAt < 0 {
+		t.Fatal("AGENTS.md: no function line above the hunk")
+	}
+	mutations := map[string]string{
+		"a line above the block moves the hunk": edit(func(ls []string) []string {
+			return append([]string{"# new first line"}, ls...)
+		}),
+		"a changed context line": edit(func(ls []string) []string {
+			ls[end-1] += " (changed)"
+			return ls
+		}),
+		"a changed function line": edit(func(ls []string) []string {
+			ls[tailAt] += " (changed)"
+			return ls
+		}),
+		"a new function line below the old one": edit(func(ls []string) []string {
+			return append(ls[:end-3], append([]string{"New text here."}, ls[end-3:]...)...)
+		}),
+	}
+	for name, mutated := range mutations {
+		t.Run(name, func(t *testing.T) {
+			if probs := playgroundDiffProblems(page, mutated); len(probs) == 0 {
+				t.Error("an edited example passed the check")
+			}
+		})
+	}
+}
