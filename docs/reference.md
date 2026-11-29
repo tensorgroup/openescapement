@@ -777,9 +777,9 @@ A rule file's `targets` key takes one form only: `targets: [a, b]` on one line, 
 2. Check each rule file's frontmatter (see below).
 3. Bump the pack `version` and tag a release. A governed repo that pins an older tag still holds `pack.yaml`, and the new `esc` stops on it. Tell your consumers to move their pin to the new release.
 
-</details>
-
 `sources.yaml` is author provenance. Consumer commands (`esc sync`, `status`, `diff`, `render`) never read it, so a pinned release that still holds one does not stop them. The author commands (`esc pack outdated`, `add-skill`, `update-skill`) and the portal's publish and add-fragment actions stop on it before they write.
+
+</details>
 
 ### What each old-format error means
 
