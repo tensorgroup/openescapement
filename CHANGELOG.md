@@ -7,6 +7,8 @@ tagged releases begin.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
 ### Upgrade note (esc serve data dir)
 
 A data dir for `esc serve` made by a pre-release build has no `.seeded.json` record, so
@@ -832,5 +834,6 @@ First release. A Go CLI, `esc`, that syncs signed, version-pinned policy
 - Apache-2.0 `LICENSE` and open-core split rationale.
 - GTM, monetization, onboarding, and scaling strategy.
 
-[Unreleased]: https://github.com/tensorgroup/openescapement/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/tensorgroup/openescapement/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/tensorgroup/openescapement/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tensorgroup/openescapement/releases/tag/v0.1.0
