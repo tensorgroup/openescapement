@@ -48,6 +48,7 @@ Anthropic's fastest model with near-frontier intelligence, built for high-volume
 - Treat Claude Opus 5 and Claude Opus 4.8 as legacy and review-required. Opus 5.5 supersedes both at a lower price; migrate their pins rather than starting new work on them.
 - Treat Claude Sonnet 5 as legacy: Sonnet 5.5 supersedes it at the same price. Migrate pins, re-running the effort sweep, and pin the `sonnet` alias to `claude-sonnet-5-5` in harness settings (Claude Code: `ANTHROPIC_DEFAULT_SONNET_MODEL`).
 - Route bulk, mechanical, and high-volume work to Haiku 4.5 to hold spend down; it is 2x cheaper than Sonnet 5.5 and 8x cheaper than Fable 5.2 on output tokens.
+- Use a subagent for parallel independent work, a search across many files when only its conclusion matters, or a fresh review that is not anchored on the main session's work. Do small, sequential, or same-file work in the main session. A subagent costs tokens and time and gives no smarter answer, and a large set of custom agents makes the choice of which one to call less reliable.
 - Routing policy: plan, plan-check, and review on Opus 5.5 (Fable 5.2 on a deliberate escalation only); code day-to-day on Sonnet 5.5; run bulk and mechanical edits on Haiku 4.5.
 
 ## Access routes
@@ -74,6 +75,8 @@ Prices as of 2026-10-24; Fable 5.2 prices as of 2026-11-11.
 - https://platform.claude.com/docs/en/models/sonnet-5-5/overview
 - https://www.anthropic.com/news/claude-sonnet-5 (the August 2026 edit making $2 / $10 permanent)
 - https://claude.com/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models
+- https://code.claude.com/docs/en/best-practices (retrieved 2026-11-29)
+- https://claude.com/resources/articles/subagents-in-claude-code (retrieved 2026-11-29)
 - https://code.claude.com/docs/en/best-practices
 - docs/roadmap/vendor-guidance-tracking.md (this repo, 2026-07-28 log entry on the Claude 5 context-engineering rules; 2026-09-16, 2026-09-22, and 2026-09-29 entries on these refreshes)
 - https://claude.com/pricing (plans, limits FAQ; retrieved 2026-10-24)
