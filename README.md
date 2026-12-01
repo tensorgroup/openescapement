@@ -466,6 +466,13 @@ the OS cache directory (`ESC_CACHE_DIR` overrides it) and, for `esc serve`, its 
 reports a pack skill whose name also exists under `~/.claude/skills` as an informational
 `duplicate`. That never changes an exit code.
 
+Each agent runtime reads only its own user-level file (`~/.claude/CLAUDE.md`,
+`~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, and others), so a personal rule kept in one of
+them does not reach the others. That is the home layer, not esc's: Balancewheel's
+`bw setup instructions` copies one source into each runtime's file and keeps the copies
+current. In the repo, esc already writes the same managed block into `CLAUDE.md`,
+`AGENTS.md`, and `GEMINI.md`.
+
 Your agent reads both your user-level file and the repo's file, so the two can disagree on
 the same subject. In a governed repo, the pack's rule is the org's call. Change your own rule,
 or open a PR against the pack. Do not edit the managed block: the edit reports as drift,

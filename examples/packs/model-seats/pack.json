@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "model-seats",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Governance for multi-model agent collaboration. Which seat holds which duty, with what oversight, decided from logged dispute outcomes rather than vibes. Seats are named by role; the model behind each is a config detail that changes. Copy and adapt. The catalog's reference roster is a dated example, not a recommendation; replace it with yours.",
   "rules": [
     "rules/seat-policy.md",
