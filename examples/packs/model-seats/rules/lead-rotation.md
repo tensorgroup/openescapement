@@ -9,6 +9,8 @@ A **profile** is a project's ordered leads, the seats for each checkpoint, the r
 - Return to the preferred lead at the next task boundary after its recorded reset time. Never switch mid-turn, because a half-finished turn cannot be handed off cleanly.
 - Hand off from facts the next lead can check: the branch, `git status`, the commits since the session started, and the last checkpoint the outgoing lead wrote. Keep handoffs outside the repo.
 - Never run two writable leads in one worktree. Hold a lock on the worktree for as long as any lead runs there.
+- Tell every lead where to work. A quick, small fix goes on the branch that is checked out. Any other change goes in its own git worktree on a new branch, and a lead never creates or switches branches in the checkout it was started in. A lead whose containment keeps `.git` read-only cannot add a worktree, so the harness makes one for it or the lead asks the user.
+- Give every runtime that can lead the same user instructions. Each runtime reads only its own user-level file (for example `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`), so a rule kept in one of them does not reach a lead on another. Keep one source and copy it into the others, and check the copies for drift.
 - Log every switch with from, to, and reason, each lead named by resolved model id. A switch the user cannot reconstruct afterwards is an incident.
 - Score leads from git, from confirmed review findings on their commits, and from the user's rating. Never score a lead from its own report of its work.
 - Keep a lead's scores per dimension (throughput, cost, defects caught in review, escapes, human load). Do not combine them into one lead score, because a composite hides which trade-off moved.

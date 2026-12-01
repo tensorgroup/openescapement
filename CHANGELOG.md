@@ -7,6 +7,15 @@ tagged releases begin.
 
 ## [Unreleased]
 
+### Changed
+
+- `examples/packs/model-seats` 0.8.0: two lead-rotation rules. "Tell every lead where to
+  work": a quick, small fix on the checked-out branch, any other change in its own worktree,
+  and no new or switched branches in the checkout a lead was started in. "Give every runtime
+  that can lead the same user instructions": each runtime reads only its own user-level file,
+  so keep one source, copy it into the others, and check the copies for drift. Balancewheel
+  carries both: its lead protocol states the first, and `bw setup instructions` does the second.
+
 ## [0.2.0] - 2026-11-29
 
 ### Upgrade note (esc serve data dir)
