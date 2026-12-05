@@ -49,6 +49,8 @@ Anthropic's fastest model with near-frontier intelligence, built for high-volume
 - Treat Claude Sonnet 5 as legacy: Sonnet 5.5 supersedes it at the same price. Migrate pins, re-running the effort sweep, and pin the `sonnet` alias to `claude-sonnet-5-5` in harness settings (Claude Code: `ANTHROPIC_DEFAULT_SONNET_MODEL`).
 - Route bulk, mechanical, and high-volume work to Haiku 4.5 to hold spend down; it is 2x cheaper than Sonnet 5.5 and 8x cheaper than Fable 5.2 on output tokens.
 - Use a subagent for parallel independent work, a search across many files when only its conclusion matters, or a fresh review that is not anchored on the main session's work. Do small, sequential, or same-file work in the main session. A subagent costs tokens and time and gives no smarter answer, and a large set of custom agents makes the choice of which one to call less reliable.
+- Keep each always-loaded instruction file under 200 lines, as an index that points to deeper docs. Put a procedure in a skill, a rule for part of the tree in `.claude/rules/` with a `paths:` list, and a rule that must always hold in a hook or managed settings. Claude Code loads `CLAUDE.md` in every session, and a longer file is followed less well; an instruction is context, not enforcement.
+- When you build an agent on the Claude Platform, start with one agent loop that loads skills and tools when it needs them. Add a subagent only for context bloat you can measure, parallel work that needs fresh context, verification, or isolation of permissions. In Anthropic's comparisons, one agent with skills usually gave better quality at lower cost and latency than a set of specialist subagents, because each handoff loses detail.
 - Routing policy: plan, plan-check, and review on Opus 5.5 (Fable 5.2 on a deliberate escalation only); code day-to-day on Sonnet 5.5; run bulk and mechanical edits on Haiku 4.5.
 
 ## Access routes
@@ -77,8 +79,11 @@ Prices as of 2026-10-24; Fable 5.2 prices as of 2026-11-11.
 - https://claude.com/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models
 - https://code.claude.com/docs/en/best-practices (retrieved 2026-11-29)
 - https://claude.com/resources/articles/subagents-in-claude-code (retrieved 2026-11-29)
+- https://code.claude.com/docs/en/memory (retrieved 2026-12-05)
+- https://claude.com/resources/articles/steering-claude-code-skills-hooks-rules-subagents-and-more (2026-06-18; retrieved 2026-12-05)
+- https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop (2026-10-22; retrieved 2026-12-05)
 - https://code.claude.com/docs/en/best-practices
-- docs/roadmap/vendor-guidance-tracking.md (this repo, 2026-07-28 log entry on the Claude 5 context-engineering rules; 2026-09-16, 2026-09-22, and 2026-09-29 entries on these refreshes)
+- docs/roadmap/vendor-guidance-tracking.md (this repo, 2026-07-28 log entry on the Claude 5 context-engineering rules; 2026-09-16, 2026-09-22, and 2026-09-29 entries on these refreshes; 2026-12-05 entry on instruction placement and single-loop agents)
 - https://claude.com/pricing (plans, limits FAQ; retrieved 2026-10-24)
 - https://support.claude.com/en/articles/11049741-what-is-the-max-plan (Max 5x and 20x prices; retrieved 2026-10-24)
 - https://antigravity.google/docs/models (Claude models on the Google plan; retrieved 2026-10-24)

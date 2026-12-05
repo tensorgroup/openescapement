@@ -47,6 +47,18 @@ The reason belongs in the same bullet as the rule, in one sentence. A rule that 
 
 **Nothing the repo already shows.** An agent can read the build file, the test layout, and the directory tree. A rule file records what the agent cannot discover: constraints, policy, the reason behind an unusual choice.
 
+## Pick where each instruction goes
+
+A rule in the shared block loads in every session, so it is the most expensive place in a pack. Anthropic's Claude Code docs suggest under 200 lines per `CLAUDE.md`, because a longer file uses more context and is followed less well. That budget covers the whole file: your team's own text plus every pack's managed block. Put each instruction in the cheapest place that still reaches the agent when it is needed.
+
+- **A fact or constraint every task needs** goes in a rule in the shared block. Keep it short and give its reason.
+- **A procedure** (the steps of a release, a migration, an incident, a routing setup) goes in a pack skill. Only the skill's name and description load at the start; the body loads when the task matches. A rule that needs more than a short list of bullets is usually a procedure.
+- **A rule for part of the tree** goes in a path-scoped rule file (next section). Claude Code loads it only when it reads or edits a matching file.
+- **Reference material needed only sometimes** (a policy text, metric definitions) goes in a file inside a skill, or behind an MCP tool. Do not paste it into a rule.
+- **A rule that must hold every time** (a formatter, a check before a commit, a blocked command) belongs in a hook, CI, or managed settings. A rule file only reminds the agent, and an agent can miss a reminder in a long session. Ship the rule's reason in the pack, and enforce it where the work runs.
+
+`.claude/rules/` is read by Claude Code. Codex, Gemini CLI, and Kimi Code read only their own instruction files, so a rule every agent must follow stays in the shared block.
+
 ## Path-scoped rule files
 
 A rule fragment normally joins the shared managed block in `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md`. Add `targets: [rules]` to its frontmatter to render it as its own file under `.claude/rules/` instead.
@@ -81,6 +93,7 @@ Run this over every rule file, skill, and catalog note before publishing a pack 
 - [ ] Detail lives in a linked doc, not inline.
 - [ ] No ALL-CAPS emphasis, no repeated emphasis, no bold sentences.
 - [ ] Nothing restates what the repo itself shows.
+- [ ] Each procedure is a skill, each part-of-the-tree rule is path-scoped, and each rule that must always hold is enforced outside the rule file.
 
 Four items are checkable by machine, at least in part: one term per concept, one instruction per sentence, the line budget (as a size cap, since whether a line changes behavior is a judgment), and no emphasis. They are candidates for a future `esc pack lint` (`docs/ideas/pack-lint.md`). The rest are review.
 

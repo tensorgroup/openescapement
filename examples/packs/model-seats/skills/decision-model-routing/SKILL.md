@@ -1,4 +1,9 @@
-## Decision-model routing (pilot)
+---
+name: decision-model-routing
+description: Use when you build, tune, or audit a decision model that advises a task's model tier, reasoning effort, review depth, or panel seats. Covers thresholds in code, raise-only advice, redaction, shadow scoring, and the rules for acting mode.
+---
+
+# Decision-model routing (pilot)
 
 A **decision model** answers typed questions (choice, score, yes/no) about a piece of text
 with probabilities, and generates no prose. It is cheap and fast enough to ask on every

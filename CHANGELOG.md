@@ -9,6 +9,17 @@ tagged releases begin.
 
 ### Changed
 
+- `examples/packs/model-seats` 0.9.0: the decision-model routing rule (50 lines, pilot) is now
+  a pack skill, `skills/decision-model-routing`. It is a procedure for whoever builds or tunes a
+  router, so it loads when that task comes up instead of in every session in every repo. The
+  shared block loses about a third of its lines. A repo with the `skills` target gets the skill;
+  a repo without it no longer sees the text.
+- `docs/pack-authoring.md`: "Pick where each instruction goes". A fact every task needs stays in
+  a rule; a procedure goes in a skill; a rule for part of the tree is path-scoped; a rule that
+  must always hold is enforced in a hook, CI, or managed settings. Cites Anthropic's 200-line
+  figure for `CLAUDE.md`.
+- Anthropic registry (`internal/guidance/models/anthropic.md`): instruction placement, and one
+  agent loop with skills before subagents for agents built on the Claude Platform.
 - `examples/packs/model-seats` 0.8.0: two lead-rotation rules. "Tell every lead where to
   work": a quick, small fix on the checked-out branch, any other change in its own worktree,
   and no new or switched branches in the checkout a lead was started in. "Give every runtime
