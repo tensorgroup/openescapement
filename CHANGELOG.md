@@ -14,6 +14,8 @@ tagged releases begin.
   router, so it loads when that task comes up instead of in every session in every repo. The
   shared block loses about a third of its lines. A repo with the `skills` target gets the skill;
   a repo without it no longer sees the text.
+  The seat-policy rule "Shell steps go to a helper" now hands over only a long step, because
+  each handoff loses detail (Anthropic's 2026-10-22 guidance).
 - `docs/pack-authoring.md`: "Pick where each instruction goes". A fact every task needs stays in
   a rule; a procedure goes in a skill; a rule for part of the tree is path-scoped; a rule that
   must always hold is enforced in a hook, CI, or managed settings. Cites Anthropic's 200-line

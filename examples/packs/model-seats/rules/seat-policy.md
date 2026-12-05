@@ -54,7 +54,9 @@ Conduct rules the moderator enforces:
   the lead gives that step to the helper. The helper returns the exit status and every
   failure or verdict line, word for word, and never decides whether a result is good. The
   lead reads and judges those lines, because waiting on command output with the most
-  expensive model spends its quota on nothing it is needed for.
+  expensive model spends its quota on nothing it is needed for. Hand over only a long step.
+  Run a short command, or one whose output decides the next edit, in the lead's own session,
+  because each handoff loses detail.
 - **Evidence-cited policy changes.** Any change to seat assignments must cite the
   scoreboard (win share, confirmed-finding rate, unique catches) over a window, never
   one bad review, and state what would earn the role back. This block is versioned
