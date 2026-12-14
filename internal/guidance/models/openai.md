@@ -78,7 +78,7 @@ Prices as of 2026-10-24, for the models listed in the table, plus GPT-6.3 Astra 
 | OpenRouter | `openai/gpt-6.3-astra` $8 / $40 (listed 2026-12-11); `openai/gpt-6-astra` $10 / $50; `openai/gpt-6.1-sol` $2 / $10; `openai/gpt-6-sol` $2 / $10; `openai/gpt-6-luna` $0.10 / $0.50 | Any OpenAI-compatible harness | Provider prices can change without notice. |
 
 - When a plan pays for itself, counting output tokens only: Plus at $20 matches 2M GPT-6.1 Sol output tokens a month ($20 / $10 per M). Pro at $100 matches 2M GPT-6 Astra output tokens ($100 / $50 per M), Pro at $200 matches 4M, and Pro at $500 matches 10M. Input tokens push the real break-even earlier.
-- Run repo-aware agent work through Codex CLI on a plan for daily use; Astra-heavy review is where the plan saves most, since Astra has been the most expensive model per token.
+- Run repo-aware agent work through Codex CLI on a plan for daily use; Astra-heavy review is where the plan saves most, since Astra is OpenAI's highest-priced tier per token (GPT-6.3 Astra at $8 / $40).
 - Use a metered key for fast, small, occasional calls, and for any job on an account the GPT-6 rollout has not reached (the API served GPT-6.1 Sol, GPT-6 Sol, and Luna to direct keys as of 2026-10-24).
 
 ## Sources
@@ -98,7 +98,7 @@ Prices as of 2026-10-24, for the models listed in the table, plus GPT-6.3 Astra 
 - https://learn.chatgpt.com/docs/changelog (the Codex changelog; `developers.openai.com/codex/changelog` redirects here; 2026-12-11 entry: Codex CLI 0.177.3 makes GPT-6.3 Astra the default)
 - https://learn.chatgpt.com/docs/models (the Codex models page; `developers.openai.com/codex/models` redirects here; Plus and Pro access to GPT-6.3 Astra, and the GPT-5.6 Sol and Terra retirement, retrieved 2026-12-14)
 - https://openrouter.ai/api/v1/models (`openai/gpt-6.3-astra` price and listing date; retrieved 2026-12-14)
-- https://developers.openai.com/codex/models (model list and one-line descriptions, including GPT-6.2 Astra, GPT-6.2 Sol, and GPT-6.1 Terra, re-read from the Codex model cache 2026-11-27, and GPT-6.3 Astra 2026-12-14; recommended models, GPT-5.5 retirement, rollout; GPT-6.1 Sol rollout re-read 2026-10-24)
+- https://developers.openai.com/codex/models (now redirects to learn.chatgpt.com/docs/models; model list and one-line descriptions, including GPT-6.2 Astra, GPT-6.2 Sol, and GPT-6.1 Terra, re-read from the Codex model cache 2026-11-27, and GPT-6.3 Astra 2026-12-14; recommended models, GPT-5.5 retirement, rollout; GPT-6.1 Sol rollout re-read 2026-10-24)
 - https://openrouter.ai/openai/gpt-6-astra (launch pricing and tiers as listed 2026-09)
 - docs/roadmap/vendor-guidance-tracking.md (this repo, 2026-09-16, 2026-09-25, 2026-10-24, 2026-11-27, and 2026-12-14 entries on these refreshes)
 - https://developers.openai.com/codex/pricing (plans, per-five-hour estimates; retrieved 2026-10-24)

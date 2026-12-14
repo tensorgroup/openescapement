@@ -18,7 +18,7 @@ tagged releases begin.
   GPT-6.3 Astra with a starter and re-points the older Astra starters and the routing example.
   GPT-5.6 Sol and Terra record Codex's 2026-12-02 retirement: Codex moves their threads to
   GPT-6.2 Sol and GPT-6.1 Terra from 2026-12-23, so they stay only behind an API key.
-- `examples/packs/model-seats` 0.9.1: the planning seat moves to `gpt-6.3-astra` (seat name
+- `examples/packs/model-seats` 0.10.0: the planning seat moves to `gpt-6.3-astra` (seat name
   unchanged), after its read-only attack passed again on the new model, fresh and resumed.
 - `examples/packs/model-seats` 0.9.0: the decision-model routing rule (50 lines, pilot) is now
   a pack skill, `skills/decision-model-routing`. It is a procedure for whoever builds or tunes a
