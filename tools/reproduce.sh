@@ -9,7 +9,7 @@ set -euo pipefail
 # The release workflow uses exactly these versions. internal/releasecheck guards them.
 # A rebuild uses the pins of the commit it rebuilds; these are the fallback
 # for commits from before this script existed.
-GO_VERSION=1.27.4
+GO_VERSION=1.27.5
 GORELEASER_VERSION=v2.20.2
 
 if [ "$#" -ne 2 ]; then

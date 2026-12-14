@@ -1,5 +1,5 @@
 module github.com/tensorgroup/openescapement
 
-go 1.27.4
+go 1.27.5
 
 require github.com/yuin/goldmark v1.8.5

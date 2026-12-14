@@ -6,7 +6,7 @@ These are the canonical instructions for any coding agent working in this repo. 
 
 ## Build, test, lint
 
-- Go 1.27.4, module `github.com/tensorgroup/openescapement`, binary `esc` (`cmd/esc`)
+- Go 1.27.5, module `github.com/tensorgroup/openescapement`, binary `esc` (`cmd/esc`)
 - `go test ./...` — integration tests build real temp git repos, no mocks. `ESC_CACHE_DIR` overrides the pack cache; tests rely on it.
 - `go vet ./...` and `gofmt -w .` before claiming work done
 - `go -C tools test ./...` tests the CI-only `tools/` module; `go -C tools run ./vulngate ..` runs the govulncheck gate, as CI does. `go run` turns every non-zero exit into 1. To tell a finding (exit 1) from a tool error (exit 2), build the binary with `go -C tools build -o <dir>/vulngate ./vulngate`. Then run `(cd tools && <dir>/vulngate ..)`.
