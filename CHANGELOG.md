@@ -9,6 +9,17 @@ tagged releases begin.
 
 ### Changed
 
+- `examples/packs/openai-models` 0.5.0: GPT-6.3 Astra (`gpt-6.3-astra`, released 2026-12-11)
+  is now `preferred` for planning, design, and review. Its note records OpenAI's own
+  descriptions, $8 / $40 per 1M tokens ($16 / $60 over 272K input tokens), the 1.05M API
+  context against 272K in Codex, and persistent reasoning (beta, up to 24 hours on one turn),
+  which the rules treat as high-autonomy work. GPT-6.2 Astra drops from `preferred` to
+  `allowed` as the first fallback; GPT-6 Astra is the second. The portal registry adds
+  GPT-6.3 Astra with a starter and re-points the older Astra starters and the routing example.
+  GPT-5.6 Sol and Terra record Codex's 2026-12-02 retirement: Codex moves their threads to
+  GPT-6.2 Sol and GPT-6.1 Terra from 2026-12-23, so they stay only behind an API key.
+- `examples/packs/model-seats` 0.9.1: the planning seat moves to `gpt-6.3-astra` (seat name
+  unchanged), after its read-only attack passed again on the new model, fresh and resumed.
 - `examples/packs/model-seats` 0.9.0: the decision-model routing rule (50 lines, pilot) is now
   a pack skill, `skills/decision-model-routing`. It is a procedure for whoever builds or tunes a
   router, so it loads when that task comes up instead of in every session in every repo. The

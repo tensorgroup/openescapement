@@ -1,23 +1,29 @@
 {
   "schema": 2,
   "name": "openai-models",
-  "version": "0.4.0",
-  "description": "Model selection guidance for OpenAI. Which model, when, and why. GPT-6.2 Astra is the frontier seat; GPT-6.2 Sol covers day-to-day coding and GPT-6 Luna bulk work. GPT-6.1 Terra is for visual understanding and computer use. GPT-6 Astra and GPT-6.1 Sol are the previous generation; GPT-6 Sol and the GPT-5.6 tiers are legacy fallbacks.",
+  "version": "0.5.0",
+  "description": "Model selection guidance for OpenAI. Which model, when, and why. GPT-6.3 Astra is the frontier seat; GPT-6.2 Sol covers day-to-day coding and GPT-6 Luna bulk work. GPT-6.1 Terra is for visual understanding and computer use. GPT-6.2 Astra, GPT-6 Astra, and GPT-6.1 Sol are the previous generation; GPT-6 Sol and the GPT-5.6 tiers are legacy fallbacks.",
   "rules": [
     "rules/model-selection.md"
   ],
   "catalog": [
     {
-      "name": "GPT-6.2 Astra (gpt-6.2-astra)",
+      "name": "GPT-6.3 Astra (gpt-6.3-astra)",
       "category": "model",
       "status": "preferred",
-      "notes": "OpenAI describes it as \"our most capable model for complex coding and professional work\". Planning, plan-check, design, and review; the first model to reach for when the work is a plan or a design. For prices, see OpenAI's pricing page. Answered a probe in Codex CLI under a ChatGPT Pro sign-in on 2026-11-27, where a Pro plan is what heavy use needs."
+      "notes": "OpenAI calls it \"our flagship model for your hardest projects\", for complex coding, visual design, and research; Codex calls it \"our most capable and intuitive model\" and makes it the default. Released 2026-12-11. Planning, plan-check, design, and review; the first model to reach for when the work is a plan or a design. $8/$40 per 1M tokens standard, cached input $0.40; over 272K input tokens $16/$60 (cache writes double too); batch half, fast mode double. 1.05M context in the API, 272K by default in Codex; 128K output. Effort low through max, plus persistent reasoning (beta, up to 24 hours on one turn). Answered a probe in Codex CLI under a ChatGPT Pro sign-in on 2026-12-14."
+    },
+    {
+      "name": "GPT-6.2 Astra (gpt-6.2-astra)",
+      "category": "model",
+      "status": "allowed",
+      "notes": "Previous generation; Codex's model list now calls it the \"previous generation model for complex coding and professional work\". This pack moved planning, design, and review to GPT-6.3 Astra on 2026-12-14. Keep it as the first fallback where GPT-6.3 Astra has not reached the account. For prices, see OpenAI's pricing page."
     },
     {
       "name": "GPT-6.2 Sol (gpt-6.2-sol)",
       "category": "model",
       "status": "allowed",
-      "notes": "OpenAI describes it as the \"fast, go-to model for coding and everyday work\", and lists it first in Codex's model list. Day-to-day coding and lower-stakes review. For prices, see OpenAI's pricing page. Answered a probe in Codex CLI under a ChatGPT Pro sign-in on 2026-11-27. GPT-6.1 Sol is the fallback where it has not reached the account."
+      "notes": "OpenAI describes it as the \"fast, go-to model for coding and everyday work\". Day-to-day coding and lower-stakes review. For prices, see OpenAI's pricing page. Answered a probe in Codex CLI under a ChatGPT Pro sign-in on 2026-11-27. GPT-6.1 Sol is the fallback where it has not reached the account."
     },
     {
       "name": "GPT-6.1 Terra (gpt-6.1-terra)",
@@ -29,7 +35,7 @@
       "name": "GPT-6 Astra (gpt-6-astra)",
       "category": "model",
       "status": "allowed",
-      "notes": "Previous generation; GPT-6.2 Astra replaced it for planning, design, and review. Keep it only where GPT-6.2 Astra has not reached the account. 1.05M context, 128K output. $10/$50 per 1M tokens standard; batch and flex $5/$25; fast mode $20/$100; requests over 272K input tokens $20/$75."
+      "notes": "Previous generation; GPT-6.2 Astra and then GPT-6.3 Astra replaced it for planning, design, and review. Keep it only where neither newer Astra model has reached the account. 1.05M context, 128K output. $10/$50 per 1M tokens standard; batch and flex $5/$25; fast mode $20/$100; requests over 272K input tokens $20/$75."
     },
     {
       "name": "GPT-6.1 Sol (gpt-6.1-sol)",
@@ -53,13 +59,13 @@
       "name": "GPT-5.6 Sol (gpt-5.6-sol)",
       "category": "model",
       "status": "allowed",
-      "notes": "Legacy in Codex's model list. Keep it only where it already reviews well; move new work to the GPT-6.2 models. List price $5/$30 per 1M tokens."
+      "notes": "Legacy; Codex removed it from its model picker for most users on 2026-12-02 and moves its threads to GPT-6.2 Sol from 2026-12-23. API key only. Keep it only where it already reviews well; move new work to GPT-6.3 Astra and GPT-6.2 Sol. List price $5/$30 per 1M tokens."
     },
     {
       "name": "GPT-5.6 Terra (gpt-5.6-terra)",
       "category": "model",
       "status": "allowed",
-      "notes": "Legacy in Codex's model list. Fallback for day-to-day coding only where no GPT-6 Sol model has reached the account. 1.05M context, 128K output. $2/$12 per 1M tokens."
+      "notes": "Legacy; Codex removed it from its model picker for most users on 2026-12-02 and moves its threads to GPT-6.1 Terra from 2026-12-23. API key only. Fallback for day-to-day coding only where no GPT-6 Sol model has reached the account. 1.05M context, 128K output. $2/$12 per 1M tokens."
     },
     {
       "name": "GPT-5.6 Luna (gpt-5.6-luna)",

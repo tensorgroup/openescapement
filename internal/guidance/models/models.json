@@ -152,6 +152,23 @@
       "name": "OpenAI",
       "models": [
         {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "tier": "frontier",
+          "roles": [
+            "planning",
+            "plan-check",
+            "review"
+          ],
+          "status": "current",
+          "docs": [
+            "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+            "https://learn.chatgpt.com/docs/models"
+          ],
+          "verified": "2026-12-14",
+          "starter": "examples/openai/starter-gpt-6.3-astra.md"
+        },
+        {
           "id": "gpt-6.2-astra",
           "name": "GPT-6.2 Astra",
           "tier": "frontier",
@@ -163,9 +180,9 @@
           "status": "current",
           "docs": [
             "https://platform.openai.com/docs/models",
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
-          "verified": "2026-11-27",
+          "verified": "2026-12-14",
           "starter": "examples/openai/starter-gpt-6.2-astra.md"
         },
         {
@@ -179,7 +196,7 @@
           "status": "current",
           "docs": [
             "https://platform.openai.com/docs/models",
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
           "verified": "2026-11-27",
           "starter": "examples/openai/starter-gpt-6.2-sol.md"
@@ -194,7 +211,7 @@
           "status": "current",
           "docs": [
             "https://platform.openai.com/docs/models",
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
           "verified": "2026-11-27",
           "starter": "examples/openai/starter-gpt-6.1-terra.md"
@@ -210,7 +227,7 @@
           "docs": [
             "https://platform.openai.com/docs/models",
             "https://platform.openai.com/docs/models/gpt-6-luna",
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
           "verified": "2026-11-27",
           "starter": "examples/openai/starter-gpt-6-luna.md"
@@ -228,9 +245,9 @@
           "docs": [
             "https://platform.openai.com/docs/models",
             "https://platform.openai.com/docs/models/gpt-6-astra",
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
-          "verified": "2026-11-27",
+          "verified": "2026-12-14",
           "starter": "examples/openai/starter-gpt-6-astra.md"
         },
         {
@@ -245,7 +262,7 @@
           "docs": [
             "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
             "https://developers.openai.com/api/docs/changelog",
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
           "verified": "2026-11-27",
           "starter": "examples/openai/starter-gpt-6.1-sol.md"
@@ -262,7 +279,7 @@
           "docs": [
             "https://platform.openai.com/docs/models",
             "https://platform.openai.com/docs/models/gpt-6-sol",
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
           "verified": "2026-11-27"
         },
@@ -277,7 +294,7 @@
           "docs": [
             "https://platform.openai.com/docs/models",
             "https://platform.openai.com/docs/models/gpt-5.6-sol",
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
           "verified": "2026-11-27"
         },
@@ -293,7 +310,7 @@
           "docs": [
             "https://platform.openai.com/docs/models",
             "https://platform.openai.com/docs/models/gpt-5.6-terra",
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
           "verified": "2026-11-27"
         },
@@ -308,7 +325,7 @@
           "docs": [
             "https://platform.openai.com/docs/models",
             "https://platform.openai.com/docs/models/gpt-5.6-luna",
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
           "verified": "2026-11-27"
         },
@@ -324,7 +341,7 @@
           "status": "legacy",
           "docs": [
             "https://platform.openai.com/docs/models/gpt-5.5",
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
           "verified": "2026-09-25"
         },
@@ -339,7 +356,7 @@
           ],
           "status": "legacy",
           "docs": [
-            "https://developers.openai.com/codex/models"
+            "https://learn.chatgpt.com/docs/models"
           ],
           "verified": "2026-09-25"
         }
