@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Recapture the screenshot of a GitHub Pages page with headless Chrome, in the dark theme.
+# Recapture the screenshot of a GitHub Pages page with a headless Chromium browser, in the dark theme.
 # Usage: tools/preview.sh [start]   (default: start)
-# It writes docs/<page>/preview.png. CHROME sets the browser path.
-# Works from the repo root, wherever it is called from. CI does not run it: it needs Chrome.
+# It writes docs/<page>/preview.png. Chrome, Chromium, Brave, and Edge work; CHROME sets the browser path.
+# Works from the repo root, wherever it is called from. CI does not run it: it needs a browser.
 # A human looks at the image before the commit. There is no byte-equal check.
 # The usage map screenshot is out of scope: the map fits at 90% at 1600x1000 and hides its small labels.
 set -euo pipefail
@@ -17,18 +17,27 @@ case "$page" in
     ;;
 esac
 
+# Any Chromium browser works. The first one found is used.
 if [ -z "${CHROME:-}" ]; then
-  mac="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  if [ -x "$mac" ]; then
-    CHROME="$mac"
-  elif command -v google-chrome >/dev/null 2>&1; then
-    CHROME="$(command -v google-chrome)"
-  elif command -v chromium >/dev/null 2>&1; then
-    CHROME="$(command -v chromium)"
-  else
-    echo "preview.sh: no Chrome found. Set CHROME to the browser path." >&2
-    exit 1
-  fi
+  for app in "Google Chrome" "Chromium" "Brave Browser" "Microsoft Edge"; do
+    for root in /Applications "$HOME/Applications"; do
+      mac="$root/$app.app/Contents/MacOS/$app"
+      if [ -z "${CHROME:-}" ] && [ -x "$mac" ]; then
+        CHROME="$mac"
+      fi
+    done
+  done
+fi
+if [ -z "${CHROME:-}" ]; then
+  for name in google-chrome google-chrome-stable chromium chromium-browser brave-browser microsoft-edge; do
+    if [ -z "${CHROME:-}" ] && command -v "$name" >/dev/null 2>&1; then
+      CHROME="$(command -v "$name")"
+    fi
+  done
+fi
+if [ -z "${CHROME:-}" ]; then
+  echo "preview.sh: no Chromium browser found (Chrome, Chromium, Brave, Edge). Set CHROME to the browser path." >&2
+  exit 1
 fi
 if [ ! -x "$CHROME" ]; then
   echo "preview.sh: CHROME is not an executable file: $CHROME" >&2
@@ -48,8 +57,14 @@ if ! grep -q '<html lang="en" data-theme="dark">' "$tmp/page/index.html"; then
   exit 1
 fi
 
+# --incognito: with a new profile, headless Brave does not finish the screenshot without it.
 "$CHROME" --headless=new --disable-gpu --hide-scrollbars --force-prefers-reduced-motion \
-  --user-data-dir="$tmp/profile" --virtual-time-budget=3000 \
+  --incognito --user-data-dir="$tmp/profile" --virtual-time-budget=3000 \
   --force-device-scale-factor=1 --window-size="$size" \
-  --screenshot="$PWD/docs/$page/preview.png" "file://$tmp/page/index.html"
+  --screenshot="$tmp/preview.png" "file://$tmp/page/index.html"
+if [ ! -s "$tmp/preview.png" ]; then
+  echo "preview.sh: the browser wrote no screenshot" >&2
+  exit 1
+fi
+mv "$tmp/preview.png" "docs/$page/preview.png"
 echo "preview.sh: wrote docs/$page/preview.png ($size). Look at it before you commit it."

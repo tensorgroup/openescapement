@@ -9,6 +9,10 @@ tagged releases begin.
 
 ### Changed
 
+- `tools/preview.sh` finds any Chromium browser (Chrome, Chromium, Brave, or Edge), not only
+  Chrome; `CHROME` still sets the path. It passes `--incognito`, because headless Brave does not
+  finish a screenshot with a new profile without it. It stops with an error when the browser
+  writes no screenshot; before, it could report success and leave the old image.
 - `examples/packs/openai-models` 0.5.0: GPT-6.3 Astra (`gpt-6.3-astra`, released 2026-12-11)
   is now `preferred` for planning, design, and review. Its note records OpenAI's own
   descriptions, $8 / $40 per 1M tokens ($16 / $60 over 272K input tokens), the 1.05M API
