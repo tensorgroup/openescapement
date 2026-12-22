@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "model-seats",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Governance for multi-model agent collaboration. Which seat holds which duty, with what oversight, decided from logged dispute outcomes rather than vibes. Seats are named by role; the model behind each is a config detail that changes. Copy and adapt. The catalog's reference roster is a dated example, not a recommendation; replace it with yours.",
   "rules": [
     "rules/seat-policy.md",
@@ -20,22 +20,28 @@
       "notes": "Frames the brief, runs the seats, cross-examines disputes, verifies every surviving finding against the code, and writes the record, naming itself by resolved model id. The only seat that ever changes the checkout, under OS-level containment. Never outsources the ruling and never scores itself."
     },
     {
-      "name": "Claude lead on a non-Anthropic plan (reference roster, 2026-10, claude-opus-5-5 via agy on a Google AI plan)",
+      "name": "Shared lead (reference roster, 2026-12, claude-opus-5-6 via Claude Code, gpt-6.3-astra via Codex CLI, and gemini-helium-medium via agy)",
       "category": "model-seat",
       "status": "review-required",
-      "notes": "A Claude-family lead that does not draw on an Anthropic plan, so it can take over when that plan is capped. Lead quality not yet scored; compare it with first-party Claude Code on the same profile before ranking it in a lead order."
+      "notes": "Three leads from three vendors take turns, one session each, all at effort medium. Each one draws on its own plan, so no plan carries all the work, and each one gets a record that the others can be compared with. Review-required while the even share is a trial, not a finding: the Claude and OpenAI leads each keep their own standing, and the Gemini lead runs with manual approval until the harness's hooks are verified. Also, gemini-helium is its vendor's fast tier, so watch the confirmed review findings on its commits. Take a lead out of the share when its commits draw clearly more confirmed findings than the others' over a window, and state what would bring it back."
     },
     {
-      "name": "Gemini lead on a Google AI plan (reference roster, 2026-11, gemini-4-neon-high via agy)",
+      "name": "Claude lead on a non-Anthropic plan (reference roster, 2026-12, claude-opus-5-5-medium via agy on a Google AI plan)",
       "category": "model-seat",
       "status": "review-required",
-      "notes": "Third in the reference lead order. The first-party Claude lead runs while the Anthropic plan has quota, then the OpenAI lead, then this lead when both plans are capped. Runs with manual approval until the harness's hooks are verified. Lead quality not yet scored."
+      "notes": "A Claude-family lead that does not draw on an Anthropic plan, so it can take over when that plan is capped. Lead quality not yet scored; compare it with first-party Claude Code on the same profile before ranking it in a lead order. agy 1.6.0 does not list claude-opus-5-6 yet."
+    },
+    {
+      "name": "Gemini lead on a Google AI plan (reference roster, 2026-12, gemini-helium-medium via agy)",
+      "category": "model-seat",
+      "status": "review-required",
+      "notes": "One of the three shared leads since 2026-12-22. Before that, gemini-4-neon-high was third in the lead order and ran only when both other plans were capped. Runs with manual approval until the harness's hooks are verified. Lead quality not yet scored."
     },
     {
       "name": "Planning seat (reference roster, 2026-12, gpt-6.3-astra via a read-only Codex CLI config file)",
       "category": "model-seat",
       "status": "preferred",
-      "notes": "First voice on plan, design, and decision targets; equal peer on code review. Moved from gpt-6-astra to gpt-6.2-astra on 2026-11-27, and to gpt-6.3-astra on 2026-12-14 after its read-only attack passed again, fresh and resumed. Full peer status from a fresh scoreboard on 2026-09-11 when the seat changed model generation. The previous occupant's demotion (wording disputes, conceded substance) was that model's trait and did not carry over; re-demote only on logged dispute evidence. The reference user runs gpt-6.2-sol as a driver (a working agent that the lead hands spec'd, mechanical work to on a budget), not as a seat. Sol shares this seat's vendor and model family, so its blind read would correlate with this seat's, and a panel gains more from a seat on another vendor."
+      "notes": "First voice on plan, design, and decision targets; equal peer on code review. Moved from gpt-6-astra to gpt-6.2-astra on 2026-11-27, and to gpt-6.3-astra on 2026-12-14 after its read-only attack passed again, fresh and resumed. Runs at effort medium since 2026-12-22 (xhigh before). Full peer status from a fresh scoreboard on 2026-09-11 when the seat changed model generation. The previous occupant's demotion (wording disputes, conceded substance) was that model's trait and did not carry over; re-demote only on logged dispute evidence. The reference user runs gpt-6.2-sol as a driver (a working agent that the lead hands spec'd, mechanical work to on a budget), not as a seat. Sol shares this seat's vendor and model family, so its blind read would correlate with this seat's, and a panel gains more from a seat on another vendor."
     },
     {
       "name": "Metered peer seat (reference roster, 2026-11, deepseek/deepseek-v4.1-flash via pi on OpenRouter behind a read-only agent, thinking medium)",
@@ -44,22 +50,22 @@
       "notes": "Peer at design, plan, and code review, metered at OpenRouter's list price (see the deepseek-models pack), so cost is rarely the reason to skip it. Moved from glm-5.3-flash on 2026-11-27, after the reference user's scoreboard showed this model doing the same job with far fewer timeouts and more unique catches. The seat keeps the scoreboard this model started on trial on 2026-10-24. Use the alias, which resolves to the 2026-09-10 release at a flat price. The -1017 id is the later 2026-10-17 release, so it is a different model, not a snapshot of the alias. Set a spend cap on the OpenRouter key. The seat's first model was a stealth preview id that the provider retired within weeks, which is why policy names the seat and config names the model."
     },
     {
-      "name": "Blind same-vendor seat (reference roster, 2026-11, claude-opus-5-5 in a fresh headless session)",
+      "name": "Blind Claude seat (reference roster, 2026-12, claude-opus-5-6 in a fresh headless session)",
       "category": "model-seat",
       "status": "preferred",
-      "notes": "The moderator's own model family, run with none of the moderator's conversation, so its round-1 agreement is an independent signal. Scored as a peer; the moderator must not favor it. Moved from claude-fable-5-1 on 2026-11-11 on cost. Fable costs twice as much, and the reference user's panels found Opus 5.5 plus the planning seat as good in practice. A new model starts a fresh scoreboard. Reverse it when Fable's escalation runs show confirmed unique catches that this seat missed on the same targets."
+      "notes": "A Claude model run with none of the moderator's conversation. When Claude leads, it is the moderator's own model family, so the fresh session is what makes its round-1 agreement an independent signal. When another vendor leads, it is a cross-vendor seat. Scored as a peer; the moderator must not favor it. Moved from claude-fable-5-1 on 2026-11-11 on cost. Fable costs twice as much, and the reference user's panels found Opus 5.5 plus the planning seat as good in practice. Moved to claude-opus-5-6 on 2026-12-22, a newer version of the same model line, so it keeps the seat. Each run is scored under its resolved model id, so the record before that date stays with claude-opus-5-5. Reverse it when Fable's escalation runs show confirmed unique catches that this seat missed on the same targets."
     },
     {
-      "name": "Reserved escalation seat (reference roster, 2026-11, claude-fable-5-2 in a fresh headless session)",
+      "name": "Reserved escalation seat (reference roster, 2026-12, claude-fable-5-2 in a fresh headless session)",
       "category": "model-seat",
       "status": "reserved",
-      "notes": "Joins only deep panels and debugging that is stuck (a failed first fix, a recurring bug, or seats that still disagree after cross-examination), or when the user asks for it. The most capable same-vendor model at twice the price of the default, so it runs only on a deliberate escalation. Each run records its reason and is scored like every other seat, so the scoreboard shows whether the escalation earns its price."
+      "notes": "The second opinion when in doubt. Joins deep panels, debugging that is stuck (a failed first fix, a recurring bug, or seats that still disagree after cross-examination), and any ruling the moderator is not sure of, or when the user asks for it. Runs at effort medium. The most capable same-vendor model at twice the price of the default, so it runs only on a deliberate escalation. Each run records its reason and is scored like every other seat, so the scoreboard shows whether the escalation earns its price."
     },
     {
-      "name": "Google stand-in seat (reference roster, 2026-11, gemini-4-neon-high via agy on a Google AI plan)",
+      "name": "Google stand-in seat (reference roster, 2026-12, gemini-4-neon-medium via agy on a Google AI plan)",
       "category": "model-seat",
       "status": "review-required",
-      "notes": "The stand-in seat. When the planning seat's plan or the Kimi seat's plan is capped, this seat runs in its place. It is scored under its own name, and the capped seat is recorded as absent (usage cap). It is a peer on design, plan, and review, with a fresh scoreboard from 2026-11-20. It replaces the 2026-10 trial seat on gemini-4-argon-high, which was paused on 2026-10-30 because Argon's quota on the plan ran out repeatedly. agy encodes the effort level in the model id. agy writes a cache file into its working directory, so run it from the seat's own home with the reviewed repo added read-only."
+      "notes": "The stand-in seat. When the planning seat's plan or the Kimi seat's plan is capped, this seat runs in its place. It is scored under its own name, and the capped seat is recorded as absent (usage cap). It is a peer on design, plan, and review, with a fresh scoreboard from 2026-11-20. It replaces the 2026-10 trial seat on gemini-4-argon-high, which was paused on 2026-10-30 because Argon's quota on the plan ran out repeatedly. agy encodes the effort level in the model id. agy writes a cache file into its working directory, so run it from the seat's own home with the reviewed repo added read-only. It stays on Neon although gemini-helium is newer, because Google says that Neon reasons more deeply."
     },
     {
       "name": "Kimi peer seat (trial, 2026-10, kimi-code/k3.1-pro via Kimi Code under an OS sandbox)",

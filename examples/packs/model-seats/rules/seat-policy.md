@@ -14,7 +14,7 @@ The **lead** is the agent the user works in for a project; the lead is the moder
 | Planning seat | first voice on plan, design, and decision targets; equal peer on code review | read-only access, always |
 | Peer seats | independent review on every target kind | read-only access, always |
 | On-demand seats | convened for high-stakes targets or when a second blind read from a family is worth the wall-clock | scored like every other seat when they run |
-| Reserved seats | join deep panels and stuck debugging only, on a recorded reason | the most expensive model; never in a default panel; scored like every other seat when they run |
+| Reserved seats | join deep panels, stuck debugging, and rulings the moderator is in doubt about, on a recorded reason | the most expensive model; never in a default panel; scored like every other seat when they run |
 
 Conduct rules the moderator enforces:
 
@@ -35,7 +35,9 @@ Conduct rules the moderator enforces:
   A lenient moderator inflates every seat's confirmed rate, and an alias hides which model
   ruled.
 - **Same-vendor seats.** Seat the lead's own vendor only as a fresh blind session with
-  none of the lead's conversation. Exclude any seat that shares the lead's session, since
+  none of the lead's conversation. Which seat that is changes with the lead: the planning
+  seat when its vendor leads, the blind Claude seat when Claude leads, and none of the two
+  when a third vendor leads. The seats keep their duties in each case. Exclude any seat that shares the lead's session, since
   the moderator would be reviewing its own reasoning.
 - **Wall-clock caps.** Every seat runs under a finite cap enforced by the launcher, not
   by the model. A seat that does not return inside it is recorded as absent, left out
@@ -48,7 +50,11 @@ Conduct rules the moderator enforces:
   seat from another plan instead; the stand-in runs in the capped seat's place under its
   own name, and the capped seat is still recorded as absent (usage cap). A capped lead
   follows the lead rotation rule (`rules/lead-rotation.md`) instead.
-- **Cost order.** Fill the default panel from the cheapest seats that do the job. The default order is the lead's default model, then the planning seat from another vendor, then the peer seats. Escalate to a reserved seat only for a deep panel or stuck debugging, because a cross-vendor check usually adds more than a more expensive model from the same vendor.
+- **Cost order.** Fill the default panel from the cheapest seats that do the job. The default order is the lead's default model, then the planning seat, then the peer seats. At least one seat on each panel comes from a vendor other than the lead's. Ask a reserved seat only for a deep panel, stuck debugging, or a ruling that is in doubt, because a cross-vendor check usually adds more than a more expensive model from the same vendor.
+- **Medium effort.** Run every lead and seat at effort `medium`, and set it explicitly, because
+  vendor defaults differ. A deep panel adds time and the reserved seat, not effort. When a
+  `medium` answer leaves doubt, ask the reserved seat at `medium` before you raise any effort.
+  Raise effort only for a stated need, and record the reason with the run.
 - **Shell steps go to a helper.** When a step is only a shell command and its result (a test
   run, a verify, a pull, a wait), and the lead's harness can start a helper on a cheaper model,
   the lead gives that step to the helper. The helper returns the exit status and every

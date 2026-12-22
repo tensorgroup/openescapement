@@ -9,6 +9,23 @@ tagged releases begin.
 
 ### Changed
 
+- `examples/packs/anthropic-models` 0.6.0: Claude Opus 5.6 (`claude-opus-5-6`) is `preferred` and
+  Claude Sonnet 5.6 (`claude-sonnet-5-6`) replaces Sonnet 5.5, both released 2026-12-21 at the 5.5
+  prices. Claude Haiku 5.5 (`claude-haiku-5-5`) replaces Haiku 4.5. Opus 5.5 stays `allowed` for work
+  that cannot meet 5.6's 30-day data retention rule. Effort `medium` is the recommendation for
+  everything, and Fable 5.2 at `medium` is the second opinion when in doubt, before any effort is
+  raised (0.5.x said to raise effort first).
+- `examples/packs/google-models` 0.3.0: Gemini Helium (`gemini-helium`, GA 2026-12-18, $1.50/$7.50)
+  is `preferred` for day-to-day coding and succeeds Gemini 4 Hydrogen, now `allowed`. Neon stays the
+  pick for planning and review. Gemini 4 Argon is `banned`: Google deprecated it on 2026-12-15 and
+  serves its requests with Carbon. Carbon is at its full price. Thinking level `medium` throughout.
+- `examples/packs/openai-models` 0.6.0: reasoning effort `medium` for every model, Astra included.
+- `examples/packs/model-seats` 0.11.0: three leads from three vendors take turns (Opus 5.6, GPT-6.3
+  Astra, Gemini Helium); a "Medium effort" conduct rule for leads and seats; the reserved seat also
+  answers a ruling that is in doubt; the blind same-vendor seat is now the "Blind Claude seat", on Opus 5.6,
+  and the rules say which seat shares the vendor of each lead.
+- The portal registry, starters, and routing examples follow: starters for Opus 5.6, Sonnet 5.6,
+  Haiku 5.5, and Gemini Helium; the starters for Opus 5.5, Sonnet 5.5, Haiku 4.5, and Argon are gone.
 - `tools/preview.sh` finds any Chromium browser (Chrome, Chromium, Brave, or Edge), not only
   Chrome; `CHROME` still sets the path. It passes `--incognito`, because headless Brave does not
   finish a screenshot with a new profile without it. It stops with an error when the browser

@@ -3,6 +3,7 @@ targets: [agents]
 ---
 # Model routing (OpenAI)
 
+- Run every model at reasoning effort `medium`, and set it explicitly. When a `medium` answer leaves doubt, ask a model from another vendor before you raise effort.
 - Plan, plan-check, and review on `gpt-6.3-astra`. Reserve it for problems that need its full reasoning depth, and check its price in the OpenAI guidance before running it at scale.
 - Code day-to-day on `gpt-6.2-sol`. It also covers review on lower-stakes diffs where a full Astra pass is not warranted.
 - Run bulk and mechanical edits on `gpt-6-luna`, the cheapest current tier.

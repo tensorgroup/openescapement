@@ -21,7 +21,7 @@ or the API key it signs in with.
 |---|---|---|---|
 | `claude` (Claude Code) | Anthropic | Claude Pro or Max plan, or an API key | Which models the `opus` and `sonnet` aliases resolve to; pin them, or a fallback can land on a model your policy rules out. |
 | `codex` (Codex CLI) | OpenAI | ChatGPT Plus or Pro plan, or an API key | The sandbox mode. Review use needs read-only; a lead needs workspace-write, contained to the worktree. |
-| `agy` (Antigravity CLI) | Google | Google AI Pro or Ultra plan | agy writes a cache file into its working directory, so a read-only use must run it from a directory outside the reviewed repo. It also serves Claude Opus 5.5 and Sonnet 5.5 on the Google plan. |
+| `agy` (Antigravity CLI) | Google | Google AI Pro or Ultra plan | agy writes a cache file into its working directory, so a read-only use must run it from a directory outside the reviewed repo. It also serves Claude Opus 5.5 and Sonnet 5.5 on the Google plan (not the 5.6 models yet, agy 1.6.0). |
 | `kimi` (Kimi Code CLI) | Moonshot AI | Kimi Code plan, or a Kimi API Platform key | Its permission rules are not enforcement in non-interactive (`-p`) runs; see [the sandboxes](#os-level-containment-nono-and-sandbox-exec). |
 | `pi` | open source (MIT) | Any provider key, typically OpenRouter | None of its own policy: pi runs whatever model its provider config names, so the provider key's spend cap is the control. In `-p` mode it waits for stdin unless stdin is closed. |
 

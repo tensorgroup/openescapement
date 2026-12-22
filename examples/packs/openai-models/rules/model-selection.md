@@ -21,6 +21,7 @@ Pick the model by the task, not by habit. GPT-6.3 Astra covers judgment and GPT-
 Rules of thumb:
 
 - Reach for GPT-6.3 Astra when the work is a plan, a design, a decision, or a review where a missed finding is expensive. Use it for judgment, not for volume. Astra has been OpenAI's highest-priced tier, so check its price before running it at scale.
+- Run every model at reasoning effort `medium`, and set it explicitly. When a `medium` answer leaves doubt, ask a second model from another vendor before you raise effort. The maintainers ran Astra reviews at `xhigh` until 2026-12-22; reverse this when logged outcomes show that `medium` misses what `xhigh` caught.
 - Code day-to-day on GPT-6.2 Sol. It is the default implementation model and covers review on lower-stakes diffs.
 - Run bulk and mechanical edits on GPT-6 Luna, the cheapest current tier.
 - Use GPT-6.1 Terra when the task depends on reading images or operating a user interface.

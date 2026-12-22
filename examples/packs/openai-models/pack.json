@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "openai-models",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Model selection guidance for OpenAI. Which model, when, and why. GPT-6.3 Astra is the frontier seat; GPT-6.2 Sol covers day-to-day coding and GPT-6 Luna bulk work. GPT-6.1 Terra is for visual understanding and computer use. GPT-6.2 Astra, GPT-6 Astra, and GPT-6.1 Sol are the previous generation; GPT-6 Sol and the GPT-5.6 tiers are legacy fallbacks.",
   "rules": [
     "rules/model-selection.md"
