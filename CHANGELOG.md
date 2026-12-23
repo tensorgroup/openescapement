@@ -9,6 +9,12 @@ tagged releases begin.
 
 ### Changed
 
+- `examples/packs/model-seats` 0.12.0: the metered peer seat moves from DeepSeek V4.1 Flash to Muse
+  Ember 1.1 (`meta/muse-ember-1.1` via pi on OpenRouter), `review-required` with a fresh scoreboard,
+  and the Kimi trial seat is removed. The reference user now limits the roster to models made and
+  hosted by US companies, and Kimi's plan also hit its usage limits often. A new "Maker and host"
+  rule says what to check when a project limits where its data may go. The `kimi-models` and
+  `deepseek-models` packs and the portal guidance for both vendors do not change.
 - `examples/packs/anthropic-models` 0.6.0: Claude Opus 5.6 (`claude-opus-5-6`) is `preferred` and
   Claude Sonnet 5.6 (`claude-sonnet-5-6`) replaces Sonnet 5.5, both released 2026-12-21 at the 5.5
   prices. Claude Haiku 5.5 (`claude-haiku-5-5`) replaces Haiku 4.5. Opus 5.5 stays `allowed` for work

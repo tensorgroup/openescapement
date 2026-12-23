@@ -107,7 +107,8 @@ with the kernel's `EPERM` as the evidence:
 
 The same session found that Kimi Code 2.3.1 ignored its own `[[permission.rules]]` deny
 rules in `-p` mode, and that its hooks fail open by its own documentation. That is why
-the `kimi-models` and `model-seats` packs require an OS sandbox for unattended Kimi Code.
+the `kimi-models` pack requires an OS sandbox for unattended Kimi Code, and `model-seats`
+requires one for every review seat.
 
 ## ACP, per runtime
 

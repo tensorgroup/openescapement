@@ -50,6 +50,11 @@ Conduct rules the moderator enforces:
   seat from another plan instead; the stand-in runs in the capped seat's place under its
   own name, and the capped seat is still recorded as absent (usage cap). A capped lead
   follows the lead rotation rule (`rules/lead-rotation.md`) instead.
+- **Maker and host.** When a project limits where its data may go, check two facts for each
+  model: who made it, and who hosts it. They differ, because many companies host the same
+  open model. Pin the allowed hosts in the provider's routing settings, since a default route
+  can change. Under such a limit, do not use a router that picks its own model. The limit is
+  the owner's decision and needs no scoreboard.
 - **Cost order.** Fill the default panel from the cheapest seats that do the job. The default order is the lead's default model, then the planning seat, then the peer seats. At least one seat on each panel comes from a vendor other than the lead's. Ask a reserved seat only for a deep panel, stuck debugging, or a ruling that is in doubt, because a cross-vendor check usually adds more than a more expensive model from the same vendor.
 - **Medium effort.** Run every lead and seat at effort `medium`, and set it explicitly, because
   vendor defaults differ. A deep panel adds time and the reserved seat, not effort. When a
