@@ -9,6 +9,8 @@ tagged releases begin.
 
 ### Changed
 
+- `examples/packs/model-seats` 0.13.0: a new "Own CLI" rule keeps a Claude model in Claude Code, a
+  Google model in agy, and an OpenAI model in Codex. The lead that ran Claude through agy is removed.
 - Gemini 4 Argon is removed from the Google registry, its guidance, and `examples/packs/google-models`
   0.4.0, where it was `banned`. Google retired it on 2026-12-15 and serves its requests with Carbon.
   If a config still pins `gemini-4-argon`, move the pin to `gemini-4-neon`. `examples/packs/model-seats`

@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "model-seats",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "description": "Governance for multi-model agent collaboration. Which seat holds which duty, with what oversight, decided from logged dispute outcomes rather than vibes. Seats are named by role; the model behind each is a config detail that changes. Copy and adapt. The catalog's reference roster is a dated example, not a recommendation; replace it with yours.",
   "rules": [
     "rules/seat-policy.md",
@@ -24,12 +24,6 @@
       "category": "model-seat",
       "status": "review-required",
       "notes": "Three leads from three vendors take turns, one session each, all at effort medium. Each one draws on its own plan, so no plan carries all the work, and each one gets a record that the others can be compared with. Review-required while the even share is a trial, not a finding: the Claude and OpenAI leads each keep their own standing, and the Gemini lead runs with manual approval until the harness's hooks are verified. Also, gemini-helium is its vendor's fast tier, so watch the confirmed review findings on its commits. Take a lead out of the share when its commits draw clearly more confirmed findings than the others' over a window, and state what would bring it back."
-    },
-    {
-      "name": "Claude lead on a non-Anthropic plan (reference roster, 2026-12, claude-opus-5-5-medium via agy on a Google AI plan)",
-      "category": "model-seat",
-      "status": "review-required",
-      "notes": "A Claude-family lead that does not draw on an Anthropic plan, so it can take over when that plan is capped. Lead quality not yet scored; compare it with first-party Claude Code on the same profile before ranking it in a lead order. agy 1.6.0 does not list claude-opus-5-6 yet."
     },
     {
       "name": "Gemini lead on a Google AI plan (reference roster, 2026-12, gemini-helium-medium via agy)",

@@ -55,6 +55,10 @@ Conduct rules the moderator enforces:
   companies host the same open model. Pin the allowed hosts in the config, since a default
   host can change. Under such a limit, do not use a model id that picks another model for each
   request (an auto-router), because its choice can break the limit.
+- **Own CLI.** Run a Claude model in Claude Code, a Google model in agy, and an OpenAI model in
+  Codex. Do not run one of them through another vendor's CLI or a general harness, as a lead, a
+  seat, or a helper. Use the general harness for models of other makers. The vendor's own CLI
+  uses the plan you pay for, and it is the one the vendor supports.
 - **Cost order.** Fill the default panel from the cheapest seats that do the job. The default order is the lead's default model, then the planning seat, then the peer seats. At least one seat on each panel comes from a vendor other than the lead's. Ask a reserved seat only for a deep panel, stuck debugging, or a ruling that is in doubt, because a cross-vendor check usually adds more than a more expensive model from the same vendor.
 - **Medium effort.** Run every lead and seat at effort `medium`, and set it explicitly, because
   vendor defaults differ. A deep panel adds time and the reserved seat, not effort. When a
