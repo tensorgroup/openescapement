@@ -1,6 +1,6 @@
 # Google
 
-Google's current lineup is led by three models. Gemini 4 Neon (generally available 2026-11-18) is the default pick for planning, review, and complex agentic coding. Gemini 4 Carbon (2026-11-10) is Google's strongest reasoning model, for the hardest deep work. Gemini Helium (2026-12-18) is the fast tier for everyday coding, computer use, and parallel subagents; it succeeds Gemini 4 Hydrogen at the same price. Helium is the newest model, not the deepest: Google says that Neon reasons more deeply. Gemini 4 Hydrogen, Gemini 3.8 Flash, and Gemini 3.5 Flash-Lite are still served. Gemini 4 Argon is deprecated. The tiers fit an agentic SDLC cleanly: plan and review on Neon, escalate the hardest problems to Carbon, implement day-to-day on Helium, and run bulk work on Flash-Lite. Prices below are the Standard tier; Batch and Flex run at half. Refreshed 2026-12-22: Helium added; Argon moved to legacy after Google deprecated it on 2026-12-15; Carbon at its full price; thinking level `medium` recommended for everything. The 2026-11-20 refresh added Neon, Carbon, and Hydrogen.
+Google's current lineup is led by three models. Gemini 4 Neon (generally available 2026-11-18) is the default pick for planning, review, and complex agentic coding. Gemini 4 Carbon (2026-11-10) is Google's strongest reasoning model, for the hardest deep work. Gemini Helium (2026-12-18) is the fast tier for everyday coding, computer use, and parallel subagents; it succeeds Gemini 4 Hydrogen at the same price. Helium is the newest model, not the deepest: Google says that Neon reasons more deeply. Gemini 4 Hydrogen, Gemini 3.8 Flash, and Gemini 3.5 Flash-Lite are still served. The tiers fit an agentic SDLC cleanly: plan and review on Neon, escalate the hardest problems to Carbon, implement day-to-day on Helium, and run bulk work on Flash-Lite. Prices below are the Standard tier; Batch and Flex run at half. Refreshed 2026-12-22: Helium added; Carbon at its full price; thinking level `medium` recommended for everything. The 2026-11-20 refresh added Neon, Carbon, and Hydrogen.
 
 ## Models
 
@@ -19,10 +19,6 @@ Google's fast model for high-volume workloads, parallel subagents, computer use,
 ### Gemini 4 Hydrogen (gemini-4-hydrogen) - mid
 
 Google's previous fast Gemini 4 model, still served with no shutdown date. Gemini Helium succeeds it at the same price, so route new work to Helium. Google says it cuts fabricated claims by more than 5x compared with Gemini 3.8 Flash, and it batches read and search tool calls in parallel. Thinking at `low`, `medium`, `high` (the default), or `xhigh`. The same 1,048,576-token unified context and long decode as Neon. Priced at $1.50 / $7.50 per million input/output tokens; Batch and Flex at $0.75 / $3.75, Priority at $2.70 / $13.50. Only implicit caching is supported. Recommended roles: coding and lower-stakes review. Google named it the upgrade for Gemini 3.8 Flash and 3.6 Flash (retrieved 2026-11-20, before Helium). In the Antigravity CLI it is selected as `gemini-4-hydrogen-low`, `-medium`, `-high`, or `-xhigh`, on paid Google AI Pro and on Ultra.
-
-### Gemini 4 Argon (gemini-4-argon) - legacy
-
-Google's first Gemini 4 model, generally available since 2026-10-13 and deprecated on 2026-12-15. Requests to `gemini-4-argon` are served by `gemini-4-carbon`, and new projects cannot call it, so a pin names a model that no longer does the work. Move pins to `gemini-4-neon` and set the thinking level explicitly.
 
 ### Gemini 3.8 Flash (gemini-3.8-flash) - mid
 
@@ -55,7 +51,6 @@ Previously Google's frontier reasoning model, Gemini 3 Pro Preview (`gemini-3-pr
 - Escalate to Gemini 4 Carbon only for the hardest problems or when Neon gets stuck. It costs $4 / $20 per million tokens since 2026-12-01.
 - Route day-to-day coding to Gemini Helium, and move Hydrogen pins to it. Keep Gemini 3.8 Flash only where cost binds before 2026-12-31.
 - Route bulk, mechanical, and high-volume work to Gemini 3.5 Flash-Lite to hold spend down. On output tokens it is 3x cheaper than Helium and 6x cheaper than Neon.
-- Treat Gemini 4 Argon as deprecated: Google serves its requests with Carbon since 2026-12-15. Point its pins at Neon.
 - Budget for cache writes: from 2027-01-12 they cost 1.25x the base input price on all Gemini 4 models. Google describes an opt-out.
 - Treat Gemini 3.1 Pro Preview as legacy: keep it only for workloads that depend on explicit context caching.
 - Treat Gemini 3.7 Flash and 3.6 Flash as legacy, and Gemini 3 Pro Preview (`gemini-3-pro`) as retired: Google shut it down on 2026-03-09.
@@ -71,7 +66,7 @@ API and OpenRouter prices as of 2026-12-22. Plan prices as of 2026-10-24.
 | Direct API | Gemini 4 Neon $3 / $15 per million input/output tokens; Carbon $4 / $20; Helium and Hydrogen $1.50 / $7.50; 3.8 Flash $0.75 / $3.75 through 2026-12-31; 3.5 Flash-Lite $0.30 / $2.50 (Batch and Flex half) | Any harness with a Gemini API key | Metered per token. Helium has a Free tier; Neon and Carbon do not. |
 | OpenRouter | `google/gemini-4-neon` $3 / $15; `google/gemini-4-carbon` $4 / $20; `google/gemini-helium` and `google/gemini-4-hydrogen` $1.50 / $7.50 | Any OpenAI-compatible harness | Provider prices can change without notice. |
 
-- In agy, Neon is on Google AI Pro (paid, or a trial on eligible premium devices) and Ultra. Hydrogen is on paid Pro and on Ultra. Carbon is on Ultra and Enterprise only. agy 1.6.0 lists Helium and no longer lists Argon; which plans include Helium is not checked against Google's plan page yet. Gemini 3.1 Pro is on Enterprise only.
+- In agy, Neon is on Google AI Pro (paid, or a trial on eligible premium devices) and Ultra. Hydrogen is on paid Pro and on Ultra. Carbon is on Ultra and Enterprise only. agy 1.6.0 lists Helium; which plans include Helium is not checked against Google's plan page yet. Gemini 3.1 Pro is on Enterprise only.
 - Neon is the default model for new conversations in Antigravity. Neon, Helium, and Hydrogen add an `xhigh` level, labeled Extra in the model selector. In agy, Neon's context window is up to 512K tokens, half the API's.
 - agy also serves Claude Opus 5.5 and Claude Sonnet 5.5 (thinking) on Google AI Pro (paid subscriptions, not trials) and Ultra; it does not list the 5.6 models yet (agy 1.6.0, 2026-12-22). That makes the Google plan a second route to Claude-family models that does not draw on an Anthropic plan.
 - When a plan pays for itself, counting output tokens only: Pro at $20 matches about 1.3M Neon output tokens a month at $15 per M. Ultra at $100 matches about 6.7M, and Ultra at $200 about 13.3M. Input tokens push the real break-even earlier.
@@ -85,9 +80,7 @@ API and OpenRouter prices as of 2026-12-22. Plan prices as of 2026-10-24.
 - https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-neon (retrieved 2026-11-20)
 - https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon (retrieved 2026-11-20)
 - https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen (retrieved 2026-11-20)
-- https://ai.google.dev/gemini-api/docs/models/gemini-4-argon (retrieved 2026-11-20)
 - https://ai.google.dev/gemini-api/docs/thinking (thinking levels per model; retrieved 2026-11-20)
-- https://ai.google.dev/gemini-api/docs/latest-model (Argon API changes and migration; retrieved 2026-10-24)
 - https://ai.google.dev/gemini-api/docs/models (retrieved 2026-11-20)
 - https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview
 - https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash
@@ -101,5 +94,4 @@ API and OpenRouter prices as of 2026-12-22. Plan prices as of 2026-10-24.
 - https://antigravity.google/blog/changes-to-antigravity-plans/ (plan prices and multipliers, 2026-05-19; retrieved 2026-10-24)
 - https://antigravity.google/docs/plans (quota and overage rules; retrieved 2026-10-24)
 - https://antigravity.google/docs/models (models per plan in agy, agy ids, Neon's 512K context in agy; retrieved 2026-11-20)
-- https://openrouter.ai/google/gemini-4-argon and https://openrouter.ai/google/gemini-4-argon:batch (retrieved 2026-10-24)
 - https://openrouter.ai/api/v1/models (OpenRouter prices; retrieved 2026-12-22)

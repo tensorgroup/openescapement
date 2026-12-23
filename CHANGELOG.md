@@ -9,6 +9,10 @@ tagged releases begin.
 
 ### Changed
 
+- Gemini 4 Argon is removed from the Google registry, its guidance, and `examples/packs/google-models`
+  0.4.0, where it was `banned`. Google retired it on 2026-12-15 and serves its requests with Carbon.
+  If a config still pins `gemini-4-argon`, move the pin to `gemini-4-neon`. `examples/packs/model-seats`
+  0.12.1 drops the note about the old Argon trial seat.
 - `examples/packs/model-seats` 0.12.0: the metered peer seat moves from DeepSeek V4.1 Flash to Muse
   Ember 1.1 (`meta/muse-ember-1.1` via pi on OpenRouter), `review-required` with a fresh scoreboard,
   and the Kimi trial seat is removed. The reference user now limits the roster to models made and

@@ -10,7 +10,6 @@ Gemini 4 Neon is the model for judgment: plans, plan checks, reviews, and comple
 | Gemini 4 Hydrogen | `gemini-4-hydrogen` | $1.50 / $7.50; Batch and Flex half | Only workloads already tuned to it. Helium succeeds it at the same price. |
 | Gemini 3.8 Flash | `gemini-3.8-flash` | $0.75 / $3.75 through 2026-12-31, then $1.50 / $7.50 | Coding where cost binds, until its introductory price ends. |
 | Gemini 3.5 Flash-Lite | `gemini-3.5-flash-lite` | $0.30 / $2.50 | Bulk and mechanical work at scale. |
-| Gemini 4 Argon | `gemini-4-argon` | banned | Deprecated 2026-12-15; Google serves its requests with Carbon. Migrate to Neon. |
 | Gemini 3.1 Pro Preview | `gemini-3.1-pro-preview` | $2 / $12 for prompts up to 200K tokens, $4 / $18 above | Only workloads that need explicit context caching. |
 
 Rules of thumb:

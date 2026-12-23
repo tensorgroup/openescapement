@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "google-models",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Model selection guidance for Google's Gemini family. Gemini 4 Neon is the frontier model for planning, review, and agentic coding; Gemini 4 Carbon takes the hardest deep work; Gemini Helium and 3.5 Flash-Lite cover day-to-day and bulk work. Prices are dated and move; bump the version when they do.",
   "rules": [
     "rules/model-selection.md"
@@ -30,12 +30,6 @@
       "category": "model",
       "status": "allowed",
       "notes": "Superseded by Gemini Helium at the same $1.50/$7.50 per 1M tokens (2026-12-22). Still served, with no shutdown date. Keep it where a workload is tuned to it; point new configuration at gemini-helium."
-    },
-    {
-      "name": "Gemini 4 Argon (gemini-4-argon)",
-      "category": "model",
-      "status": "banned",
-      "notes": "Deprecated 2026-12-15. Requests to it are served by gemini-4-carbon, so a pin names a model that no longer does the work, and new projects cannot call it. Move the config to gemini-4-neon."
     },
     {
       "name": "Gemini 3.8 Flash (gemini-3.8-flash)",
