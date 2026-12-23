@@ -51,10 +51,10 @@ Conduct rules the moderator enforces:
   own name, and the capped seat is still recorded as absent (usage cap). A capped lead
   follows the lead rotation rule (`rules/lead-rotation.md`) instead.
 - **Maker and host.** When a project limits where its data may go, check two facts for each
-  model: who made it, and who hosts it. They differ, because many companies host the same
-  open model. Pin the allowed hosts in the provider's routing settings, since a default route
-  can change. Under such a limit, do not use a router that picks its own model. The limit is
-  the owner's decision and needs no scoreboard.
+  model: who made it, and who hosts it. The maker and the host can differ, because many
+  companies host the same open model. Pin the allowed hosts in the config, since a default
+  host can change. Under such a limit, do not use a model id that picks another model for each
+  request (an auto-router), because its choice can break the limit.
 - **Cost order.** Fill the default panel from the cheapest seats that do the job. The default order is the lead's default model, then the planning seat, then the peer seats. At least one seat on each panel comes from a vendor other than the lead's. Ask a reserved seat only for a deep panel, stuck debugging, or a ruling that is in doubt, because a cross-vendor check usually adds more than a more expensive model from the same vendor.
 - **Medium effort.** Run every lead and seat at effort `medium`, and set it explicitly, because
   vendor defaults differ. A deep panel adds time and the reserved seat, not effort. When a
@@ -71,4 +71,6 @@ Conduct rules the moderator enforces:
 - **Evidence-cited policy changes.** Any change to seat assignments must cite the
   scoreboard (win share, confirmed-finding rate, unique catches) over a window, never
   one bad review, and state what would earn the role back. This block is versioned
-  policy; changes arrive through the pack, not by editing rendered files.
+  policy; changes arrive through the pack, not by editing rendered files. One exception: a
+  limit on where data may go is the owner's decision and can remove a seat without a
+  scoreboard. Record the reason and what would bring the seat back.
