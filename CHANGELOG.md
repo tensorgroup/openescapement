@@ -9,6 +9,8 @@ tagged releases begin.
 
 ### Changed
 
+- `examples/packs/model-seats` 0.14.0: the Google stand-in seat moves from Gemini 4 Neon to Gemini Helium
+  (`gemini-helium-medium` via agy), with a fresh scoreboard.
 - `examples/packs/model-seats` 0.13.0: a new "Own CLI" rule keeps a Claude model in Claude Code, a
   Google model in agy, and an OpenAI model in Codex. The lead that ran Claude through agy is removed.
 - Gemini 4 Argon is removed from the Google registry, its guidance, and `examples/packs/google-models`

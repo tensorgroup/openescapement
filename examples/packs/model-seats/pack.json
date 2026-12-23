@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "model-seats",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Governance for multi-model agent collaboration. Which seat holds which duty, with what oversight, decided from logged dispute outcomes rather than vibes. Seats are named by role; the model behind each is a config detail that changes. Copy and adapt. The catalog's reference roster is a dated example, not a recommendation; replace it with yours.",
   "rules": [
     "rules/seat-policy.md",
@@ -56,10 +56,10 @@
       "notes": "The second opinion when in doubt. Joins deep panels, debugging that is stuck (a failed first fix, a recurring bug, or seats that still disagree after cross-examination), and any ruling the moderator is not sure of, or when the user asks for it. Runs at effort medium. The most capable same-vendor model at twice the price of the default, so it runs only on a deliberate escalation. Each run records its reason and is scored like every other seat, so the scoreboard shows whether the escalation earns its price."
     },
     {
-      "name": "Google stand-in seat (reference roster, 2026-12, gemini-4-neon-medium via agy on a Google AI plan)",
+      "name": "Google stand-in seat (reference roster, 2026-12, gemini-helium-medium via agy on a Google AI plan)",
       "category": "model-seat",
       "status": "review-required",
-      "notes": "The stand-in seat. When the planning seat's plan is capped, this seat runs in its place. It is scored under its own name, and the capped seat is recorded as absent (usage cap). It is a peer on design, plan, and review, with a fresh scoreboard from 2026-11-20. agy encodes the effort level in the model id. agy writes a cache file into its working directory, so run it from the seat's own home with the reviewed repo added read-only. It stays on Neon although gemini-helium is newer, because Google says that Neon reasons more deeply."
+      "notes": "The stand-in seat. When the planning seat's plan is capped, this seat runs in its place. It is scored under its own name, and the capped seat is recorded as absent (usage cap). It is a peer on design, plan, and review, with a fresh scoreboard from 2026-12-22, when it moved from Gemini 4 Neon to Gemini Helium at the reference user's choice. agy encodes the effort level in the model id. agy writes a cache file into its working directory, so run it from the seat's own home with the reviewed repo added read-only. Google says that Neon reasons more deeply than Helium, so compare the confirmed findings with the Neon record. When the Helium lead wrote the work, this seat is the same model and gives no independent view: use a seat of another vendor."
     },
     {
       "name": "Decision model for routing advice (reference, 2026-09, typesafe/jev-1.13 via OpenRouter's decisions API)",
